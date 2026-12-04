@@ -6,6 +6,8 @@ C3 owns resource formats, pack generation, compatibility rules, signing and devi
 
 The website currently ships an empty metadata catalog at `public/resources/catalog.v1.json` (schema version 1, catalog version `0.0.0`, zero resources). No resource package or direct device install endpoint is published. Entries remain disabled until C3 supplies and accepts the metadata and authenticity contract.
 
+The Folio Nooir repository has GitHub Issues and Discussions disabled, so this proposal has not been sent through either tracker. It remains a website-side draft pending C3 review through an active coordination channel; the catalog stays empty in the meantime.
+
 ## Website metadata envelope proposal
 
 `src/resources/catalog.ts` validates only distribution metadata. Each proposed entry contains:

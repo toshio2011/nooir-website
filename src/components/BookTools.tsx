@@ -42,13 +42,13 @@ function formatsFor(device: DeviceId) {
   return [...formats];
 }
 
-function PixelPreview({ width, height, pixels, format, title }: { width: number; height: number; pixels: ArrayBuffer; format: XtcFormat; title: string }) {
+function PixelPreview({ width, height, pixels, format, title, pixelsAreGrayscale = false }: { width: number; height: number; pixels: ArrayBuffer; format: XtcFormat; title: string; pixelsAreGrayscale?: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const levels = new Uint8Array(pixels);
   const max = format === "XTC" ? 1 : 3;
   const image = new ImageData(width, height);
   for (let i = 0; i < levels.length; i++) {
-    const value = Math.round(levels[i]! * 255 / max), p = i * 4;
+    const value = pixelsAreGrayscale ? levels[i]! : Math.round(levels[i]! * 255 / max), p = i * 4;
     image.data[p] = value; image.data[p + 1] = value; image.data[p + 2] = value; image.data[p + 3] = 255;
   }
   const draw = (canvas: HTMLCanvasElement | null) => {
@@ -298,7 +298,7 @@ export default function BookTools() {
         {inspection && <div className="inspection-card" aria-live="polite">
           <strong>{inspectName}</strong>
           <p>{inspection.format} · {inspection.pageCount} pages · {inspection.width} × {inspection.height}px{inspection.title ? " · “" + inspection.title + "”" : ""}</p>
-          <div className="preview-grid">{inspection.thumbnails.map((preview, index) => { const copy = new Uint8Array(preview.pixels.length); copy.set(preview.pixels); return <PixelPreview key={index} width={preview.width} height={preview.height} pixels={copy.buffer} format={inspection.format} title={"Page " + (index + 1)} />; })}</div>
+          <div className="preview-grid">{inspection.thumbnails.map((preview, index) => { const copy = new Uint8Array(preview.pixels.length); copy.set(preview.pixels); return <PixelPreview key={index} width={preview.width} height={preview.height} pixels={copy.buffer} format={inspection.format} title={"Page " + (index + 1)} pixelsAreGrayscale />; })}</div>
         </div>}
       </section>}
       {tab === "web" && <WebBookConverter />}

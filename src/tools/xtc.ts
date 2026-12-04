@@ -159,6 +159,7 @@ export function writeXtcBook(format: XtcFormat, pages: readonly QuantizedPage[],
   return out;
 }
 
+/** Decoded inspector pixels are already expanded to 8-bit grayscale values. */
 export type XtcThumbnail = { width: number; height: number; pixels: Uint8Array };
 export type XtcInspection = { format: XtcFormat; pageCount: number; title: string; width: number; height: number; thumbnails: XtcThumbnail[] };
 export function inspectXtcBook(data: Uint8Array, thumbnailLimit = 6): XtcInspection {

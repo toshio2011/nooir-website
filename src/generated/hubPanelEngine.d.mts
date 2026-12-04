@@ -1,0 +1,13 @@
+export function hubDetectPanels(width: number, height: number, grayscale: Int8Array, rightToLeft: boolean, enlargeOversizedSplits: boolean): string;
+export function hubDetectRows(width: number, height: number, grayscale: Int8Array): string;
+export function hubPageSlices(sourceWidth: number, sourceHeight: number, viewportWidth: number, viewportHeight: number, layout: string, splitSpreads: boolean, rightToLeft: boolean, overlapPercent: number, orientation: string): string;
+export function hubSourceRegions(thumbnailRegions: Int32Array, count: number, thumbnailWidth: number, thumbnailHeight: number, sourceWidth: number, sourceHeight: number, overlapPercent: number, usedFullPageFallback: boolean): string;
+export function hubSafeSlices(sourceWidth: number, sourceHeight: number, left: number, top: number, right: number, bottom: number, viewportWidth: number, viewportHeight: number, rightToLeft: boolean, overlapPercent: number, grayscale: Int8Array): string;
+export function hubViewportSlices(left: number, top: number, right: number, bottom: number, viewportWidth: number, viewportHeight: number, rightToLeft: boolean, overlapPercent: number, preserveWholePanel: boolean): string;
+export function hubAutoFit(flattenedPanels: Int32Array, count: number, portraitWidth: number, portraitHeight: number, rightToLeft: boolean, overlapPercent: number, preserveWholePanels: boolean): string;
+export function hubRefitFinalSlices(flattenedRegions: Int32Array, count: number, portraitWidth: number, portraitHeight: number): string;
+export function hubContextPeek(flattenedRegions: Int32Array, count: number, sourceWidth: number, sourceHeight: number, percent: number): string;
+export function hubOverviewRegions(flattenedRegions: Int32Array, count: number, sourceWidth: number, sourceHeight: number, showOverview: boolean): string;
+export function hubRefinePanelSlices(flattenedFits: Int32Array, count: number, flattenedProtectedRegions: Int32Array, protectedCount: number, sourceWidth: number, sourceHeight: number, portraitWidth: number, portraitHeight: number, grayscale: Int8Array, autoFit: boolean, allowSingleEdgeZoom: boolean, enlargeOversizedSplits: boolean, minimumScreenFillPercent: number, requireZoomGain: boolean): string;
+export function hubRefineRowSlices(flattenedFits: Int32Array, count: number, flattenedProtectedRegions: Int32Array, protectedCount: number, sourceWidth: number, sourceHeight: number, portraitWidth: number, portraitHeight: number, grayscale: Int8Array, autoFit: boolean, minimumScreenFillPercent: number): string;
+export function hubTrimWhitespace(sourceWidth: number, sourceHeight: number, left: number, top: number, right: number, bottom: number, grayscale: Int8Array): string;

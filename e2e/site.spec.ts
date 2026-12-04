@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { zipSync, unzipSync } from "fflate";
+import { readPanelFixtures } from "../tests/parity/panelFixture";
+import { runHubPanelDetection } from "../src/tools/hubPanel";
+import { inspectXtcBook } from "../src/tools/xtc";
 
 type HubGolden = {
   hubCommit: string;
@@ -11,7 +14,10 @@ type HubGolden = {
   luminanceHex: string;
   cases: Array<{ name: string; depth: number; algorithm: string; legacyDither: boolean; levelsHex: string; pageHex: string; bookHex: string | null }>;
 };
+type HubPanelGolden = { hubCommit: string; panelGrid: { rtl: { regions: number[][] } } };
 const hubGolden = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-grayscale-golden.json", import.meta.url), "utf8")) as HubGolden;
+const panelGolden = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-panel-golden-v1.json", import.meta.url), "utf8")) as HubPanelGolden;
+const hubPanelFixture = readPanelFixtures();
 
 function makeBlankPdf(pageCount: number): Buffer {
   const objects: string[] = [];
@@ -121,6 +127,122 @@ test("compares Hub and browser grayscale pages side by side", async ({ page }) =
   expect(actual).toEqual(cases.map((item) => ({ name: item.name, browserLevels: item.levelsHex, browserPage: item.pageHex })));
   await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
   await page.screenshot({ path: new URL("../docs/screenshots/conversion-core-parity.png", import.meta.url).pathname, fullPage: true, animations: "disabled" });
+});
+
+test("compares Hub JVM and web panel coordinates, order, and source regions", async ({ page }) => {
+  const grid = hubPanelFixture.get("panel-grid")!;
+  const plan = runHubPanelDetection(grid.grayscale, grid.width, grid.height, true);
+  const webRegions = plan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]);
+  expect(webRegions).toEqual(panelGolden.panelGrid.rtl.regions);
+  const orderGray = plan.regions.map((region) => {
+    const x = Math.floor((region.left + region.right) / 2);
+    const y = Math.floor((region.top + region.bottom) / 2);
+    return grid.grayscale[y * grid.width + x];
+  });
+  expect(orderGray).toEqual([48, 35, 83, 70, 118, 105]);
+
+  const svgImage = Array.from({ length: grid.height }, (_, y) => {
+    const row: string[] = [];
+    let x = 0;
+    while (x < grid.width) {
+      const shade = grid.grayscale[y * grid.width + x]!;
+      const start = x++;
+      while (x < grid.width && grid.grayscale[y * grid.width + x] === shade) x++;
+      if (shade !== 255) row.push(`<rect x="${start}" y="${y}" width="${x - start}" height="1" fill="rgb(${shade},${shade},${shade})"/>`);
+    }
+    return row.join("");
+  }).join("");
+  const toOverlay = (regions: number[][], color: string) => regions.map((r, index) =>
+    `<g fill="none" stroke="${color}" stroke-width="1.4"><rect x="${r[0]}" y="${r[1]}" width="${r[2]! - r[0]!}" height="${r[3]! - r[1]!}"/><text x="${r[0]! + 5}" y="${r[1]! + 18}" fill="${color}" stroke="none" font-size="18" font-weight="700">${index + 1}</text></g>`).join("");
+  const referenceRegions = panelGolden.panelGrid.rtl.regions;
+  const html = `<!doctype html><meta charset="utf-8"><main><h1>Hub panel geometry parity</h1><p>Same synthetic 300 × 420 grayscale fixture. Red is the JVM golden; blue is the browser's Kotlin/JS build of the pinned Hub source. Numbers show RTL page order and panel coordinates.</p><div class="columns"><section><h2>MihonNooir JVM golden · ${panelGolden.hubCommit.slice(0, 7)}</h2><svg viewBox="0 0 ${grid.width} ${grid.height}"><rect width="100%" height="100%" fill="white"/>${svgImage}${toOverlay(referenceRegions, "#cf3543")}</svg><p>Center shades in export order: ${orderGray.join(" → ")}</p></section><section><h2>Nooir Tools Web · Kotlin/JS</h2><svg viewBox="0 0 ${grid.width} ${grid.height}"><rect width="100%" height="100%" fill="white"/>${svgImage}${toOverlay(webRegions, "#1769aa")}</svg><p>Center shades in export order: ${orderGray.join(" → ")}</p></section></div><p class="note">Geometry comparison only. Source decoding, thumbnail resizing, Android bitmap resampling, page rendering, and file export are separate parity gates.</p></main><style>body{margin:0;background:#f3f0e8;color:#242321;font:16px system-ui,sans-serif}main{padding:28px;max-width:1200px;margin:auto}h1{font-size:32px;margin:0 0 6px}p{line-height:1.45}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}section{background:#fcfbf7;border:1px solid #d9d4c9;border-radius:16px;padding:16px}h2{font-size:19px}svg{display:block;width:100%;height:auto;border:1px solid #bbb;background:white}.note{margin-top:20px;color:#655f55;font-size:14px}</style>`;
+  await page.setViewportSize({ width: 1200, height: 900 });
+  await page.setContent(html);
+  await expect(page.getByRole("heading", { name: /Hub panel geometry parity/ })).toBeVisible();
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/hub-panel-coordinate-parity.png", import.meta.url).pathname, fullPage: true });
+});
+
+test("measures synthetic browser raster drift against Hub's X4 XTCH preview", async ({ page }) => {
+  const source = await readFile(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
+  const reference = await readFile(new URL("../tests/fixtures/hub-render-xtch-x4-v1.png", import.meta.url));
+  await page.goto("/#tools");
+  await expect(page.locator("#converter-device")).toHaveValue("x4");
+  await expect(page.locator("#converter-format")).toHaveValue("XTCH");
+  await page.locator("#tools input[type=file]").setInputFiles({
+    name: "hub-render-source-v1.png", mimeType: "image/png", buffer: source,
+  });
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("hub-render-source-v1.xtch");
+  const outputPath = await download.path();
+  expect(outputPath).toBeTruthy();
+  const binaryInspection = inspectXtcBook(new Uint8Array(await readFile(outputPath!)), 1);
+  expect(binaryInspection).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
+
+  await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
+  await page.locator("#tools input[type=file]").setInputFiles(outputPath!);
+  await expect(page.getByText(/XTCH · 1 pages · 480 × 800px/)).toBeVisible({ timeout: 10_000 });
+  const inspectorParity = await page.evaluate(({ decodedPixels }) => {
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]');
+    if (!canvas) throw new Error("The exported XTCH page was not rendered by the inspector.");
+    const actual = canvas.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height).data;
+    let mismatches = 0;
+    for (let index = 0; index < decodedPixels.length; index++) if (actual[index * 4] !== decodedPixels[index]) mismatches++;
+    return mismatches;
+  }, { decodedPixels: Array.from(binaryInspection.thumbnails[0]!.pixels) });
+  expect(inspectorParity).toBe(0);
+  const actualImage = await page.locator('canvas[aria-label="Page 1"]').evaluate((canvas) => (canvas as HTMLCanvasElement).toDataURL("image/png"));
+  const comparison = await page.evaluate(async ({ pngBytes }) => {
+    const expectedBitmap = await createImageBitmap(new Blob([new Uint8Array(pngBytes)], { type: "image/png" }));
+    try {
+      const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]');
+      if (!canvas) throw new Error("The exported XTCH page was not rendered by the inspector.");
+      if (canvas.width !== expectedBitmap.width || canvas.height !== expectedBitmap.height) {
+        return { width: canvas.width, height: canvas.height, mismatches: -1, maxDifference: -1 };
+      }
+      const expectedCanvas = document.createElement("canvas");
+      expectedCanvas.width = expectedBitmap.width;
+      expectedCanvas.height = expectedBitmap.height;
+      const context = expectedCanvas.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(expectedBitmap, 0, 0);
+      const expected = context.getImageData(0, 0, expectedCanvas.width, expectedCanvas.height).data;
+      const actual = canvas.getContext("2d", { willReadFrequently: true })!.getImageData(0, 0, canvas.width, canvas.height).data;
+      let mismatches = 0, maxDifference = 0;
+      const expectedHistogram = [0, 0, 0, 0], actualHistogram = [0, 0, 0, 0];
+      const samples: number[][] = [];
+      for (let pixel = 0; pixel < canvas.width * canvas.height; pixel++) {
+        const at = pixel * 4;
+        const difference = Math.abs(expected[at]! - actual[at]!);
+        if (difference) mismatches++;
+        maxDifference = Math.max(maxDifference, difference);
+        const expectedLevel = Math.round(expected[at]! / 85), actualLevel = Math.round(actual[at]! / 85);
+        expectedHistogram[expectedLevel] = expectedHistogram[expectedLevel]! + 1;
+        actualHistogram[actualLevel] = actualHistogram[actualLevel]! + 1;
+        if (difference && samples.length < 12) samples.push([pixel % canvas.width, Math.floor(pixel / canvas.width), expected[at]!, actual[at]!]);
+      }
+      return { width: canvas.width, height: canvas.height, mismatches, maxDifference, expectedHistogram, actualHistogram, samples };
+    } finally { expectedBitmap.close(); }
+  }, { pngBytes: Array.from(reference) });
+  expect(comparison).toMatchObject({ width: 480, height: 800 });
+  expect(comparison.expectedHistogram?.every((count) => count > 0)).toBe(true);
+  expect(comparison.actualHistogram?.every((count) => count > 0)).toBe(true);
+  expect(comparison.mismatches).toBeGreaterThan(0);
+  expect(comparison.mismatches).toBeLessThan(comparison.width * comparison.height);
+  expect(comparison.maxDifference).toBeGreaterThan(0);
+  console.info("Hub desktop vs browser resampling is still different on the synthetic X4 fixture:", {
+    mismatches: comparison.mismatches,
+    pixels: comparison.width * comparison.height,
+    maxShadeDifference: comparison.maxDifference,
+  });
+
+  const comparisonPage = await page.context().newPage();
+  await comparisonPage.setViewportSize({ width: 1180, height: 920 });
+  await comparisonPage.setContent(`<!doctype html><meta charset="utf-8"><main><h1>Hub rendered-page comparison</h1><p>Synthetic 613 × 1017 grayscale source · XTEINK X4 · XTCH · 480 × 800 output. ${comparison.mismatches} of ${comparison.width * comparison.height} pixels differ (maximum shade difference ${comparison.maxDifference}). The browser path remains a prototype.</p><div class="columns"><figure><img src="data:image/png;base64,${reference.toString("base64")}" alt="Hub desktop reference rendering"><figcaption>MihonNooir desktop JVM renderer</figcaption></figure><figure><img src="${actualImage}" alt="Browser converted X4 page"><figcaption>Nooir Tools web export inspected from its actual XTCH file</figcaption></figure></div></main><style>body{margin:0;background:#f3f0e8;color:#242321;font:16px system-ui,sans-serif}main{padding:28px;max-width:1120px;margin:auto}h1{font-size:30px;margin:0 0 8px}p{line-height:1.5}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}figure{margin:0;background:#fcfbf7;border:1px solid #d9d4c9;border-radius:16px;padding:16px}img{display:block;width:100%;height:auto;image-rendering:pixelated}figcaption{margin-top:12px;font-weight:650}</style>`);
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await comparisonPage.screenshot({ path: new URL("../docs/screenshots/hub-raster-page-difference.png", import.meta.url).pathname, fullPage: true });
+  await comparisonPage.close();
 });
 
 test("mobile navigation opens and reaches the converter", async ({ page }) => {
