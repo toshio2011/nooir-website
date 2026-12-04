@@ -5,7 +5,7 @@
  */
 export type XtcFormat = "XTC" | "XTCH";
 export type QuantizedPage = { width: number; height: number; levels: Uint8Array };
-export type GrayMode = "FLOYD_STEINBERG" | "THRESHOLD";
+export type GrayMode = "LEGACY" | "FLOYD_STEINBERG" | "ATKINSON" | "BAYER_8X8" | "THRESHOLD";
 const grayMap = [3, 1, 2, 0] as const;
 const MAX_DIMENSION = 8192;
 const MAX_PIXELS = 8_000_000;
@@ -21,12 +21,57 @@ function get64(v: DataView, p: number): number {
   return Number(n);
 }
 
-export function quantizeGray(width: number, height: number, luminance: Uint8Array, depth: 1 | 2, mode: GrayMode): QuantizedPage {
+export function quantizeGray(width: number, height: number, luminance: Uint8Array, depth: 1 | 2, mode: GrayMode, legacyDither = true): QuantizedPage {
   if (width < 1 || height < 1 || width * height !== luminance.length) throw new Error("Image dimensions do not match decoded pixels.");
   const max = depth === 1 ? 1 : 3;
   const output = new Uint8Array(luminance.length);
-  if (mode === "THRESHOLD") {
+  const selected = mode === "LEGACY" ? (legacyDither ? "FLOYD_STEINBERG" : "THRESHOLD") : mode;
+  if (selected === "THRESHOLD") {
     for (let i = 0; i < luminance.length; i++) output[i] = Math.floor((luminance[i]! * max + 127) / 255);
+    return { width, height, levels: output };
+  }
+  if (selected === "BAYER_8X8") {
+    // Exact ordered matrix and threshold math from Hub's GrayscaleConverter.
+    const matrix = [
+      0, 48, 12, 60, 3, 51, 15, 63,
+      32, 16, 44, 28, 35, 19, 47, 31,
+      8, 56, 4, 52, 11, 59, 7, 55,
+      40, 24, 36, 20, 43, 27, 39, 23,
+      2, 50, 14, 62, 1, 49, 13, 61,
+      34, 18, 46, 30, 33, 17, 45, 29,
+      10, 58, 6, 54, 9, 57, 5, 53,
+      42, 26, 38, 22, 41, 25, 37, 21,
+    ];
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const index = y * width + x, lum = luminance[index]!;
+      const threshold = matrix[(y % 8) * 8 + x % 8]! + 0.5;
+      output[index] = depth === 1
+        ? (lum > threshold * 255 / 64 ? 1 : 0)
+        : Math.max(0, Math.min(max, Math.trunc(lum * 3 / 255 + threshold / 64)));
+    }
+    return { width, height, levels: output };
+  }
+  if (selected === "ATKINSON") {
+    // Exact six one-eighth diffusion shares from Hub; scratch remains three rows.
+    let row = new Int32Array(width + 4), next = new Int32Array(width + 4), after = new Int32Array(width + 4);
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const index = y * width + x;
+        const brightness = Math.max(0, Math.min(255, luminance[index]! + row[x + 2]!));
+        const discrete = Math.max(0, Math.min(max, Math.trunc((brightness * max + 127) / 255)));
+        output[index] = discrete;
+        const error = Math.trunc((brightness - Math.trunc(discrete * 255 / max)) / 8);
+        if (x + 1 < width) row[x + 3] += error;
+        if (x + 2 < width) row[x + 4] += error;
+        if (y + 1 < height) {
+          if (x > 0) next[x + 1] += error;
+          next[x + 2] += error;
+          if (x + 1 < width) next[x + 3] += error;
+        }
+        if (y + 2 < height) after[x + 2] += error;
+      }
+      const old = row; row = next; next = after; after = old; after.fill(0);
+    }
     return { width, height, levels: output };
   }
   // Same left-to-right Floyd–Steinberg distribution and rounding as Hub.
@@ -35,15 +80,20 @@ export function quantizeGray(width: number, height: number, luminance: Uint8Arra
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
-      const brightness = Math.max(0, Math.min(255, luminance[i]! + row[x + 1]!));
-      const level = Math.max(0, Math.min(max, Math.floor(brightness * max / 255 + 0.5)));
+      // Hub uses JVM Float scratch and Float arithmetic at every operation.
+      // Float32Array stores are not enough on their own: preserve each JVM
+      // rounding point explicitly so browser doubles cannot drift at ties.
+      const brightness = Math.max(0, Math.min(255, Math.fround(luminance[i]! + row[x + 1]!)));
+      const scaled = Math.fround(Math.fround(Math.fround(brightness * max) / 255) + 0.5);
+      const level = Math.max(0, Math.min(max, Math.trunc(scaled)));
       output[i] = level;
-      const error = brightness - level * 255 / max;
-      if (x + 1 < width) row[x + 2] += error * 7 / 16;
+      const quantized = Math.fround(Math.fround(level * 255) / max);
+      const error = Math.fround(brightness - quantized);
+      if (x + 1 < width) row[x + 2] = Math.fround(row[x + 2]! + Math.fround(Math.fround(error * 7) / 16));
       if (y + 1 < height) {
-        if (x > 0) next[x] += error * 3 / 16;
-        next[x + 1] += error * 5 / 16;
-        if (x + 1 < width) next[x + 2] += error / 16;
+        if (x > 0) next[x] = Math.fround(next[x]! + Math.fround(Math.fround(error * 3) / 16));
+        next[x + 1] = Math.fround(next[x + 1]! + Math.fround(Math.fround(error * 5) / 16));
+        if (x + 1 < width) next[x + 2] = Math.fround(next[x + 2]! + Math.fround(error / 16));
       }
     }
     const old = row; row = next; next = old; next.fill(0);
@@ -98,7 +148,8 @@ export function writeXtcBook(format: XtcFormat, pages: readonly QuantizedPage[],
     meta.set(bytes.subarray(n, n + size), n); n += size;
   }
   set32(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 240, createdSeconds);
-  set16(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 244, 0);
+  // Hub's BookMetadata default has no selected cover and writes the sentinel.
+  set16(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 244, 0xffff);
   let pos = pageData;
   pages.forEach((page, i) => {
     const bytes = encoded[i]!, at = table + i * 16;

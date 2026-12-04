@@ -1,14 +1,23 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { DeviceId } from "../deviceCatalog";
-import type { XtcFormat, XtcInspection } from "../tools/xtc";
+import type { GrayMode, XtcFormat, XtcInspection } from "../tools/xtc";
 import WebBookConverter from "./WebBookConverter";
 
 type QueueState = "Queued" | "Working" | "Downloaded" | "Error" | "Cancelled";
 type QueueItem = { id: string; file: File; state: QueueState; progress: number; message?: string };
 type Preview = { width: number; height: number; pixels: ArrayBuffer };
-type ConversionDetails = { format?: string; pageCount?: number; width?: number; height?: number; previews?: Preview[] };
-type CompletedPreview = { name: string; format: XtcFormat; pages: Preview[]; width: number; height: number };
+type ConversionDetails = { format?: string; pageCount?: number; width?: number; height?: number; previews?: Preview[]; originalPreview?: ArrayBuffer };
+type CompletedPreview = { name: string; format: XtcFormat; pages: Preview[]; width: number; height: number; sourceUrl: string };
 type WorkerResult = { type: "progress"; value: number; message: string } | { type: "result"; name: string; mime: string; bytes: ArrayBuffer; details: unknown } | { type: "error"; message: string };
+type RenderPrefs = { dither: boolean; renderAlgorithm: GrayMode };
+
+function readRenderPrefs(): RenderPrefs {
+  try {
+    const value = JSON.parse(localStorage.getItem("nooir-render-settings-v1") || "null") as Partial<RenderPrefs> | null;
+    const modes: GrayMode[] = ["LEGACY", "FLOYD_STEINBERG", "ATKINSON", "BAYER_8X8", "THRESHOLD"];
+    return { dither: value?.dither !== false, renderAlgorithm: modes.includes(value?.renderAlgorithm as GrayMode) ? value!.renderAlgorithm! : "LEGACY" };
+  } catch { return { dither: true, renderAlgorithm: "LEGACY" }; }
+}
 
 const deviceLabels: Record<DeviceId, string> = {
   x3: "XTEINK X3 · 528 × 792",
@@ -56,22 +65,36 @@ export default function BookTools() {
   const [device, setDevice] = useState<DeviceId>("x4");
   const [format, setFormat] = useState<string>("XTCH");
   const [title, setTitle] = useState("");
-  const [dither, setDither] = useState(true);
+  const [renderPrefs] = useState(readRenderPrefs);
+  const [dither, setDither] = useState(renderPrefs.dither);
+  const [renderAlgorithm, setRenderAlgorithm] = useState<GrayMode>(renderPrefs.renderAlgorithm);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const settleWorkerRef = useRef<(() => void) | null>(null);
+  const runIdRef = useRef(0);
   const [inspection, setInspection] = useState<XtcInspection | null>(null);
   const [completedPreview, setCompletedPreview] = useState<CompletedPreview | null>(null);
   const [inspectName, setInspectName] = useState("");
   const [inspectError, setInspectError] = useState("");
   const [inspectBusy, setInspectBusy] = useState(false);
+  const previewUrlRef = useRef<string | null>(null);
+
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
+
+  useEffect(() => {
+    try { localStorage.setItem("nooir-render-settings-v1", JSON.stringify({ dither, renderAlgorithm } satisfies RenderPrefs)); }
+    catch { /* Private browsing may disable local settings persistence. */ }
+  }, [dither, renderAlgorithm]);
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
-    const picked = Array.from(list).filter((file) => /\.(cbz|zip|png|jpe?g|webp|gif|bmp)$/i.test(file.name));
+    const picked = Array.from(list).filter((file) => /\.(pdf|epub|cbz|zip|png|jpe?g|webp|gif|bmp)$/i.test(file.name));
     if (picked.length !== list.length) {
-      setQueue((old) => [...old, { id: crypto.randomUUID(), file: new File([], "unsupported"), state: "Error", progress: 0, message: "Skipped unsupported input. EPUB/PDF page rendering is still in development." }]);
+      setQueue((old) => [...old, { id: crypto.randomUUID(), file: new File([], "unsupported"), state: "Error", progress: 0, message: "Skipped unsupported input. Text-heavy EPUB import is still in development." }]);
     }
     setQueue((old) => [...old, ...picked.map((file) => ({ id: crypto.randomUUID(), file, state: "Queued" as const, progress: 0 }))]);
   }
@@ -81,53 +104,78 @@ export default function BookTools() {
     setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state: "Working", progress: 0 } : entry));
     const worker = new Worker(new URL("../tools/conversionWorker.ts", import.meta.url), { type: "module" });
     workerRef.current = worker;
+    let finishThisWorker: (() => void) | null = null;
     await new Promise<void>((resolve) => {
+      let settled = false;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        worker.terminate();
+        resolve();
+      };
+      finishThisWorker = finish;
+      settleWorkerRef.current = finish;
       worker.addEventListener("message", (event: MessageEvent<WorkerResult & { id: string }>) => {
         const result = event.data;
         if (result.type === "progress") {
           setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, progress: result.value, message: result.message } : entry));
         } else if (result.type === "error") {
           setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state: "Error", message: result.message, progress: 0 } : entry));
-          worker.terminate(); resolve();
+          finish();
         } else if (result.type === "result") {
           const blob = new Blob([result.bytes], { type: result.mime || "application/octet-stream" });
           const href = URL.createObjectURL(blob), anchor = document.createElement("a");
           anchor.href = href; anchor.download = result.name; document.body.append(anchor); anchor.click(); anchor.remove();
           window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
           const details = result.details as ConversionDetails;
-          if (details.previews?.length && details.width && details.height) {
+          if (details.previews?.length && details.width && details.height && details.originalPreview) {
+            if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+            const sourceUrl = URL.createObjectURL(new Blob([details.originalPreview], { type: "image/png" }));
+            previewUrlRef.current = sourceUrl;
             setCompletedPreview({
               name: result.name,
               format: details.format === "XTC" ? "XTC" : "XTCH",
               pages: details.previews,
               width: details.width,
               height: details.height,
+              sourceUrl,
             });
           }
           setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state: "Downloaded", progress: 1, message: details.pageCount ? details.pageCount + " pages · saved " + result.name : "Saved " + result.name } : entry));
-          worker.terminate(); resolve();
+          finish();
         }
       });
       worker.addEventListener("error", () => {
         setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state: "Error", message: "Conversion worker stopped unexpectedly." } : entry));
-        worker.terminate(); resolve();
+        finish();
       });
-      worker.postMessage({ id: item.id, action: "convert", file: item.file, device, format, title: title || item.file.name.replace(/\.[^.]+$/, ""), dither });
+      worker.postMessage({ id: item.id, action: "convert", file: item.file, device, format, title: title || item.file.name.replace(/\.[^.]+$/, ""), dither, renderAlgorithm });
     });
-    if (workerRef.current === worker) workerRef.current = null;
-    setActiveId(null);
+    if (settleWorkerRef.current === finishThisWorker) settleWorkerRef.current = null;
+    if (workerRef.current === worker) {
+      workerRef.current = null;
+      setActiveId(null);
+    }
   }
 
   async function processQueue() {
     if (busy) return;
+    const runId = ++runIdRef.current;
     setBusy(true);
     const pending = queue.filter((item) => item.state === "Queued");
-    for (const item of pending) await runItem(item);
+    for (const item of pending) {
+      if (runId !== runIdRef.current) break;
+      await runItem(item);
+      if (runId !== runIdRef.current) break;
+    }
+    if (runId !== runIdRef.current) return;
     setBusy(false);
   }
 
   function cancel() {
+    runIdRef.current++;
     if (activeId) setQueue((old) => old.map((entry) => entry.id === activeId ? { ...entry, state: "Cancelled", message: "Cancelled. Any partial output was discarded." } : entry));
+    settleWorkerRef.current?.(); settleWorkerRef.current = null;
     workerRef.current?.terminate(); workerRef.current = null; setActiveId(null); setBusy(false);
   }
 
@@ -173,29 +221,53 @@ export default function BookTools() {
             <label className="field-label" htmlFor="converter-title">Book title</label>
             <input id="converter-title" type="text" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Use each filename by default" />
           </div>
-          <label className="tool-toggle"><input type="checkbox" checked={dither} onChange={(event) => setDither(event.target.checked)} /> Floyd–Steinberg dithering (Nooir Hub default)</label>
+          <div>
+            <label className="field-label" htmlFor="converter-render-style">Rendering style · Nooir Hub</label>
+            <select id="converter-render-style" value={renderAlgorithm} onChange={(event) => setRenderAlgorithm(event.target.value as GrayMode)}>
+              <option value="LEGACY">Hub legacy · Floyd–Steinberg</option>
+              <option value="FLOYD_STEINBERG">Floyd–Steinberg</option>
+              <option value="ATKINSON">Atkinson</option>
+              <option value="BAYER_8X8">Bayer 8 × 8</option>
+              <option value="THRESHOLD">Threshold</option>
+            </select>
+          </div>
+          <label className="tool-toggle"><input type="checkbox" checked={dither} disabled={renderAlgorithm !== "LEGACY"} onChange={(event) => setDither(event.target.checked)} /> Legacy dithering {renderAlgorithm === "LEGACY" ? (dither ? "· Floyd–Steinberg (Hub default)" : "· threshold") : "· used only by Hub legacy"}</label>
         </div>
         <div className="tool-file-actions">
-          <label className="button button-secondary file-button">Add local books or images<input type="file" multiple accept=".cbz,.zip,.png,.jpg,.jpeg,.webp,.gif,.bmp" onChange={(event) => { addFiles(event.target.files); event.currentTarget.value = ""; }} /></label>
+          <label className="button button-secondary file-button">Add local books or images<input type="file" multiple accept=".pdf,.epub,.cbz,.zip,.png,.jpg,.jpeg,.webp,.gif,.bmp" onChange={(event) => { addFiles(event.target.files); event.currentTarget.value = ""; }} /></label>
           <span className="quiet">Files stay in this browser. No book content is sent to Nooir.</span>
         </div>
-        <div className="notice notice-muted tool-honesty"><strong>Available now:</strong> CBZ / image ZIP / raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Input limit 128 MiB, archive expansion 256 MiB, 300 pages and 40 megapixels per conversion. <strong>In parity work:</strong> EPUB and PDF page rendering, manga panel detection/splitting, Auto Fit, Context Peek, full-page overview, and source-specific settings parity.</div>
+        <div className="notice notice-muted tool-honesty"><strong>Browser prototype · Hub parity pending:</strong> PDF pages → XTC, XTCH, image EPUB 2/3 or CBZ; image-led EPUB → XTC/XTCH; CBZ / image ZIP and raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Reflowable text EPUBs are detected and rejected without losing text. Work stays on-device and is bounded to 128 MiB inputs, 256 MiB expanded/temp data, 300 pages and 40 megapixels per conversion. <strong>Not implemented:</strong> text EPUB rendering, Hub manga panel detection/splitting, Auto Fit, Context Peek, full-page overview, and remaining source-specific settings.</div>
         <details className="tool-settings">
           <summary>More conversion settings · Nooir Hub reference</summary>
-          <p className="quiet">These familiar controls are shown for settings parity. Panel and manga adjustments remain unavailable until the Hub algorithms pass shared fixtures in the browser build.</p>
+          <p className="quiet">Values below mirror Hub's new-profile defaults (Manga · Auto · whole page · 8% overlap · RTL · crop margins off · cover on · color off · Context Peek off · 50% minimum fill). Controls that need the Hub segmentation/rendering pipeline remain read-only until shared golden outputs pass.</p>
           <div className="reference-settings">
             <label>Preset<select disabled defaultValue="manga"><option value="manga">Manga</option><option>Manhwa</option><option>Manhua</option></select></label>
-            <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Page by page</option><option>Row by row</option></select></label>
-            <label>Panel mode<select disabled defaultValue="off"><option value="off">Off · whole page</option><option>Panel by Panel</option></select></label>
-            <label>Overlap<select disabled defaultValue="0"><option value="0">0%</option><option value="8">8%</option></select></label>
+            <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged</option><option>Webtoon</option></select></label>
+            <label>Panel mode<select disabled defaultValue="off"><option value="off">Off · whole page</option><option>Row by Row</option><option>Panel by Panel</option></select></label>
+            <label>Panel orientation<select disabled defaultValue="portrait"><option value="portrait">Portrait</option><option>Landscape</option><option>Auto Fit</option></select></label>
+            <label>Overlap<select disabled defaultValue="8"><option value="0">0%</option><option value="8">8%</option></select></label>
+            <label>Contrast<select disabled defaultValue="50"><option value="50">50 · neutral</option><option>55</option><option>60</option></select></label>
+            <label>EPUB pages per XHTML<select disabled defaultValue="1"><option value="1">1 · Hub default</option><option value="0">Whole chapter</option></select></label>
+            <label>Landscape rotation<select disabled defaultValue="clockwise"><option value="clockwise">Clockwise</option><option>Counterclockwise</option></select></label>
+            <label className="reference-check"><input type="checkbox" disabled /> Crop white margins · off by default</label>
             <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Split manga spreads · RTL reading order</label>
             <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Enlarge oversized panels · minimum screen fill 50%</label>
             <label className="reference-check"><input type="checkbox" disabled /> Context Peek · 0%</label>
             <label className="reference-check"><input type="checkbox" disabled /> Show full page before panel splits</label>
+            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Keep chapter opening page whole</label>
+            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Include cover · EPUB color off</label>
+            <label className="reference-check"><input type="checkbox" disabled /> Extended XTC metadata · off</label>
+            <label className="reference-check"><input type="checkbox" disabled /> Panel diagnostics · off</label>
           </div>
         </details>
         {completedPreview && <section className="conversion-preview" aria-live="polite">
-          <div className="tool-subhead"><h3>Conversion preview</h3><span className="quiet">First {completedPreview.pages.length} pages · {completedPreview.name}</span></div>
+          <div className="tool-subhead"><h3>Source and converted preview</h3><span className="quiet">First {completedPreview.pages.length} converted pages · {completedPreview.name}</span></div>
+          <div className="preview-comparison">
+            <figure className="book-preview source-preview"><img src={completedPreview.sourceUrl} alt="Original source page, fitted to the selected device profile" /><figcaption>Original source page</figcaption></figure>
+            <PixelPreview width={completedPreview.pages[0]!.width} height={completedPreview.pages[0]!.height} pixels={completedPreview.pages[0]!.pixels} format={completedPreview.format} title="Converted e-ink page" />
+          </div>
+          <p className="quiet">The source preview is fitted to the selected screen. The converted preview shows the actual quantized output. Additional output pages follow.</p>
           <div className="preview-grid">{completedPreview.pages.map((preview, index) => <PixelPreview key={index} width={preview.width} height={preview.height} pixels={preview.pixels} format={completedPreview.format} title={"Page " + (index + 1)} />)}</div>
         </section>}
         {queue.length > 0 && <div className="tool-queue-preview">
@@ -204,7 +276,7 @@ export default function BookTools() {
         </div>}
         <div className="tool-actions">
           <button type="button" className="button button-primary" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>{busy ? "Processing queue…" : "Convert " + queuedCount + " queued " + (queuedCount === 1 ? "item" : "items")}</button>
-          {busy && <button type="button" className="button button-secondary" onClick={cancel}>Cancel current job</button>}
+          {busy && <button type="button" className="button button-secondary" onClick={cancel}>Cancel processing</button>}
           <button type="button" className="text-link" disabled={busy} onClick={() => setQueue([])}>Clear queue</button>
         </div>
       </section>}
@@ -215,11 +287,11 @@ export default function BookTools() {
           <progress max="1" value={item.progress} aria-label={item.file.name + " conversion progress"} />
           <small>{item.message || (item.state === "Queued" ? "Waiting for conversion." : item.state)}</small>
         </li>)}</ul>}
-        <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel</button>}</div>
+        <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
       </section>}
       {tab === "inspect" && <section className="tool-pane" aria-label="Inspect XTC / XTCH output">
         <h3>Inspect a finished XTC / XTCH file</h3>
-        <p className="quiet">Reads the exported binary index and page payloads, then decodes up to 12 page previews. No firmware or device connection is involved.</p>
+        <p className="quiet">Reads the exported binary index and every page payload, then decodes up to 6 page previews. No firmware or device connection is involved.</p>
         <label className="button button-secondary file-button">Choose .xtc or .xtch<input type="file" accept=".xtc,.xtch,application/octet-stream" onChange={(event) => { inspectFile(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
         {inspectBusy && <p role="status">Reading {inspectName}…</p>}
         {inspectError && <div className="notice notice-warn" role="alert">{inspectError}</div>}

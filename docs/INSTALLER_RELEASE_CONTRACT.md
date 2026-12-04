@@ -1,6 +1,6 @@
 # Firmware release and installer contract
 
-The installer is intentionally fail-closed. This document records the current proposal for coordination with the Folio Nooir C3 owner; it is not a substitute for that owner's signed common manifest or approved device installation plans.
+Firmware flashing is intentionally fail-closed. Manual downloads are offered independently of flashing, with a local comparison against public GitHub release metadata when a digest is available. This document records the proposal for coordination with the Folio Nooir C3 owner; it is not a substitute for that owner's signed common manifest or approved device installation plans.
 
 ## Canonical artifact names
 
@@ -17,7 +17,9 @@ The site distinguishes ota-app, first-install, and recovery artifacts. An OTA ap
 
 src/installer/manifest.ts validates schema version 1. The signed envelope contains a keyId, canonical JSON payload, and Ed25519 signature. The payload identifies the repository, tag, channel, creation time, exact canonical device ID and filename, firmware kind, SHA-256 digest, byte size, version and channel per artifact. Canonical JSON sorts object keys recursively and preserves array order.
 
-The website's trusted key map is empty until the C3 owner provides the common public key and key-rotation policy. The current Folio Nooir 1.6.7 release lists firmware.bin and SHA256SUMS.txt; it does not publish the signed common manifest. That checksum file is not treated as an authenticity signature, so the web download button remains disabled.
+The website's trusted key map is empty until the C3 owner provides the common public key and key-rotation policy. The current Folio Nooir release does not publish the signed common manifest, so manifest-authenticated installation and flashing remain disabled. A manually saved official release BIN can be checked locally against the API's exact size and SHA-256 digest, when published. This is an integrity comparison against GitHub metadata, not a C3 signature or authenticity proof. The release's SHA256SUMS file is linked for manual use; it is not treated as a signature.
+
+The public download path only accepts the canonical firmware filename for the selected device and an exact official Folio Nooir GitHub release URL. Manual downloads do not select an installation method and are not advertised as first-install or recovery images. The site identifies the image as an OTA application asset unless the signed manifest and owner-approved plan classify it otherwise.
 
 ## Device identity and flash gates
 
@@ -32,4 +34,4 @@ The website's trusted key map is empty until the C3 owner provides the common pu
 
 The GitHub REST release metadata endpoint responds with Access-Control-Allow-Origin: *, so browser release notes can use the public API. The release asset URL redirects to release-assets.githubusercontent.com; its binary response did not include an Access-Control-Allow-Origin header in the December 2026 check. The release-asset API endpoint also redirects. A browser cannot read those bytes to verify SHA-256, even though a direct link can download them.
 
-The static-compatible path is a same-origin Pages asset mirror populated during an approved release build: fetch the public release assets outside the user's browser, verify the signed manifest and all sizes/digests, then publish the manifest and binaries under a versioned /firmware/<tag>/ path served by the site origin. The browser still verifies the Ed25519 signature and SHA-256 before presenting bytes. This requires no runtime backend or user credential. No mirror or automatic public deployment is enabled in this checkpoint.
+The static-compatible path is a same-origin Pages asset mirror populated during an approved release build: fetch public release assets outside the user's browser, verify the signed manifest and all sizes/digests, then publish the manifest and binaries under a versioned `/firmware/<tag>/` path served by the site origin. The browser still verifies the Ed25519 signature and SHA-256 before presenting bytes. This requires no runtime backend or user credential. No mirror or automatic public deployment is enabled in this checkpoint. Direct GitHub downloads are available as a manual convenience, but the browser cannot fetch the redirected bytes for verification under the observed CORS policy.

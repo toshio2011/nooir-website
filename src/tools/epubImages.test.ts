@@ -1,0 +1,44 @@
+import { describe, expect, it } from "vitest";
+import { unzipSync, zipSync } from "fflate";
+import { readImagePagesFromEpub, resolveEpubPath } from "./epubImages";
+
+const text = (value: string) => new TextEncoder().encode(value);
+const fixture = (chapterA: string, chapterB = "<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/two.png' alt=''/></body></html>") => zipSync({
+  mimetype: [text("application/epub+zip"), { level: 0 }],
+  "META-INF/container.xml": text("<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"),
+  "OPS/book.opf": text("<package xmlns='http://www.idpf.org/2007/opf'><manifest><item id='one' href='text/one.xhtml' media-type='application/xhtml+xml'/><item id='two' href='text/two.xhtml' media-type='application/xhtml+xml'/><item id='a' href='images/one.png' media-type='image/png'/><item id='b' href='images/two.png' media-type='image/png'/></manifest><spine page-progression-direction='rtl'><itemref idref='two'/><itemref idref='one'/></spine></package>"),
+  "OPS/text/one.xhtml": text(chapterA),
+  "OPS/text/two.xhtml": text(chapterB),
+  "OPS/images/one.png": new Uint8Array([1, 2, 3]),
+  "OPS/images/two.png": new Uint8Array([4, 5, 6]),
+});
+
+describe("image-led EPUB import", () => {
+  it("follows OPF spine order and keeps the Hub local-image candidate behavior", () => {
+    const pages = readImagePagesFromEpub(unzipSync(fixture(
+      "<html xmlns='http://www.w3.org/1999/xhtml'><body><img srcset='https://remote.example/b.png 3x, ../images/one.png 1x' src='../images/missing.png' alt=''/></body></html>",
+    )));
+    expect(pages.map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
+  });
+
+  it("rejects visible prose instead of silently dropping it", () => {
+    const epub = fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Important text</p><img src='../images/one.png'/></body></html>");
+    expect(() => readImagePagesFromEpub(unzipSync(epub)))
+      .toThrow(/contains visible text/i);
+  });
+
+  it("rejects external or package-escaping image references", () => {
+    expect(resolveEpubPath("OPS/text/chapter.xhtml", "../../../outside.png")).toBeNull();
+    expect(resolveEpubPath("OPS/text/chapter.xhtml", "https://example.org/art.png")).toBeNull();
+    const epub = fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='https://example.org/remote.png'/></body></html>");
+    expect(() => readImagePagesFromEpub(unzipSync(epub)))
+      .toThrow(/no usable local raster image/i);
+  });
+
+  it("rejects DTD/entity declarations and invalid package metadata", () => {
+    const epub = fixture("<!DOCTYPE html [<!ENTITY x 'bad'>]><html><body><img src='../images/one.png'/></body></html>");
+    expect(() => readImagePagesFromEpub(unzipSync(epub)))
+      .toThrow(/unsupported XML declarations/i);
+    expect(() => readImagePagesFromEpub({})).toThrow(/valid EPUB package/i);
+  });
+});

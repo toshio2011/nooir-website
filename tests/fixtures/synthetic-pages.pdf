@@ -1,0 +1,46 @@
+%PDF-1.4
+%Synthetic Nooir test fixture
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 240] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 81 >>
+stream
+BT /F1 16 Tf 16 190 Td (Nooir synthetic PDF page one) Tj ET
+0 g 18 20 72 42 re f
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 180 240] /Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 85 >>
+stream
+BT /F1 16 Tf 16 190 Td (Nooir synthetic PDF page two) Tj ET
+0.35 g 88 36 72 108 re f
+endstream
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000039 00000 n 
+0000000088 00000 n 
+0000000151 00000 n 
+0000000277 00000 n 
+0000000407 00000 n 
+0000000477 00000 n 
+0000000603 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+737
+%%EOF

@@ -1,7 +1,10 @@
 import { zipSync, unzipSync, type Zippable } from "fflate";
-import { inspectXtcBook, quantizeGray, writeXtcBook, type QuantizedPage } from "./xtc";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { assertInputSize, assertOutputBounds, assertZipBounds, MAX_EXPANDED_BYTES, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
+import { readImagePagesFromEpub } from "./epubImages";
+import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 
-type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean };
+type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode };
 type InspectRequest = { id: string; action: "inspect"; file: File };
 type Request = ConvertRequest | InspectRequest;
 type Reply =
@@ -14,35 +17,12 @@ const profiles: Record<string, { width: number; height: number }> = {
   x4pro: { width: 480, height: 800 }, x4classic: { width: 480, height: 800 },
   picco: { width: 480, height: 800 },
 };
-const MAX_FILE = 128 * 1024 * 1024;
-const MAX_EXPANDED = 256 * 1024 * 1024;
-const MAX_ENTRIES = 1200;
-const MAX_PAGES = 300;
-const MAX_PIXELS = 40_000_000;
 function copyArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.length);
   copy.set(bytes);
   return copy.buffer;
 }
 
-function assertZipBounds(data: Uint8Array): void {
-  if (data.length < 22) throw new Error("Archive is incomplete.");
-  const v = new DataView(data.buffer, data.byteOffset, data.byteLength);
-  let end = -1;
-  for (let i = data.length - 22; i >= Math.max(0, data.length - 65557); i--) {
-    if (v.getUint32(i, true) === 0x06054b50) { end = i; break; }
-  }
-  if (end < 0) throw new Error("ZIP central directory is missing.");
-  const count = v.getUint16(end + 10, true), size = v.getUint32(end + 12, true), offset = v.getUint32(end + 16, true);
-  if (count > MAX_ENTRIES || offset + size > data.length) throw new Error("Archive has too many entries or an invalid directory.");
-  let at = offset, expanded = 0;
-  for (let i = 0; i < count; i++) {
-    if (at + 46 > data.length || v.getUint32(at, true) !== 0x02014b50) throw new Error("Archive directory is malformed.");
-    const uncompressed = v.getUint32(at + 24, true);
-    if (uncompressed > MAX_EXPANDED || (expanded += uncompressed) > MAX_EXPANDED) throw new Error("Archive expands beyond the 256 MiB processing limit.");
-    at += 46 + v.getUint16(at + 28, true) + v.getUint16(at + 30, true) + v.getUint16(at + 32, true);
-  }
-}
 function isImage(name: string): boolean { return /\.(png|jpe?g|webp|gif|bmp)$/i.test(name); }
 function sortedImages(files: Record<string, Uint8Array>): Array<[string, Uint8Array]> {
   return Object.entries(files).filter(([name, bytes]) => isImage(name) && bytes.length > 0)
@@ -53,24 +33,27 @@ function mimeFor(name: string): string {
   return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/png";
 }
 function safeName(name: string): string { return name.replace(/[^a-zA-Z0-9_. -]/g, "_"); }
-type RasterPage = { page: QuantizedPage; png: Uint8Array };
-async function raster(data: Uint8Array, size: { width: number; height: number }, format: string, dither: boolean): Promise<RasterPage> {
+type RasterPage = { page: QuantizedPage; png: Uint8Array; originalPreview?: Uint8Array };
+async function raster(data: Uint8Array, size: { width: number; height: number }, format: string, dither: boolean, renderAlgorithm: GrayMode, includeOriginalPreview = false): Promise<RasterPage> {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a current Chromium browser with worker canvas support.");
   const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
   try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 16_000_000) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
+    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
     const canvas = new OffscreenCanvas(size.width, size.height), ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) throw new Error("Browser image canvas could not be created.");
     ctx.fillStyle = "white"; ctx.fillRect(0, 0, size.width, size.height);
     const scale = Math.min(size.width / bitmap.width, size.height / bitmap.height);
     const w = bitmap.width * scale, h = bitmap.height * scale;
     ctx.drawImage(bitmap, (size.width - w) / 2, (size.height - h) / 2, w, h);
+    const originalPreview = includeOriginalPreview
+      ? new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer())
+      : undefined;
     const rgba = ctx.getImageData(0, 0, size.width, size.height).data, gray = new Uint8Array(size.width * size.height);
     for (let i = 0; i < gray.length; i++) {
       const p = i * 4; gray[i] = Math.round((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
     }
     const depth = format === "XTC" ? 1 : 2;
-    const page = quantizeGray(size.width, size.height, gray, depth, dither ? "FLOYD_STEINBERG" : "THRESHOLD");
+    const page = quantizeGray(size.width, size.height, gray, depth, renderAlgorithm, dither);
     const pngCanvas = new OffscreenCanvas(size.width, size.height), pngCtx = pngCanvas.getContext("2d");
     if (!pngCtx) throw new Error("Browser preview canvas could not be created.");
     const output = new Uint8ClampedArray(gray.length * 4);
@@ -81,8 +64,61 @@ async function raster(data: Uint8Array, size: { width: number; height: number },
     }
     pngCtx.putImageData(new ImageData(output, size.width, size.height), 0, 0);
     const png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-    return { page, png };
+    return { page, png, originalPreview };
   } finally { bitmap.close(); }
+}
+async function renderPdf(data: Uint8Array, size: { width: number; height: number }, id: string): Promise<Record<string, Uint8Array>> {
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  const loading = pdfjs.getDocument({
+    data,
+    useSystemFonts: true,
+    enableXfa: false,
+    maxImageSize: 16_000_000,
+    stopAtErrors: true,
+  });
+  let document: Awaited<typeof loading.promise> | undefined;
+  try {
+    document = await loading.promise;
+    assertOutputBounds(document.numPages, size.width, size.height);
+    if (typeof OffscreenCanvas === "undefined") throw new Error("PDF conversion requires a browser with worker canvas support.");
+    const pages: Record<string, Uint8Array> = {};
+    let encodedBytes = 0;
+    for (let index = 1; index <= document.numPages; index++) {
+      const page = await document.getPage(index);
+      try {
+        const original = page.getViewport({ scale: 1 });
+        const scale = Math.min(size.width / original.width, size.height / original.height);
+        const viewport = page.getViewport({ scale });
+        const canvas = new OffscreenCanvas(size.width, size.height);
+        const context = canvas.getContext("2d", { alpha: false });
+        if (!context) throw new Error("Browser PDF canvas could not be created.");
+        context.fillStyle = "white";
+        context.fillRect(0, 0, size.width, size.height);
+        const left = (size.width - viewport.width) / 2;
+        const top = (size.height - viewport.height) / 2;
+        await page.render({
+          canvas: null,
+          canvasContext: context as unknown as CanvasRenderingContext2D,
+          viewport,
+          transform: [1, 0, 0, 1, left, top],
+          background: "#ffffff",
+          annotationMode: pdfjs.AnnotationMode.DISABLE,
+        }).promise;
+        const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+        encodedBytes += png.length;
+        if (encodedBytes > MAX_EXPANDED_BYTES) throw new Error("Rendered PDF pages exceed the 256 MiB temporary-data limit.");
+        pages[`page-${String(index).padStart(4, "0")}.png`] = png;
+        send({ id, type: "progress", value: index / document.numPages, message: `Rendered PDF page ${index} of ${document.numPages}` });
+      } finally { page.cleanup(); }
+    }
+    return pages;
+  } catch (error) {
+    if (error instanceof Error && /PDF|page|canvas|megapixel|MiB|300/.test(error.message)) throw error;
+    throw new Error("PDF could not be rendered. Check that it is not damaged, password-protected, or using unsupported interactive content.");
+  } finally {
+    await loading.destroy();
+  }
 }
 function pagePreview(page: QuantizedPage, depth: number): { width: number; height: number; pixels: ArrayBuffer } {
   const copy = page.levels.slice();
@@ -115,15 +151,29 @@ function makeEpub(images: readonly { name: string; bytes: Uint8Array }[], title:
 }
 
 async function convert(req: ConvertRequest): Promise<void> {
-  if (req.file.size > MAX_FILE) throw new Error("Input exceeds the 128 MiB file limit.");
+  assertInputSize(req.file.size);
   if (!profiles[req.device]) throw new Error("Choose a Nooir Hub device profile.");
   if (!["XTC", "XTCH", "CBZ", "EPUB2", "EPUB3", "COMPRESS"].includes(req.format)) throw new Error("This output format is not available.");
   const input = new Uint8Array(await req.file.arrayBuffer());
   const imageInput = isImage(req.file.name);
+  const epubInput = /\.epub$/i.test(req.file.name);
+  const pdfInput = /\.pdf$/i.test(req.file.name);
+  if (epubInput && !["XTC", "XTCH"].includes(req.format)) throw new Error("Hub-compatible EPUB import currently exports XTC or XTCH only.");
+  if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");
   let files: Record<string, Uint8Array>;
+  let entries: Array<[string, Uint8Array]> | undefined;
   if (imageInput) files = { [req.file.name]: input };
+  else if (epubInput) {
+    assertZipBounds(input);
+    files = unzipSync(input);
+    entries = readImagePagesFromEpub(files);
+  }
+  else if (pdfInput) {
+    files = await renderPdf(input, profiles[req.device]!, req.id);
+    entries = Object.entries(files);
+  }
   else {
-    if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts image files, CBZ and image ZIP archives. EPUB/PDF rendering is in parity work.");
+    if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
     assertZipBounds(input); files = unzipSync(input);
   }
   const title = req.title.trim() || req.file.name.replace(/\.[^.]+$/, "");
@@ -133,9 +183,9 @@ async function convert(req: ConvertRequest): Promise<void> {
     send({ id: req.id, type: "result", name: safeName(title) + "_compressed.zip", mime: "application/zip", bytes: buffer, details: { compressionOnly: true } }, [buffer]);
     return;
   }
-  const entries = sortedImages(files);
+  entries ??= sortedImages(files);
   if (!entries.length) throw new Error("No supported raster images were found in the archive.");
-  if (entries.length > MAX_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
+  if (entries.length > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
   if (req.format === "CBZ") {
     const outFiles: Record<string, Uint8Array> = {};
     entries.forEach(([name, bytes], i) => { outFiles[String(i + 1).padStart(4, "0") + "_" + safeName(name.split("/").pop() || "page.png")] = bytes; });
@@ -147,11 +197,13 @@ async function convert(req: ConvertRequest): Promise<void> {
   const target = profiles[req.device]!;
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
   const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
+  let originalPreview: Uint8Array | undefined;
   let pixels = 0;
   for (let i = 0; i < entries.length; i++) {
-    const [name, bytes] = entries[i]!, result = await raster(bytes, target, req.format, req.dither);
+    const [name, bytes] = entries[i]!, result = await raster(bytes, target, req.format, req.dither, req.renderAlgorithm, i === 0);
+    if (i === 0) originalPreview = result.originalPreview;
     pixels += target.width * target.height;
-    if (pixels > MAX_PIXELS) throw new Error("Book exceeds the 40 megapixel memory limit.");
+    if (pixels > MAX_OUTPUT_PIXELS) throw new Error("Book exceeds the 40 megapixel memory limit.");
     pages.push(result.page); epubPages.push({ name, bytes: result.png });
     if (i < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
     send({ id: req.id, type: "progress", value: (i + 1) / entries.length, message: "Rendered page " + (i + 1) + " of " + entries.length });
@@ -164,12 +216,13 @@ async function convert(req: ConvertRequest): Promise<void> {
     output = makeEpub(epubPages, title, req.format === "EPUB2" ? "2.0" : "3.0"); name = safe + ".epub"; mime = "application/epub+zip";
   }
   const outputBuffer = copyArrayBuffer(output);
-  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: entries.length, width: target.width, height: target.height, previews } }, [outputBuffer, ...previews.map((p) => p.pixels)]);
+  const originalBuffer = originalPreview ? copyArrayBuffer(originalPreview) : undefined;
+  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: entries.length, width: target.width, height: target.height, previews, originalPreview: originalBuffer } }, [outputBuffer, ...previews.map((p) => p.pixels), ...(originalBuffer ? [originalBuffer] : [])]);
 }
 async function handle(req: Request): Promise<void> {
   try {
     if (req.action === "convert") { await convert(req); return; }
-    if (req.file.size > MAX_FILE) throw new Error("XTC file exceeds the 128 MiB inspection limit.");
+    assertInputSize(req.file.size);
     const bytes = new Uint8Array(await req.file.arrayBuffer()), details = inspectXtcBook(bytes), buffer = copyArrayBuffer(bytes);
     send({ id: req.id, type: "result", name: req.file.name, mime: req.file.type, bytes: buffer, details }, [buffer]);
   } catch (error) {

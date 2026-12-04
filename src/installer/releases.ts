@@ -5,7 +5,7 @@ import { verifyArtifactBytes, verifySignedManifest, type ReleaseArtifact, type V
 const API_ROOT = "https://api.github.com/repos/toshio2011/folio-nooir";
 const RELEASE_DOWNLOAD_ROOT = "https://github.com/toshio2011/folio-nooir/releases/download/";
 
-export type ReleaseAsset = { id: number; name: string; size: number; browser_download_url: string };
+export type ReleaseAsset = { id: number; name: string; size: number; browser_download_url: string; digest?: string | null };
 export type PublicRelease = {
   id: number;
   tag_name: string;
@@ -44,7 +44,28 @@ function isReleaseAsset(value: unknown): value is ReleaseAsset {
   if (typeof value !== "object" || value === null) return false;
   const row = value as Record<string, unknown>;
   return Number.isSafeInteger(row.id) && typeof row.name === "string" &&
-    Number.isSafeInteger(row.size) && typeof row.browser_download_url === "string";
+    Number.isSafeInteger(row.size) && typeof row.browser_download_url === "string" &&
+    (row.digest === undefined || row.digest === null || typeof row.digest === "string");
+}
+
+function officialReleaseAsset(release: PublicRelease, name: string): ReleaseAsset | undefined {
+  const asset = release.assets.find((item) => item.name === name);
+  if (!asset || !Number.isSafeInteger(asset.size) || asset.size <= 0) return undefined;
+  try {
+    const url = new URL(asset.browser_download_url);
+    const expected = `/toshio2011/folio-nooir/releases/download/${encodeURIComponent(release.tag_name)}/${name}`;
+    if (url.origin !== "https://github.com" || url.pathname !== expected || url.search || url.hash || url.username || url.password) return undefined;
+  } catch { return undefined; }
+  return asset;
+}
+
+/** Public GitHub release link for manual save-and-verify workflows. */
+export function findManualFirmwareAsset(release: PublicRelease, deviceId: DeviceId): ReleaseAsset | undefined {
+  return officialReleaseAsset(release, releaseFilenameByDevice[deviceId]);
+}
+
+export function findReleaseChecksumAsset(release: PublicRelease): ReleaseAsset | undefined {
+  return officialReleaseAsset(release, "SHA256SUMS.txt");
 }
 
 export async function verifyReleaseManifest(release: PublicRelease, fetcher: typeof fetch = fetch): Promise<VerifiedRelease> {

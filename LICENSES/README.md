@@ -1,6 +1,6 @@
 # Third-party notices
 
-- MihonNooir-MIT.txt — license for the Nooir Hub source contracts and portions ported from toshio2011/mihon-nooir. Reference checkout: commit b5db30235bdf7bb431b03434e708ee856158dbb.
+- MihonNooir-MIT.txt — license for the Nooir Hub source contracts and portions ported from toshio2011/mihon-nooir. Reference checkout: commit b5edb30235bdf7bb431b03434e708ee856158dbb.
 - MangaPoint-MIT.txt — attribution notice retained by MihonNooir for the documented CrossPoint-compatible XTC layout inspiration.
 - crosspoint-tools-MIT.txt — MIT license for the public partition-table references used read-only in installer diagnostics. Reference commit: e8acfab0af37f9a2bbb7976967d6a8c9c80cbea7.
 - esptool-js-APACHE-2.0.txt — Apache License 2.0 for the esptool-js 0.7.1 dependency.

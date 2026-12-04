@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import BookTools from "./components/BookTools";
 import Installer from "./components/Installer";
+import ResourceCatalog from "./components/ResourceCatalog";
 import { deviceProfiles } from "./deviceCatalog";
 import { loadReleaseNotes, type PublicRelease } from "./installer/releases";
 
@@ -51,6 +52,7 @@ function Header() {
         <a href="#tools" onClick={close}>Book tools</a>
         <a href="#try" onClick={close}>Try</a>
         <a href="#hub" onClick={close}>Hub</a>
+        <a href="#resources" onClick={close}>Resources</a>
         <a href="#devices" onClick={close}>Devices</a>
         <a href="#news" onClick={close}>What's new</a>
         <a href="#help" onClick={close}>Help</a>
@@ -92,7 +94,7 @@ function ReleaseFeed() {
             <p>{release.prerelease ? "Preview release" : "Published release"} · {new Date(release.published_at).toLocaleDateString()}</p>
             <p className="release-body">{release.body || "No release notes were included."}</p>
           </div>
-          <a className="text-link" href={release.html_url} target="_blank" rel="noreferrer">Open release <span aria-hidden="true">↗</span></a>
+          <a className="text-link" href={release.html_url} target="_blank" rel="noreferrer">Open release</a>
         </article>
       ))}
     </div>
@@ -111,8 +113,8 @@ function App() {
             <h1>A little more room<br /><em>to get lost.</em></h1>
             <p className="hero-lede">Nooir brings your e-reader, books and everyday reading tools together in one calm place.</p>
             <div className="hero-actions">
-              <a className="button button-primary" href="#install">Explore Folio Nooir <span aria-hidden="true">↗</span></a>
-              <a className="button button-quiet" href="#tools">Open book tools <span aria-hidden="true">↓</span></a>
+              <a className="button button-primary" href="#install">Explore Folio Nooir</a>
+              <a className="button button-quiet" href="#tools">Open book tools</a>
             </div>
             <p className="hero-note"><span className="tiny-leaf" aria-hidden="true">✳</span> Built for curious readers and quiet devices.</p>
           </div>
@@ -164,7 +166,7 @@ function App() {
             <p className="eyebrow">03 · Try Folio Nooir</p>
             <h2>A first look,<br /><em>from your browser.</em></h2>
             <p>The Web Emulator is being developed separately. Its ROM redistribution rights and firmware boot compatibility are still unresolved.</p>
-            <a className="button button-light" href="https://github.com/toshio2011/folio-nooir/pull/3" target="_blank" rel="noreferrer">Follow emulator progress <span aria-hidden="true">↗</span></a>
+          <a className="button button-light" href="https://github.com/toshio2011/folio-nooir/pull/3" target="_blank" rel="noreferrer">Follow emulator progress</a>
           </div>
           <div className="coming-soon-card">
             <span className="coming-icon" aria-hidden="true">▧</span>
@@ -183,22 +185,30 @@ function App() {
             <article className="hub-card hub-card-android">
               <span className="hub-platform">ANDROID · SIGNED</span><span className="hub-mark" aria-hidden="true">A</span>
               <h3>MihonNooir v1.0.22</h3><p>Official Android release. Choose the APK that matches your device, or open the release page for checksums and notes.</p>
-              <a className="button button-primary" href="https://github.com/toshio2011/mihon-nooir/releases/download/v1.0.22/app-universal-foss.apk">Download universal APK <span aria-hidden="true">↓</span></a>
-              <a className="text-link" href={hubRelease} target="_blank" rel="noreferrer">All Android builds and checksums <span aria-hidden="true">↗</span></a>
+              <a className="button button-primary" href="https://github.com/toshio2011/mihon-nooir/releases/download/v1.0.22/app-universal-foss.apk">Download universal APK</a>
+              <a className="text-link" href={hubRelease} target="_blank" rel="noreferrer">All Android builds and checksums</a>
             </article>
             <article className="hub-card hub-card-windows">
               <span className="hub-platform">WINDOWS · UNSIGNED PREVIEW</span><span className="hub-mark" aria-hidden="true">W</span>
               <h3>Explore the desktop preview</h3><p>Windows packages are unsigned development previews. Review the release notes and checksum before installing; do not disable Windows security protections.</p>
-              <a className="button button-secondary" href="https://github.com/toshio2011/mihon-nooir/releases/download/v1.0.22/MihonNooir-Compose-Windows-1.0.22-x64.zip">Download Windows x64 ZIP <span aria-hidden="true">↓</span></a>
-              <a className="text-link" href={hubRelease} target="_blank" rel="noreferrer">Windows MSI and preview packages <span aria-hidden="true">↗</span></a>
+              <a className="button button-secondary" href="https://github.com/toshio2011/mihon-nooir/releases/download/v1.0.22/MihonNooir-Compose-Windows-1.0.22-x64.zip">Download Windows x64 ZIP</a>
+              <a className="text-link" href={hubRelease} target="_blank" rel="noreferrer">Windows MSI and preview packages</a>
             </article>
           </div>
           <p className="release-note-line">Download links point to the official MihonNooir v1.0.22 GitHub release. <a href="https://github.com/toshio2011/mihon-nooir/blob/main/docs/NATIVE_DESKTOP_GUIDE.md" target="_blank" rel="noreferrer">Read the desktop status</a>.</p>
         </section>
 
+        <section id="resources" className="content-section section-shell resource-section">
+          <div className="section-heading">
+            <div><p className="eyebrow">05 · Nooir Resources</p><h2>Make room for<br /><em>more ways to read.</em></h2></div>
+            <p className="section-intro">A versioned catalog for interface languages, hyphenation, compatible fonts and complete offline bundles. Each listed package will carry its device and firmware compatibility, exact size, checksum, license and install instructions.</p>
+          </div>
+          <ResourceCatalog />
+        </section>
+
         <section id="devices" className="content-section section-shell device-section">
           <div className="section-heading">
-            <div><p className="eyebrow">05 · Supported devices</p><h2>Know your reader<br /><em>before you begin.</em></h2></div>
+            <div><p className="eyebrow">06 · Supported devices</p><h2>Know your reader<br /><em>before you begin.</em></h2></div>
             <p className="section-intro">Output profiles and firmware installation are separate. These entries describe verified Nooir Hub profiles and current installer maturity.</p>
           </div>
           <div className="device-table-wrap">
@@ -219,26 +229,26 @@ function App() {
 
         <section id="news" className="content-section section-shell news-section">
           <div className="section-heading">
-            <div><p className="eyebrow">06 · What's new</p><h2>Small steps,<br /><em>good pages.</em></h2></div>
+            <div><p className="eyebrow">07 · What's new</p><h2>Small steps,<br /><em>good pages.</em></h2></div>
             <p className="section-intro">Release notes come from the public Folio Nooir GitHub releases. Firmware artifacts remain unavailable here until a signed release manifest is published.</p>
           </div>
           <ReleaseFeed />
-          <a className="button button-secondary" href={folioReleases} target="_blank" rel="noreferrer">Browse all Folio Nooir releases <span aria-hidden="true">↗</span></a>
+          <a className="button button-secondary" href={folioReleases} target="_blank" rel="noreferrer">Browse all Folio Nooir releases</a>
         </section>
 
         <section id="help" className="help-section section-shell">
           <div className="section-heading">
-            <div><p className="eyebrow">07 · Help & guides</p><h2>Good help makes<br /><em>good reading.</em></h2></div>
+            <div><p className="eyebrow">08 · Help & guides</p><h2>Good help makes<br /><em>good reading.</em></h2></div>
             <p className="section-intro">Installation, conversion, device compatibility and recovery notes live alongside the projects they describe.</p>
           </div>
-          <div className="guide-grid">{guides.map(([label, href], index) => <a className="guide-link" href={href} key={href} target="_blank" rel="noreferrer"><span>0{index + 1}</span><strong>{label}</strong><span aria-hidden="true">↗</span></a>)}</div>
-          <div className="guide-callout"><span className="callout-mark" aria-hidden="true">i</span><p><strong>Before flashing:</strong> keep a known-good recovery image and use only device-specific instructions. Firmware BINs are not first-install images unless their verified manifest says so.</p><a href="https://github.com/toshio2011/folio-nooir/blob/main/README.md#installation" target="_blank" rel="noreferrer">Folio installation notes <span aria-hidden="true">↗</span></a></div>
+          <div className="guide-grid">{guides.map(([label, href], index) => <a className="guide-link" href={href} key={href} target="_blank" rel="noreferrer"><span>0{index + 1}</span><strong>{label}</strong></a>)}</div>
+          <div className="guide-callout"><span className="callout-mark" aria-hidden="true">i</span><p><strong>Before flashing:</strong> keep a known-good recovery image and use only device-specific instructions. Firmware BINs are not first-install images unless their verified manifest says so.</p><a href="https://github.com/toshio2011/folio-nooir/blob/main/README.md#installation" target="_blank" rel="noreferrer">Folio installation notes</a></div>
         </section>
       </main>
       <footer className="site-footer section-shell">
         <a className="brand" href="#home"><LogoMark /><span>Nooir</span></a>
         <p>Your reading ecosystem.</p>
-        <div><a href="https://github.com/toshio2011" target="_blank" rel="noreferrer">GitHub</a><a href="#help">Help & guides</a><a href="#home">Back to top ↑</a></div>
+        <div><a href="https://github.com/toshio2011" target="_blank" rel="noreferrer">GitHub</a><a href="#help">Help & guides</a><a href="#home">Back to top</a></div>
       </footer>
     </>
   );

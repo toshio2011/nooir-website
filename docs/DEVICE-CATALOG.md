@@ -1,6 +1,6 @@
 # Nooir website device catalogue
 
-Device dimensions, Hub format profiles and transfer notes follow MihonNooir v1.0.22, commit b5db30235bdf7bb431b03434e708ee856158dbb, especially NooirDeviceProfiles.kt and docs/DEVICE_PROFILES.md.
+Nooir Hub canvas dimensions and format profiles follow MihonNooir v1.0.22, commit b5edb30235bdf7bb431b03434e708ee856158dbb, especially `NooirDeviceProfiles.kt` and `docs/DEVICE_PROFILES.md`. Canvas dimensions describe output geometry; they do not establish panel resolution, stock format compatibility, or firmware install support.
 
 | Device | Hub canvas | Hub output profile | Browser firmware installer | Transfer note |
 |---|---:|---|---|---|
@@ -10,4 +10,4 @@ Device dimensions, Hub format profiles and transfer notes follow MihonNooir v1.0
 | XTEINK X4 Classic | 480×800 | EPUB 2/3 stock profile; XTC/XTCH only in experimental CrossPoint profile | Experimental, disabled | No accepted custom firmware transfer route |
 | BOOX Picco | 480×800, 235 PPI | EPUB 2/3 stock profile; XTC/XTCH only in experimental CrossPoint profile | Experimental, disabled | Stock file hand-off through BOOX Tiles or supported USB/SD |
 
-The app describes hardware capabilities conservatively and separates output format profiles from stock firmware guarantees. X4 Pro, X4 Classic and Picco are not labeled as publicly supported custom-firmware devices.
+The app describes hardware capabilities conservatively and separates output profiles from stock firmware guarantees. X4 Pro, X4 Classic and Picco are not labeled as publicly supported custom-firmware devices. Hardware claims beyond the listed display, input and platform profile must be confirmed against device-owner documentation before the catalog is treated as a full hardware specification.

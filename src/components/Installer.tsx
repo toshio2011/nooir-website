@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { deviceProfiles, type DeviceId } from "../deviceCatalog";
-import { findManifestArtifact, loadReleaseNotes, verifyReleaseManifest, type PublicRelease, type VerifiedRelease, downloadVerifiedArtifact } from "../installer/releases";
+import { findManifestArtifact, findManualFirmwareAsset, findReleaseChecksumAsset, loadReleaseNotes, verifyReleaseManifest, type PublicRelease, type ReleaseAsset, type VerifiedRelease, downloadVerifiedArtifact } from "../installer/releases";
+import { sha256Hex } from "../installer/manifest";
 import { readOnlyDiagnostic } from "../installer/serialDiagnostics";
 import type { DeviceDiagnostic } from "../installer/partition";
 
@@ -24,6 +25,7 @@ export default function Installer() {
   const [releaseError, setReleaseError] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [manualVerification, setManualVerification] = useState<{ success: boolean; message: string } | null>(null);
   const [diagnostic, setDiagnostic] = useState<DeviceDiagnostic | null>(null);
   const [diagnosticMessage, setDiagnosticMessage] = useState("");
 
@@ -34,6 +36,10 @@ export default function Installer() {
   );
   const selectedRelease = channelReleases.find((release) => release.tag_name === selectedTag) ?? channelReleases[0];
   const artifact = verified ? findManifestArtifact(verified, deviceId) : undefined;
+  const manualAsset = selectedRelease ? findManualFirmwareAsset(selectedRelease, deviceId) : undefined;
+  const checksumAsset = selectedRelease ? findReleaseChecksumAsset(selectedRelease) : undefined;
+
+  useEffect(() => setManualVerification(null), [deviceId, selectedTag, channel]);
 
   useEffect(() => {
     let current = true;
@@ -99,6 +105,26 @@ export default function Installer() {
     }
   }
 
+  async function verifyManualFirmware(file: File | undefined, expected: ReleaseAsset | undefined) {
+    setManualVerification(null);
+    if (!file || !expected) return;
+    try {
+      if (file.name !== expected.name) throw new Error(`Choose the exact release filename: ${expected.name}.`);
+      if (file.size !== expected.size) throw new Error(`File size mismatch: expected ${expected.size.toLocaleString()} bytes, received ${file.size.toLocaleString()}.`);
+      const hash = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
+      const match = expected.digest?.match(/^sha256:([a-f0-9]{64})$/i);
+      if (!match) {
+        setManualVerification({ success: false, message: `Size matches. Local SHA-256: ${hash}. GitHub did not provide an API digest for this asset, so checksum verification is incomplete.` });
+      } else if (hash !== match[1]!.toLowerCase()) {
+        setManualVerification({ success: false, message: `SHA-256 mismatch. Local digest: ${hash}. Do not use this file.` });
+      } else {
+        setManualVerification({ success: true, message: `Exact filename, ${expected.size.toLocaleString()}-byte size and SHA-256 match GitHub's API metadata.` });
+      }
+    } catch (error) {
+      setManualVerification({ success: false, message: error instanceof Error ? error.message : "Could not verify the local firmware file." });
+    }
+  }
+
   return (
     <div className="installer-grid">
       <div className="installer-panel">
@@ -131,7 +157,7 @@ export default function Installer() {
           {selectedRelease && <div className="release-note-card">
             <div><span className="release-tag">{selectedRelease.tag_name}</span><span className="quiet"> · {new Date(selectedRelease.published_at).toLocaleDateString()}</span></div>
             <p>{selectedRelease.body || "No release notes were attached to this release."}</p>
-            <a className="text-link" href={selectedRelease.html_url} target="_blank" rel="noreferrer">Read complete release notes <span aria-hidden="true">↗</span></a>
+            <a className="text-link" href={selectedRelease.html_url} target="_blank" rel="noreferrer">Read complete release notes</a>
           </div>}
           {releaseError && <div className="notice notice-warn"><strong>GitHub releases are unavailable in this environment.</strong><span>{releaseError}</span></div>}
 
@@ -139,8 +165,14 @@ export default function Installer() {
             <span className={verified ? "status-dot" : "status-dot status-dot-warm"} aria-hidden="true" />
             <div><strong>{verified ? "Authenticated manifest" : "Firmware download locked"}</strong><span>{manifestMessage}</span></div>
           </div>
-          {artifact ? <button className="button button-primary full-width" type="button" disabled={busy} onClick={downloadFirmware}>{busy ? "Verifying download…" : `Download verified ${artifact.filename}`} <span aria-hidden="true">↓</span></button> : <button className="button button-disabled full-width" type="button" disabled title="A signed common release manifest is required.">Manual BIN download unavailable <span aria-hidden="true">⌁</span></button>}
-          <p className="fine-print">Only files listed in a trusted signed manifest can be downloaded here. A checksum file published beside a BIN is not treated as an authenticated manifest.</p>
+          {artifact ? <button className="button button-primary full-width" type="button" disabled={busy} onClick={downloadFirmware}>{busy ? "Verifying download…" : `Download verified ${artifact.filename}`}</button> : manualAsset ? <div className="manual-download-group">
+            <a className="button button-secondary full-width" href={manualAsset.browser_download_url} download={manualAsset.name} target="_blank" rel="noreferrer">Download {manualAsset.name} from GitHub</a>
+            <p className="fine-print"><strong>Manual OTA asset · {manualAsset.size.toLocaleString()} exact bytes.</strong> This is an OTA application BIN, not a first-install or recovery image. Save it, then select it below to compare its size and SHA-256 with GitHub release metadata{manualAsset.digest ? ` (${manualAsset.digest})` : ""}. {checksumAsset && <>You can also <a className="text-link" href={checksumAsset.browser_download_url} target="_blank" rel="noreferrer">download SHA256SUMS.txt</a>.</>}</p>
+            <label className="button button-secondary file-button full-width">Verify a saved BIN locally<input type="file" accept=".bin,application/octet-stream" onChange={(event) => { void verifyManualFirmware(event.target.files?.[0], manualAsset); event.currentTarget.value = ""; }} /></label>
+            {manualVerification && <p className={manualVerification.success ? "manual-verify-result is-valid" : "manual-verify-result is-warn"} role="status">{manualVerification.message}</p>}
+            <p className="fine-print">GitHub API hash comparison checks download integrity but is not the C3 signed authenticity contract. Manual downloads never enable browser flashing.</p>
+          </div> : <button className="button button-disabled full-width" type="button" disabled title="The selected release has no canonical firmware BIN for this device.">No firmware BIN in this release <span aria-hidden="true">⌁</span></button>}
+          {verified && !artifact && <p className="fine-print">No signed artifact for this device appears in the verified release manifest.</p>}
         </div>
       </div>
 
@@ -150,7 +182,7 @@ export default function Installer() {
           <div className="diagnostic-illustration" aria-hidden="true"><div className="usb-cable" /><div className="usb-device"><span /><span /><span /></div><div className="usb-reader"><span>NOOIR</span><i /></div></div>
           <h3>Check the hardware profile first.</h3>
           <p>Web Serial reads the chip family and partition table. The processor name alone never identifies a device. No flash data is changed.</p>
-          <button className="button button-secondary full-width" type="button" onClick={connectAndDiagnose}>Connect for read-only check <span aria-hidden="true">↗</span></button>
+          <button className="button button-secondary full-width" type="button" onClick={connectAndDiagnose}>Connect for read-only check</button>
           <p className="serial-note">Requires a recent Chromium browser on desktop over HTTPS. Mobile browsers do not provide Web Serial.</p>
           {diagnosticMessage && <div className="diagnostic-result" role="status"><strong>Diagnostic status</strong><span>{diagnosticMessage}</span></div>}
           {diagnostic && <div className="diagnostic-result">
