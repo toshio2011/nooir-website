@@ -10,6 +10,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:pwa": "playwright test --config=pwa.playwright.config.ts",
+    "test:webkit": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit.playwright.config.ts",
     "test:all": "npm run test && npm run build && npm run test:e2e",
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
     "test:android-parity": "bash scripts/test-hub-android-raster.sh",

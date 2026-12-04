@@ -50,10 +50,15 @@ export default function ResourceCatalog() {
       return () => { live = false; };
     }
     const root = resourceRoot();
-    Promise.all([
-      loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root }),
-      loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root, finnishSupplement: true }),
-    ]).then(([hyphenation, finnish]) => { if (live) setCatalogs({ hyphenation, finnish }); })
+    loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root }).then(async (hyphenation) => {
+      // Current C3 catalogs include Finnish in the normal nine-entry set.
+      // Read the legacy one-entry route only when an older catalog lacks it.
+      const hasFinnish = hyphenation?.entries.some((entry) => entry.code === "fi") ?? false;
+      const finnish = hasFinnish ? null : await loadResourceCatalog({
+        kind: "hyphenation", channel: "stable", resourcesRoot: root, finnishSupplement: true,
+      });
+      if (live) setCatalogs({ hyphenation, finnish });
+    })
       .catch((reason: unknown) => { if (live) setError(reason instanceof Error ? reason.message : "C3 resource catalogs are unavailable."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
@@ -96,7 +101,7 @@ export default function ResourceCatalog() {
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Hyphenation packs</h3>
-        <p>CPHY v1 Liang data with a 24-byte little-endian header and CRC32. English stays built in; Finnish is a separate catalog.</p>
+        <p>CPHY v1 Liang data with a 24-byte little-endian header and CRC32. English stays built in; Finnish is in the current nine-pack set.</p>
         {hyphenationEntries.length === 0 ? <span className="resource-pending">Nine CPHY packs are in the unsigned development candidate. Production listing awaits signed metadata and compatibility acceptance.</span> : <div className="resource-pack-list">
           {hyphenationEntries.map(({ catalog, entry }) => <ResourceEntryCard key={identity("hyphenation", catalog, entry)}
             kind="hyphenation" catalog={catalog} entry={entry} verification={verification[identity("hyphenation", catalog, entry)]}

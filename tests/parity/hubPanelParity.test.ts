@@ -110,4 +110,29 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
       { left: 0, top: 0, right: whitespace.width, bottom: whitespace.height })))
       .toEqual(golden.whitespace.trimmed[0]);
   });
+
+  it("routes Android inner-row candidates through Kotlin coverage and ordering guards", () => {
+    const sourceWidth = 100, sourceHeight = 100;
+    const grayscale = new Uint8Array(sourceWidth * sourceHeight).fill(0);
+    const input = [
+      { left: 0, top: 0, right: sourceWidth, bottom: 60, landscape: false },
+      { left: 0, top: 60, right: sourceWidth, bottom: sourceHeight, landscape: false },
+    ];
+    const recoveredRows: number[][] = [];
+    const refined = runHubReadablePanelRefiner(grayscale, input, [], {
+      sourceWidth, sourceHeight, portraitWidth: 480, portraitHeight: 800,
+      autoFit: false, allowSingleEdgeZoom: false, enlargeOversizedSplits: true,
+      minimumScreenFillPercent: 55, requireZoomGain: true,
+    }, (row) => {
+      recoveredRows.push(tuple(row));
+      return [
+        { left: row.left, top: row.top, right: 50, bottom: row.bottom },
+        { left: 50, top: row.top, right: row.right, bottom: row.bottom },
+      ];
+    });
+    expect(recoveredRows).toEqual([[0, 0, 100, 60]]);
+    expect(refined.map((slice) => [...tuple(slice), slice.landscape ? 1 : 0])).toEqual([
+      [0, 0, 50, 60, 0], [50, 0, 100, 60, 0], [0, 60, 100, 100, 0],
+    ]);
+  });
 });

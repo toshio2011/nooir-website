@@ -4,6 +4,7 @@ import { assertInputSize, assertOutputBounds, assertZipBounds, MAX_EXPANDED_BYTE
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
+import { runHubPanelDetection, runHubSourceRegions } from "./hubPanel";
 import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel";
 
 type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions> };
@@ -136,7 +137,7 @@ async function rasterFrames(
   options: RasterFrameOptions,
   includeOriginalPreview = false,
 ): Promise<RasterPage[]> {
-  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a current Chromium browser with worker canvas support.");
+  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a browser with image decoding and canvas rendering in workers.");
   const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
   try {
     if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
@@ -157,8 +158,43 @@ async function rasterFrames(
       thumbnailGray = grayWithWhiteAlpha(thumbContext.getImageData(0, 0, thumbSize.width, thumbSize.height).data);
       thumbnailWidth = thumbSize.width; thumbnailHeight = thumbSize.height;
     }
+    let recoveryCanvas: OffscreenCanvas | null = null;
+    let recoveryContext: OffscreenCanvasRenderingContext2D | null = null;
+    const recoverInnerPanels = (row: { left: number; top: number; right: number; bottom: number }) => {
+      const rowWidth = row.right - row.left, rowHeight = row.bottom - row.top;
+      if (rowWidth < 160 || rowHeight < 240 || row.right > bitmap.width || row.bottom > bitmap.height) return null;
+      const scale = Math.min(1, 600 / rowWidth, 900 / rowHeight);
+      const recoveryWidth = Math.max(1, Math.trunc(rowWidth * scale));
+      const recoveryHeight = Math.max(1, Math.trunc(rowHeight * scale));
+      if (recoveryWidth < 160 || recoveryHeight < 240) return null;
+      if (!recoveryCanvas) {
+        recoveryCanvas = new OffscreenCanvas(recoveryWidth, recoveryHeight);
+        recoveryContext = recoveryCanvas.getContext("2d", { willReadFrequently: true });
+      } else if (recoveryCanvas.width !== recoveryWidth || recoveryCanvas.height !== recoveryHeight) {
+        recoveryCanvas.width = recoveryWidth;
+        recoveryCanvas.height = recoveryHeight;
+        recoveryContext = recoveryCanvas.getContext("2d", { willReadFrequently: true });
+      }
+      const context = recoveryContext;
+      if (!recoveryCanvas || !context) throw new Error("Inner-panel recovery thumbnail could not be created.");
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "low";
+      context.drawImage(bitmap, row.left, row.top, rowWidth, rowHeight,
+        0, 0, recoveryWidth, recoveryHeight);
+      const recoveryGray = grayWithWhiteAlpha(
+        context.getImageData(0, 0, recoveryWidth, recoveryHeight).data,
+      );
+      const plan = runHubPanelDetection(recoveryGray, recoveryWidth, recoveryHeight, options.rightToLeft, false);
+      if (plan.usedFullPageFallback || plan.preserveSingleFrame || plan.regions.length < 2 || plan.regions.length > 6 ||
+          !(plan.reason.startsWith("row-first partition") || plan.reason.includes("slanted") || plan.reason.includes("framed components"))) {
+        return null;
+      }
+      return runHubSourceRegions(plan, recoveryWidth, recoveryHeight, rowWidth, rowHeight, 1)
+        .map((crop) => ({ ...crop, left: crop.left + row.left, top: crop.top + row.top,
+          right: crop.right + row.left, bottom: crop.bottom + row.top }));
+    };
     const frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
-      thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options);
+      thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options, recoverInnerPanels);
     const results: RasterPage[] = [];
     for (let frameIndex = 0; frameIndex < frames.length; frameIndex++) {
       const plannedFrame = frames[frameIndex]!;

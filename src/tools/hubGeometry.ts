@@ -16,6 +16,7 @@ import {
   runHubPanelDetection,
   type HubFitSlice,
   type HubRegion,
+  type HubInnerPanelRecovery,
 } from "./hubPanel";
 
 export type HubPanelMode = "OFF" | "ROW_BY_ROW" | "PANEL_BY_PANEL";
@@ -93,6 +94,7 @@ export function planHubOutputFrames(
   viewportWidth: number,
   viewportHeight: number,
   options: HubMangaOptions,
+  recoverInnerPanels?: HubInnerPanelRecovery,
 ): HubOutputFrame[] {
   const needsGray = options.panelMode !== "OFF" || options.cropWhiteMargins;
   if (needsGray && sourceGray.length !== sourceWidth * sourceHeight) throw new RangeError("Hub source grayscale dimensions do not match.");
@@ -175,7 +177,7 @@ export function planHubOutputFrames(
         enlargeOversizedSplits: options.enlargeOversizedSplits,
         minimumScreenFillPercent: options.minimumScreenFillPercent,
         requireZoomGain: true,
-      });
+      }, recoverInnerPanels);
   } else if (options.panelMode === "ROW_BY_ROW" && panels && options.enlargeOversizedSplits && options.layout !== "WEBTOON") {
     slices = runHubReadableRowRefiner(sourceGray, planned,
       panels.filter((panel) => panel.preserveWhole).map((panel) => panel.region), {

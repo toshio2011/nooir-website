@@ -64,9 +64,9 @@ initMetadataForClass(Char, 'Char', VOID, VOID, [Comparable]);
 initMetadataForInterface(Collection, 'Collection');
 initMetadataForInterface(KtList, 'List', VOID, VOID, [Collection]);
 initMetadataForInterface(KtSet, 'Set', VOID, VOID, [Collection]);
-initMetadataForInterface(MutableIterable, 'MutableIterable');
 initMetadataForInterface(Entry, 'Entry');
 initMetadataForInterface(KtMap, 'Map');
+initMetadataForInterface(MutableIterable, 'MutableIterable');
 initMetadataForCompanion(Companion);
 initMetadataForClass(Enum, 'Enum', VOID, VOID, [Comparable]);
 initMetadataForCompanion(Companion_0);
@@ -82,9 +82,14 @@ initMetadataForClass(ListIteratorImpl, 'ListIteratorImpl', VOID, IteratorImpl);
 initMetadataForClass(AbstractMutableList, 'AbstractMutableList', VOID, AbstractMutableCollection, [AbstractMutableCollection, Collection, MutableIterable, KtList]);
 initMetadataForInterface(RandomAccess, 'RandomAccess');
 initMetadataForClass(SubList, 'SubList', VOID, AbstractMutableList, [AbstractMutableList, RandomAccess]);
+initMetadataForClass(AbstractMap, 'AbstractMap', VOID, VOID, [KtMap]);
+initMetadataForClass(AbstractMutableMap, 'AbstractMutableMap', VOID, AbstractMap, [AbstractMap, KtMap]);
 initMetadataForClass(AbstractMutableSet, 'AbstractMutableSet', VOID, AbstractMutableCollection, [AbstractMutableCollection, Collection, MutableIterable, KtSet]);
 initMetadataForCompanion(Companion_1);
 initMetadataForClass(ArrayList, 'ArrayList', ArrayList_init_$Create$, AbstractMutableList, [AbstractMutableList, Collection, MutableIterable, KtList, RandomAccess]);
+initMetadataForClass(HashMap, 'HashMap', HashMap_init_$Create$, AbstractMutableMap, [AbstractMutableMap, KtMap]);
+initMetadataForClass(HashMapEntrySetBase, 'HashMapEntrySetBase', VOID, AbstractMutableSet, [Collection, MutableIterable, KtSet, AbstractMutableSet]);
+initMetadataForClass(HashMapEntrySet, 'HashMapEntrySet', VOID, HashMapEntrySetBase);
 initMetadataForClass(HashSet, 'HashSet', HashSet_init_$Create$, AbstractMutableSet, [AbstractMutableSet, Collection, MutableIterable, KtSet]);
 initMetadataForCompanion(Companion_2);
 initMetadataForClass(Itr, 'Itr');
@@ -128,6 +133,7 @@ function containsAllEntries(m) {
 }
 initMetadataForInterface(InternalMap, 'InternalMap');
 initMetadataForClass(InternalHashMap, 'InternalHashMap', InternalHashMap_init_$Create$, VOID, [InternalMap]);
+initMetadataForClass(LinkedHashMap, 'LinkedHashMap', LinkedHashMap_init_$Create$, HashMap, [HashMap, KtMap]);
 initMetadataForClass(LinkedHashSet, 'LinkedHashSet', LinkedHashSet_init_$Create$, HashSet, [HashSet, Collection, MutableIterable, KtSet]);
 initMetadataForInterface(Continuation, 'Continuation');
 initMetadataForClass(InterceptedCoroutine, 'InterceptedCoroutine', VOID, VOID, [Continuation]);
@@ -157,6 +163,7 @@ initMetadataForClass(sam$kotlin_Comparator$0, 'sam$kotlin_Comparator$0', VOID, V
 initMetadataForClass(AbstractIterator, 'AbstractIterator');
 initMetadataForCompanion(Companion_4);
 initMetadataForCompanion(Companion_5);
+initMetadataForCompanion(Companion_6);
 initMetadataForObject(EmptyList, 'EmptyList', VOID, VOID, [KtList, RandomAccess]);
 initMetadataForObject(EmptyIterator, 'EmptyIterator');
 initMetadataForClass(IntIterator, 'IntIterator');
@@ -177,12 +184,12 @@ function releaseInterceptedContinuation(continuation) {
 initMetadataForInterface(ContinuationInterceptor, 'ContinuationInterceptor');
 initMetadataForObject(EmptyCoroutineContext, 'EmptyCoroutineContext');
 initMetadataForClass(CoroutineSingletons, 'CoroutineSingletons', VOID, Enum);
-initMetadataForCompanion(Companion_6);
+initMetadataForCompanion(Companion_7);
 initMetadataForClass(IntProgression, 'IntProgression');
 initMetadataForClass(IntRange, 'IntRange', VOID, IntProgression);
 initMetadataForClass(IntProgressionIterator, 'IntProgressionIterator', VOID, IntIterator);
-initMetadataForCompanion(Companion_7);
 initMetadataForCompanion(Companion_8);
+initMetadataForCompanion(Companion_9);
 initMetadataForClass(Failure, 'Failure');
 initMetadataForClass(NotImplementedError, 'NotImplementedError', NotImplementedError, Error_0);
 initMetadataForClass(Pair, 'Pair');
@@ -703,7 +710,7 @@ protoOf(asSequence$$inlined$Sequence$1).iterator_jk1svi_k$ = function () {
 };
 function until(_this__u8e3s4, to) {
   if (to <= -2147483648)
-    return Companion_getInstance_6().EMPTY_1;
+    return Companion_getInstance_7().EMPTY_1;
   return numberRangeToNumber(_this__u8e3s4, to - 1 | 0);
 }
 function coerceIn(_this__u8e3s4, minimumValue, maximumValue) {
@@ -735,7 +742,7 @@ function coerceAtMost_0(_this__u8e3s4, maximumValue) {
 }
 function step(_this__u8e3s4, step) {
   checkStepIsPositive(step > 0, step);
-  return Companion_instance_7.fromClosedRange_y6bqsv_k$(_this__u8e3s4.first_1, _this__u8e3s4.last_1, _this__u8e3s4.step_1 > 0 ? step : -step | 0);
+  return Companion_instance_8.fromClosedRange_y6bqsv_k$(_this__u8e3s4.first_1, _this__u8e3s4.last_1, _this__u8e3s4.step_1 > 0 ? step : -step | 0);
 }
 function toList_0(_this__u8e3s4) {
   var it = _this__u8e3s4.iterator_jk1svi_k$();
@@ -787,11 +794,11 @@ function Collection() {
 }
 function KtSet() {
 }
-function MutableIterable() {
-}
 function Entry() {
 }
 function KtMap() {
+}
+function MutableIterable() {
 }
 function Companion() {
 }
@@ -1887,6 +1894,11 @@ function _init_properties_void_kt__3zg9as() {
     VOID = void 0;
   }
 }
+function copyOfRange(_this__u8e3s4, fromIndex, toIndex) {
+  Companion_instance_4.checkRangeIndexes_mmy49x_k$(fromIndex, toIndex, _this__u8e3s4.length);
+  // Inline function 'kotlin.js.asDynamic' call
+  return _this__u8e3s4.slice(fromIndex, toIndex);
+}
 function asList(_this__u8e3s4) {
   // Inline function 'kotlin.js.unsafeCast' call
   // Inline function 'kotlin.js.asDynamic' call
@@ -2246,6 +2258,11 @@ protoOf(AbstractMutableList).equals = function (other) {
 protoOf(AbstractMutableList).hashCode = function () {
   return Companion_instance_4.orderedHashCode_srkix_k$(this);
 };
+function AbstractMutableMap() {
+  AbstractMap.call(this);
+  this.keysView_1 = null;
+  this.valuesView_1 = null;
+}
 function AbstractMutableSet() {
   AbstractMutableCollection.call(this);
 }
@@ -2254,10 +2271,10 @@ protoOf(AbstractMutableSet).equals = function (other) {
     return true;
   if (!(!(other == null) ? isInterface(other, KtSet) : false))
     return false;
-  return Companion_instance_5.setEquals_mjzluv_k$(this, other);
+  return Companion_instance_6.setEquals_mjzluv_k$(this, other);
 };
 protoOf(AbstractMutableSet).hashCode = function () {
-  return Companion_instance_5.unorderedHashCode_8c2ypq_k$(this);
+  return Companion_instance_6.unorderedHashCode_8c2ypq_k$(this);
 };
 function arrayOfUninitializedElements(capacity) {
   // Inline function 'kotlin.require' call
@@ -2594,6 +2611,86 @@ function sortArrayWith$lambda($comparator) {
 function getStableSortingIsSupported$lambda(a, b) {
   return (a & 3) - (b & 3) | 0;
 }
+function HashMap_init_$Init$(internalMap, $this) {
+  AbstractMutableMap.call($this);
+  HashMap.call($this);
+  $this.internalMap_1 = internalMap;
+  return $this;
+}
+function HashMap_init_$Init$_0($this) {
+  HashMap_init_$Init$(InternalHashMap_init_$Create$(), $this);
+  return $this;
+}
+function HashMap_init_$Create$() {
+  return HashMap_init_$Init$_0(objectCreate(protoOf(HashMap)));
+}
+protoOf(HashMap).containsKey_aw81wo_k$ = function (key) {
+  return this.internalMap_1.contains_vbgn2f_k$(key);
+};
+protoOf(HashMap).get_entries_p20ztl_k$ = function () {
+  var tmp0_elvis_lhs = this.entriesView_1;
+  var tmp;
+  if (tmp0_elvis_lhs == null) {
+    // Inline function 'kotlin.also' call
+    var this_0 = new HashMapEntrySet(this.internalMap_1);
+    this.entriesView_1 = this_0;
+    tmp = this_0;
+  } else {
+    tmp = tmp0_elvis_lhs;
+  }
+  return tmp;
+};
+protoOf(HashMap).get_wei43m_k$ = function (key) {
+  return this.internalMap_1.get_wei43m_k$(key);
+};
+protoOf(HashMap).put_4fpzoq_k$ = function (key, value) {
+  return this.internalMap_1.put_4fpzoq_k$(key, value);
+};
+protoOf(HashMap).get_size_woubt6_k$ = function () {
+  return this.internalMap_1.get_size_woubt6_k$();
+};
+function HashMap() {
+  this.entriesView_1 = null;
+}
+function HashMapEntrySet(backing) {
+  HashMapEntrySetBase.call(this, backing);
+}
+protoOf(HashMapEntrySet).iterator_jk1svi_k$ = function () {
+  return this.backing_1.entriesIterator_or017i_k$();
+};
+function HashMapEntrySetBase(backing) {
+  AbstractMutableSet.call(this);
+  this.backing_1 = backing;
+}
+protoOf(HashMapEntrySetBase).get_size_woubt6_k$ = function () {
+  return this.backing_1.get_size_woubt6_k$();
+};
+protoOf(HashMapEntrySetBase).isEmpty_y1axqb_k$ = function () {
+  return this.backing_1.get_size_woubt6_k$() === 0;
+};
+protoOf(HashMapEntrySetBase).contains_pftbw2_k$ = function (element) {
+  return this.backing_1.containsEntry_jg6xfi_k$(element);
+};
+protoOf(HashMapEntrySetBase).contains_aljjnj_k$ = function (element) {
+  if (!(!(element == null) ? isInterface(element, Entry) : false))
+    return false;
+  return this.contains_pftbw2_k$((!(element == null) ? isInterface(element, Entry) : false) ? element : THROW_CCE());
+};
+protoOf(HashMapEntrySetBase).add_k8z7xs_k$ = function (element) {
+  throw UnsupportedOperationException_init_$Create$();
+};
+protoOf(HashMapEntrySetBase).add_utx5q5_k$ = function (element) {
+  return this.add_k8z7xs_k$((!(element == null) ? isInterface(element, Entry) : false) ? element : THROW_CCE());
+};
+protoOf(HashMapEntrySetBase).addAll_h3ej1q_k$ = function (elements) {
+  throw UnsupportedOperationException_init_$Create$();
+};
+protoOf(HashMapEntrySetBase).containsAll_bwkf3g_k$ = function (elements) {
+  return this.backing_1.containsAllEntries_m9iqdx_k$(elements);
+};
+protoOf(HashMapEntrySetBase).checkIsMutable_jn1ih0_k$ = function () {
+  return this.backing_1.checkIsMutable_h5js84_k$();
+};
 function HashSet_init_$Init$(map, $this) {
   AbstractMutableSet.call($this);
   HashSet.call($this);
@@ -3070,6 +3167,12 @@ function InternalHashMap(keysArray, valuesArray, presenceArray, hashArray, maxPr
 protoOf(InternalHashMap).get_size_woubt6_k$ = function () {
   return this._size_1;
 };
+protoOf(InternalHashMap).get_wei43m_k$ = function (key) {
+  var index = findKey(this, key);
+  if (index < 0)
+    return null;
+  return ensureNotNull(this.valuesArray_1)[index];
+};
 protoOf(InternalHashMap).contains_vbgn2f_k$ = function (key) {
   return findKey(this, key) >= 0;
 };
@@ -3143,6 +3246,16 @@ protoOf(InternalHashMap).entriesIterator_or017i_k$ = function () {
   return new EntriesItr(this);
 };
 function InternalMap() {
+}
+function LinkedHashMap_init_$Init$($this) {
+  HashMap_init_$Init$_0($this);
+  LinkedHashMap.call($this);
+  return $this;
+}
+function LinkedHashMap_init_$Create$() {
+  return LinkedHashMap_init_$Init$(objectCreate(protoOf(LinkedHashMap)));
+}
+function LinkedHashMap() {
 }
 function LinkedHashSet_init_$Init$($this) {
   HashSet_init_$Init$_0($this);
@@ -4120,9 +4233,119 @@ var Companion_instance_4;
 function Companion_getInstance_4() {
   return Companion_instance_4;
 }
+function toString_2($this, entry) {
+  return toString_3($this, entry.get_key_18j28a_k$()) + '=' + toString_3($this, entry.get_value_j01efc_k$());
+}
+function toString_3($this, o) {
+  return o === $this ? '(this Map)' : toString_0(o);
+}
+function implFindEntry($this, key) {
+  var tmp0 = $this.get_entries_p20ztl_k$();
+  var tmp$ret$1;
+  $l$block: {
+    // Inline function 'kotlin.collections.firstOrNull' call
+    var _iterator__ex2g4s = tmp0.iterator_jk1svi_k$();
+    while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
+      var element = _iterator__ex2g4s.next_20eer_k$();
+      if (equals(element.get_key_18j28a_k$(), key)) {
+        tmp$ret$1 = element;
+        break $l$block;
+      }
+    }
+    tmp$ret$1 = null;
+  }
+  return tmp$ret$1;
+}
 function Companion_5() {
 }
-protoOf(Companion_5).unorderedHashCode_8c2ypq_k$ = function (c) {
+var Companion_instance_5;
+function Companion_getInstance_5() {
+  return Companion_instance_5;
+}
+function AbstractMap$toString$lambda(this$0) {
+  return function (it) {
+    return toString_2(this$0, it);
+  };
+}
+function AbstractMap() {
+  this._keys_1 = null;
+  this._values_1 = null;
+}
+protoOf(AbstractMap).containsKey_aw81wo_k$ = function (key) {
+  return !(implFindEntry(this, key) == null);
+};
+protoOf(AbstractMap).containsEntry_50dpfo_k$ = function (entry) {
+  if (!(!(entry == null) ? isInterface(entry, Entry) : false))
+    return false;
+  var key = entry.get_key_18j28a_k$();
+  var value = entry.get_value_j01efc_k$();
+  // Inline function 'kotlin.collections.get' call
+  var ourValue = (isInterface(this, KtMap) ? this : THROW_CCE()).get_wei43m_k$(key);
+  if (!equals(value, ourValue)) {
+    return false;
+  }
+  var tmp;
+  if (ourValue == null) {
+    // Inline function 'kotlin.collections.containsKey' call
+    tmp = !(isInterface(this, KtMap) ? this : THROW_CCE()).containsKey_aw81wo_k$(key);
+  } else {
+    tmp = false;
+  }
+  if (tmp) {
+    return false;
+  }
+  return true;
+};
+protoOf(AbstractMap).equals = function (other) {
+  if (other === this)
+    return true;
+  if (!(!(other == null) ? isInterface(other, KtMap) : false))
+    return false;
+  if (!(this.get_size_woubt6_k$() === other.get_size_woubt6_k$()))
+    return false;
+  var tmp0 = other.get_entries_p20ztl_k$();
+  var tmp$ret$0;
+  $l$block_0: {
+    // Inline function 'kotlin.collections.all' call
+    var tmp;
+    if (isInterface(tmp0, Collection)) {
+      tmp = tmp0.isEmpty_y1axqb_k$();
+    } else {
+      tmp = false;
+    }
+    if (tmp) {
+      tmp$ret$0 = true;
+      break $l$block_0;
+    }
+    var _iterator__ex2g4s = tmp0.iterator_jk1svi_k$();
+    while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
+      var element = _iterator__ex2g4s.next_20eer_k$();
+      if (!this.containsEntry_50dpfo_k$(element)) {
+        tmp$ret$0 = false;
+        break $l$block_0;
+      }
+    }
+    tmp$ret$0 = true;
+  }
+  return tmp$ret$0;
+};
+protoOf(AbstractMap).get_wei43m_k$ = function (key) {
+  var tmp0_safe_receiver = implFindEntry(this, key);
+  return tmp0_safe_receiver == null ? null : tmp0_safe_receiver.get_value_j01efc_k$();
+};
+protoOf(AbstractMap).hashCode = function () {
+  return hashCode_0(this.get_entries_p20ztl_k$());
+};
+protoOf(AbstractMap).get_size_woubt6_k$ = function () {
+  return this.get_entries_p20ztl_k$().get_size_woubt6_k$();
+};
+protoOf(AbstractMap).toString = function () {
+  var tmp = this.get_entries_p20ztl_k$();
+  return joinToString_0(tmp, ', ', '{', '}', VOID, VOID, AbstractMap$toString$lambda(this));
+};
+function Companion_6() {
+}
+protoOf(Companion_6).unorderedHashCode_8c2ypq_k$ = function (c) {
   var hashCode = 0;
   var _iterator__ex2g4s = c.iterator_jk1svi_k$();
   while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
@@ -4133,14 +4356,14 @@ protoOf(Companion_5).unorderedHashCode_8c2ypq_k$ = function (c) {
   }
   return hashCode;
 };
-protoOf(Companion_5).setEquals_mjzluv_k$ = function (c, other) {
+protoOf(Companion_6).setEquals_mjzluv_k$ = function (c, other) {
   if (!(c.get_size_woubt6_k$() === other.get_size_woubt6_k$()))
     return false;
   return c.containsAll_bwkf3g_k$(other);
 };
-var Companion_instance_5;
-function Companion_getInstance_5() {
-  return Companion_instance_5;
+var Companion_instance_6;
+function Companion_getInstance_6() {
+  return Companion_instance_6;
 }
 function collectionToArrayCommonImpl(collection) {
   if (collection.isEmpty_y1axqb_k$()) {
@@ -4695,18 +4918,18 @@ function mod(a, b) {
   var mod = a % b | 0;
   return mod >= 0 ? mod : mod + b | 0;
 }
-function Companion_6() {
-  Companion_instance_6 = this;
+function Companion_7() {
+  Companion_instance_7 = this;
   this.EMPTY_1 = new IntRange(1, 0);
 }
-var Companion_instance_6;
-function Companion_getInstance_6() {
-  if (Companion_instance_6 == null)
-    new Companion_6();
-  return Companion_instance_6;
+var Companion_instance_7;
+function Companion_getInstance_7() {
+  if (Companion_instance_7 == null)
+    new Companion_7();
+  return Companion_instance_7;
 }
 function IntRange(start, endInclusive) {
-  Companion_getInstance_6();
+  Companion_getInstance_7();
   IntProgression.call(this, start, endInclusive, 1);
 }
 protoOf(IntRange).get_start_iypx6h_k$ = function () {
@@ -4754,14 +4977,14 @@ protoOf(IntProgressionIterator).nextInt_ujorgc_k$ = function () {
   }
   return value;
 };
-function Companion_7() {
+function Companion_8() {
 }
-protoOf(Companion_7).fromClosedRange_y6bqsv_k$ = function (rangeStart, rangeEnd, step) {
+protoOf(Companion_8).fromClosedRange_y6bqsv_k$ = function (rangeStart, rangeEnd, step) {
   return new IntProgression(rangeStart, rangeEnd, step);
 };
-var Companion_instance_7;
-function Companion_getInstance_7() {
-  return Companion_instance_7;
+var Companion_instance_8;
+function Companion_getInstance_8() {
+  return Companion_instance_8;
 }
 function IntProgression(start, endInclusive, step) {
   if (step === 0)
@@ -4874,11 +5097,11 @@ function Result__exceptionOrNull_impl_p6xea9($this) {
   }
   return tmp;
 }
-function Companion_8() {
+function Companion_9() {
 }
-var Companion_instance_8;
-function Companion_getInstance_8() {
-  return Companion_instance_8;
+var Companion_instance_9;
+function Companion_getInstance_9() {
+  return Companion_instance_9;
 }
 function Failure(exception) {
   this.exception_1 = exception;
@@ -16427,16 +16650,73 @@ function hubOverviewRegions(flattenedRegions, count, sourceWidth, sourceHeight, 
   var regions = rects(flattenedRegions, count);
   return regionsJson(showOverview && regions.get_size_woubt6_k$() > 1 ? plus(listOf(new PageRegion(0, 0, sourceWidth, sourceHeight)), regions) : regions);
 }
-function hubRefinePanelSlices(flattenedFits, count, flattenedProtectedRegions, protectedCount, sourceWidth, sourceHeight, portraitWidth, portraitHeight, grayscale, autoFit, allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain) {
+function hubRefinePanelSlices(flattenedFits, count, flattenedProtectedRegions, protectedCount, sourceWidth, sourceHeight, portraitWidth, portraitHeight, grayscale, autoFit, allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain, flattenedRecovery, recoveryCount, captureCandidates) {
   // Inline function 'kotlin.require' call
   // Inline function 'kotlin.require' call
   if (!(grayscale.length === imul_0(sourceWidth, sourceHeight))) {
     var message = 'Failed requirement.';
     throw IllegalArgumentException_init_$Create$_0(toString_1(message));
   }
+  // Inline function 'kotlin.require' call
+  // Inline function 'kotlin.require' call
+  if (!(recoveryCount >= 0)) {
+    var message_0 = 'Failed requirement.';
+    throw IllegalArgumentException_init_$Create$_0(toString_1(message_0));
+  }
+  // Inline function 'kotlin.collections.mutableMapOf' call
+  var recoveredByRegion = LinkedHashMap_init_$Create$();
+  var cursor = 0;
+  // Inline function 'kotlin.repeat' call
+  var inductionVariable = 0;
+  if (inductionVariable < recoveryCount)
+    do {
+      var index = inductionVariable;
+      inductionVariable = inductionVariable + 1 | 0;
+      // Inline function 'kotlin.require' call
+      // Inline function 'kotlin.require' call
+      if (!((cursor + 5 | 0) <= flattenedRecovery.length)) {
+        var message_1 = 'Failed requirement.';
+        throw IllegalArgumentException_init_$Create$_0(toString_1(message_1));
+      }
+      var left = flattenedRecovery[cursor];
+      var top = flattenedRecovery[cursor + 1 | 0];
+      var right = flattenedRecovery[cursor + 2 | 0];
+      var bottom = flattenedRecovery[cursor + 3 | 0];
+      var recoveredCount = flattenedRecovery[cursor + 4 | 0];
+      cursor = cursor + 5 | 0;
+      // Inline function 'kotlin.require' call
+      // Inline function 'kotlin.require' call
+      if (!(recoveredCount === 0 || (2 <= recoveredCount ? recoveredCount <= 6 : false))) {
+        var message_2 = 'Failed requirement.';
+        throw IllegalArgumentException_init_$Create$_0(toString_1(message_2));
+      }
+      // Inline function 'kotlin.require' call
+      // Inline function 'kotlin.require' call
+      if (!((cursor + imul_0(recoveredCount, 4) | 0) <= flattenedRecovery.length)) {
+        var message_3 = 'Failed requirement.';
+        throw IllegalArgumentException_init_$Create$_0(toString_1(message_3));
+      }
+      var recovered = recoveredCount === 0 ? null : rects(copyOfRange(flattenedRecovery, cursor, cursor + imul_0(recoveredCount, 4) | 0), recoveredCount);
+      cursor = cursor + imul_0(recoveredCount, 4) | 0;
+      // Inline function 'kotlin.collections.set' call
+      var key = '' + left + ',' + top + ',' + right + ',' + bottom;
+      recoveredByRegion.put_4fpzoq_k$(key, recovered);
+    }
+     while (inductionVariable < recoveryCount);
+  // Inline function 'kotlin.require' call
+  // Inline function 'kotlin.require' call
+  if (!(cursor === flattenedRecovery.length)) {
+    var message_4 = 'Failed requirement.';
+    throw IllegalArgumentException_init_$Create$_0(toString_1(message_4));
+  }
   var inkAt = hubRefinePanelSlices$lambda(grayscale, sourceWidth);
-  var refined = PanelReadableSliceRefiner_instance.refine_qe9sgh_k$(fitSlices(flattenedFits, count), sourceWidth, sourceHeight, portraitWidth, portraitHeight, inkAt, rects(flattenedProtectedRegions, protectedCount), autoFit, null, allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain);
-  return fitsJson(refined);
+  // Inline function 'kotlin.collections.mutableListOf' call
+  var candidateRows = ArrayList_init_$Create$();
+  var tmp = PanelReadableSliceRefiner_instance;
+  var tmp_0 = fitSlices(flattenedFits, count);
+  var tmp_1 = rects(flattenedProtectedRegions, protectedCount);
+  var refined = tmp.refine_qe9sgh_k$(tmp_0, sourceWidth, sourceHeight, portraitWidth, portraitHeight, inkAt, tmp_1, autoFit, hubRefinePanelSlices$lambda_0(captureCandidates, candidateRows, recoveredByRegion), allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain);
+  return panelRecoveryResultJson(candidateRows, refined);
 }
 function hubRefineRowSlices(flattenedFits, count, flattenedProtectedRegions, protectedCount, sourceWidth, sourceHeight, portraitWidth, portraitHeight, grayscale, autoFit, minimumScreenFillPercent) {
   // Inline function 'kotlin.require' call
@@ -16502,6 +16782,9 @@ function regionsJson(regions) {
 function fitsJson(slices) {
   return joinToString_0(slices, ',', '[', ']', VOID, VOID, fitsJson$lambda);
 }
+function panelRecoveryResultJson(candidateRows, slices) {
+  return '{"candidateRows":' + regionsJson(candidateRows) + ',"slices":' + fitsJson(slices) + '}';
+}
 function planJson(plan) {
   return '{"regions":' + regionsJson(plan.regions_1) + ',' + ('"usedFullPageFallback":' + plan.usedFullPageFallback_1 + ',') + ('"reason":' + jsonString(plan.reason_1) + ',') + ('"preserveSingleFrame":' + plan.preserveSingleFrame_1 + ',') + ('"allowSingleEdgeZoom":' + plan.allowSingleEdgeZoom_1 + '}');
 }
@@ -16561,6 +16844,18 @@ function hubRefinePanelSlices$lambda($grayscale, $sourceWidth) {
     return ($grayscale[imul_0(y, $sourceWidth) + x | 0] & 255) < 247;
   };
 }
+function hubRefinePanelSlices$lambda_0($captureCandidates, $candidateRows, $recoveredByRegion) {
+  return function (row) {
+    var tmp;
+    if ($captureCandidates) {
+      $candidateRows.add_utx5q5_k$(row);
+      tmp = null;
+    } else {
+      tmp = $recoveredByRegion.get_wei43m_k$('' + row.left_1 + ',' + row.top_1 + ',' + row.right_1 + ',' + row.bottom_1);
+    }
+    return tmp;
+  };
+}
 function hubRefineRowSlices$lambda($grayscale, $sourceWidth) {
   return function (x, y) {
     return ($grayscale[imul_0(y, $sourceWidth) + x | 0] & 255) < 247;
@@ -16598,11 +16893,12 @@ Companion_instance_2 = new Companion_2();
 CompletedContinuation_instance = new CompletedContinuation();
 Companion_instance_4 = new Companion_4();
 Companion_instance_5 = new Companion_5();
+Companion_instance_6 = new Companion_6();
 EmptyIterator_instance = new EmptyIterator();
 NaturalOrderComparator_instance = new NaturalOrderComparator();
 Key_instance = new Key();
-Companion_instance_7 = new Companion_7();
 Companion_instance_8 = new Companion_8();
+Companion_instance_9 = new Companion_9();
 PageSlicePlanner_instance = new PageSlicePlanner();
 PanelContextPeek_instance = new PanelContextPeek();
 PanelDetectionCore_instance = new PanelDetectionCore();

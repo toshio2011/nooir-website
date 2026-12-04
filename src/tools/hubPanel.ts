@@ -179,17 +179,62 @@ export type HubReadableSliceOptions = {
   requireZoomGain: boolean;
 };
 
+export type HubInnerPanelRecovery = (row: HubRegion) => readonly HubRegion[] | null;
+
+type HubPanelRefinementResult = { candidateRows: number[][]; slices: number[][] };
+
+function parseRefinementResult(serialized: string): HubPanelRefinementResult {
+  return JSON.parse(serialized) as HubPanelRefinementResult;
+}
+
+function packRecoveredRows(
+  rows: readonly HubRegion[], recoverInnerPanels: HubInnerPanelRecovery,
+): Int32Array {
+  const values: number[] = [];
+  for (const row of rows) {
+    const recovered = recoverInnerPanels({ ...row });
+    values.push(row.left, row.top, row.right, row.bottom, recovered?.length ?? 0);
+    for (const region of recovered ?? []) {
+      values.push(region.left, region.top, region.right, region.bottom);
+    }
+  }
+  return Int32Array.from(values);
+}
+
 export function runHubReadablePanelRefiner(
   grayscale: GrayBytes, slices: readonly HubFitSlice[], protectedRegions: readonly HubRegion[],
-  options: HubReadableSliceOptions,
+  options: HubReadableSliceOptions, recoverInnerPanels?: HubInnerPanelRecovery,
 ): HubFitSlice[] {
   const { sourceWidth, sourceHeight, portraitWidth, portraitHeight, autoFit,
     allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain } = options;
-  return parseFits(hubRefinePanelSlices(flattenedFits(slices), slices.length,
-    flattenedRegions(protectedRegions), protectedRegions.length,
-    sourceWidth, sourceHeight, portraitWidth, portraitHeight,
-    grayView(grayscale, sourceWidth, sourceHeight), autoFit, allowSingleEdgeZoom,
-    enlargeOversizedSplits, minimumScreenFillPercent, requireZoomGain));
+  const fits = flattenedFits(slices);
+  const protectedFlat = flattenedRegions(protectedRegions);
+  const gray = grayView(grayscale, sourceWidth, sourceHeight);
+  const args = [fits, slices.length, protectedFlat, protectedRegions.length,
+    sourceWidth, sourceHeight, portraitWidth, portraitHeight, gray, autoFit,
+    allowSingleEdgeZoom, enlargeOversizedSplits, minimumScreenFillPercent,
+    requireZoomGain] as const;
+  if (!recoverInnerPanels) {
+    const result = parseRefinementResult(hubRefinePanelSlices(
+      ...args, new Int32Array(), 0, false,
+    ));
+    return parseFits(JSON.stringify(result.slices));
+  }
+
+  // Let Hub's Kotlin refiner identify the precise eligible rows after its own
+  // merge/guard steps. The browser supplies only the Android Bitmap thumbnail
+  // detector callback results; Kotlin still validates coverage, order, size,
+  // and view-count limits before accepting them.
+  const candidates = parseRefinementResult(hubRefinePanelSlices(
+    ...args, new Int32Array(), 0, true,
+  )).candidateRows.map(([left, top, right, bottom]) => ({
+    left: left!, top: top!, right: right!, bottom: bottom!,
+  }));
+  const packedRecovery = packRecoveredRows(candidates, recoverInnerPanels);
+  const result = parseRefinementResult(hubRefinePanelSlices(
+    ...args, packedRecovery, candidates.length, false,
+  ));
+  return parseFits(JSON.stringify(result.slices));
 }
 
 export function runHubReadableRowRefiner(

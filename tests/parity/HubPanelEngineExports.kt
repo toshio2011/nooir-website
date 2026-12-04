@@ -28,6 +28,10 @@ private fun fitsJson(slices: List<PanelFitSlice>): String = slices.joinToString(
     prefix = "[", postfix = "]", separator = ",",
 ) { "[${it.region.left},${it.region.top},${it.region.right},${it.region.bottom},${if (it.landscape) 1 else 0}]" }
 
+private fun panelRecoveryResultJson(
+    candidateRows: List<PageRegion>, slices: List<PanelFitSlice>,
+): String = "{\"candidateRows\":${regionsJson(candidateRows)},\"slices\":${fitsJson(slices)}}"
+
 private fun planJson(plan: PanelPlan): String =
     "{\"regions\":${regionsJson(plan.regions)}," +
         "\"usedFullPageFallback\":${plan.usedFullPageFallback}," +
@@ -173,11 +177,33 @@ fun hubRefinePanelSlices(
     autoFit: Boolean, allowSingleEdgeZoom: Boolean,
     enlargeOversizedSplits: Boolean, minimumScreenFillPercent: Int,
     requireZoomGain: Boolean,
+    flattenedRecovery: IntArray, recoveryCount: Int, captureCandidates: Boolean,
 ): String {
     require(grayscale.size == sourceWidth * sourceHeight)
+    require(recoveryCount >= 0)
+    val recoveredByRegion = mutableMapOf<String, List<PageRegion>?>()
+    var cursor = 0
+    repeat(recoveryCount) {
+        require(cursor + 5 <= flattenedRecovery.size)
+        val left = flattenedRecovery[cursor]
+        val top = flattenedRecovery[cursor + 1]
+        val right = flattenedRecovery[cursor + 2]
+        val bottom = flattenedRecovery[cursor + 3]
+        val recoveredCount = flattenedRecovery[cursor + 4]
+        cursor += 5
+        require(recoveredCount == 0 || recoveredCount in 2..6)
+        require(cursor + recoveredCount * 4 <= flattenedRecovery.size)
+        val recovered = if (recoveredCount == 0) null else rects(
+            flattenedRecovery.copyOfRange(cursor, cursor + recoveredCount * 4), recoveredCount,
+        )
+        cursor += recoveredCount * 4
+        recoveredByRegion["$left,$top,$right,$bottom"] = recovered
+    }
+    require(cursor == flattenedRecovery.size)
     val inkAt: (Int, Int) -> Boolean = { x, y ->
         (grayscale[y * sourceWidth + x].toInt() and 255) < 247
     }
+    val candidateRows = mutableListOf<PageRegion>()
     val refined = dev.nooir.bridge.PanelReadableSliceRefiner.refine(
         input = fitSlices(flattenedFits, count),
         sourceWidth = sourceWidth,
@@ -187,13 +213,18 @@ fun hubRefinePanelSlices(
         inkAt = inkAt,
         protectedRegions = rects(flattenedProtectedRegions, protectedCount),
         autoFit = autoFit,
-        recoverInnerPanels = null,
+        recoverInnerPanels = { row ->
+            if (captureCandidates) {
+                candidateRows.add(row)
+                null
+            } else recoveredByRegion["${row.left},${row.top},${row.right},${row.bottom}"]
+        },
         allowSingleEdgeZoom = allowSingleEdgeZoom,
         enlargeOversizedSplits = enlargeOversizedSplits,
         minimumScreenFillPercent = minimumScreenFillPercent,
         requireZoomGain = requireZoomGain,
     )
-    return fitsJson(refined)
+    return panelRecoveryResultJson(candidateRows, refined)
 }
 
 @OptIn(ExperimentalJsExport::class)

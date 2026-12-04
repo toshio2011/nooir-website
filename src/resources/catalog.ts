@@ -33,8 +33,8 @@ export type CatalogOptions = {
   finnishSupplement?: boolean;
 };
 
-// Updated to the C3 resource-workstream follow-up: generated candidate set is
-// de/es/fi/fr/it/pl/ru/sv/uk. The legacy one-entry Finnish route is retained.
+// C3 AssetCatalog v1 contract 198e4f7a31742481584e4f0c8cdf2850325e514a
+// confirms the current generated set and retains the one-entry Finnish route.
 const allowedHyphenationCodes = new Set(["de", "es", "fi", "fr", "it", "pl", "ru", "sv", "uk"]);
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isHash = (value: unknown, chars: number): value is string => typeof value === "string" && new RegExp(`^[a-f0-9]{${chars}}$`).test(value);

@@ -13,10 +13,13 @@ npm run test:android-parity
 
 The current checkpoint run completed:
 
-- Vitest: 48 passing tests across 11 files.
+- Vitest: 49 passing tests across 11 files.
 - TypeScript production build: passed.
-- Playwright / Chromium: 17 passing tests, including responsive screenshots, mobile navigation, Hub/browser grayscale and panel-coordinate comparisons, Android raster/panel worker parity, CBZ→XTCH output inspection, PDF page ordering and inspection, malformed-PDF rejection, PDF cancellation with no partial output or queued-item start, image-only EPUB import, ZIP member preservation, web extraction, and manual firmware hash/mismatch checks.
-- Saved visual review artifacts: [desktop](screenshots/nooir-website-desktop.png), [dark theme](screenshots/nooir-website-dark.png), [mobile](screenshots/nooir-website-mobile.png), the synthetic [Hub/browser grayscale core comparison](screenshots/conversion-core-parity.png), [Hub panel coordinates](screenshots/hub-panel-coordinate-parity.png), [desktop Java2D comparison](screenshots/hub-raster-page-difference.png), and [Android/browser pixel comparison](screenshots/hub-raster-android-parity.png). Captures contain only generated synthetic fixtures.
+- GitHub Pages base-path build (`VITE_BASE_PATH=/nooir-website/ npm run build`): passed.
+- Playwright / Chromium: 18 passing tests, including responsive screenshots, mobile navigation, Hub/browser grayscale and panel-coordinate comparisons, Android raster/panel worker parity, CBZ→XTCH output inspection, PDF page ordering and inspection, malformed-PDF rejection, PDF cancellation with no partial output or queued-item start, image-only EPUB import, ZIP member preservation, web extraction, and manual firmware hash/mismatch checks.
+- PWA shell: one Chromium test passed. It installs/reopens the application shell offline and confirms private user content is not cached.
+- WebKit / iOS Safari: not run. Installing the pinned Playwright WebKit browser was blocked by the environment's outbound download policy (HTTP 403 from the Playwright CDN); the environment draft includes both Playwright download hosts and is awaiting owner publication.
+- Saved visual review artifacts: [desktop](screenshots/nooir-website-desktop.png), [dark theme](screenshots/nooir-website-dark.png), [mobile home](screenshots/nooir-website-mobile.png), [Nooir Tools portrait](screenshots/nooir-tools-mobile-portrait.png), [Nooir Tools landscape](screenshots/nooir-tools-mobile-landscape.png), the synthetic [Hub/browser grayscale core comparison](screenshots/conversion-core-parity.png), [Hub panel coordinates](screenshots/hub-panel-coordinate-parity.png), [desktop Java2D comparison](screenshots/hub-raster-page-difference.png), and [Android/browser pixel comparison](screenshots/hub-raster-android-parity.png). Captures contain only generated synthetic fixtures.
 
 Installer unit tests retain checks for unsigned manifests, incorrect image chip IDs, exact partition profiles, device/layout mismatch, interrupted writes and failed readback verification. Web Serial is mocked; no physical device connection or flash write was performed. Firmware writing remains locked.
 

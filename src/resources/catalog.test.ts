@@ -38,12 +38,17 @@ describe("Folio Nooir C3 AssetCatalog v1 distribution", () => {
     })).toThrow(/source or ordered keyset/i);
   });
 
-  it("supports the separate Finnish hyphenation catalog path", () => {
-    const value = { ...hyphenation, entries: [{ code: "fi", bytes: 1, sha256: sha }] };
-    expect(parseResourceCatalog(value, { kind: "hyphenation", channel: "stable", resourcesRoot: root }).entries[0]?.code).toBe("fi");
-    expect(parseResourceCatalog(value, {
+  it("accepts the exact nine CPHY codes with Finnish in-band and rejects Portuguese", () => {
+    const codes = ["de", "es", "fi", "fr", "it", "pl", "ru", "sv", "uk"];
+    const entries = codes.map((code, index) => ({ code, bytes: index + 1, sha256: String(index + 1).repeat(64) }));
+    const value = { ...hyphenation, entries };
+    expect(parseResourceCatalog(value, { kind: "hyphenation", channel: "stable", resourcesRoot: root }).entries.map((entry) => entry.code)).toEqual(codes);
+    const finnishSupplement = { ...hyphenation, entries: [{ code: "fi", bytes: 1, sha256: sha }] };
+    const parsedSupplement = parseResourceCatalog(finnishSupplement, {
       kind: "hyphenation", channel: "stable", finnishSupplement: true, resourcesRoot: root,
-    }).catalogPath).toBe("catalogs/stable/hyphenation/fi.json");
+    });
+    expect(parsedSupplement.catalogPath).toBe("catalogs/stable/hyphenation/fi.json");
+    expect(parsedSupplement.entries[0]?.code).toBe("fi");
     const stalePt = { ...hyphenation, entries: [{ code: "pt", bytes: 1, sha256: sha }] };
     expect(() => parseResourceCatalog(stalePt, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/unsupported code/i);
     expect(() => parseResourceCatalog({ ...value, entries: [value.entries[0], value.entries[0]] }, {

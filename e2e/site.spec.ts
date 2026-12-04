@@ -289,7 +289,7 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   await page.goto("/#tools");
   await expect(page.locator("#converter-device")).toHaveValue("x4");
   await expect(page.locator("#converter-format")).toHaveValue("XTCH");
-  await page.locator("#tools input[type=file]").setInputFiles({
+  await page.locator("#converter-files").setInputFiles({
     name: "hub-render-source-v1.png", mimeType: "image/png", buffer: source,
   });
   const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
@@ -331,7 +331,7 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   expect(browserSourceSha256).toBe(androidSourceSha256);
 
   await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
-  await page.locator("#tools input[type=file]").setInputFiles(outputPath!);
+  await page.locator('section[aria-label="Inspect XTC / XTCH output"] input[type="file"]').setInputFiles(outputPath!);
   await expect(page.getByText(/XTCH · 1 pages · 480 × 800px/)).toBeVisible({ timeout: 10_000 });
   const inspectorParity = await page.evaluate(({ decodedPixels }) => {
     const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label="Page 1"]');
@@ -441,7 +441,7 @@ test("converts a local CBZ in the worker and inspects the finished XTC bytes", a
   await page.goto("/#tools");
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const cbz = zipSync({ "001.png": png, "002.png": png });
-  await page.locator("#tools input[type=file]").setInputFiles({
+  await page.locator("#converter-files").setInputFiles({
     name: "synthetic.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(cbz),
   });
   await expect(page.getByRole("button", { name: "Convert 1 queued item" })).toBeEnabled();
@@ -464,7 +464,7 @@ test("converts a local CBZ in the worker and inspects the finished XTC bytes", a
   const bytes = new Uint8Array(await readFile(path!));
   const inspectTab = page.getByRole("tab", { name: "Inspect XTC / XTCH" });
   await inspectTab.click();
-  await page.locator("#tools input[type=file]").setInputFiles(path!);
+  await page.locator('section[aria-label="Inspect XTC / XTCH output"] input[type="file"]').setInputFiles(path!);
   await expect(page.getByText(/XTCH · 2 pages · 480 × 800px/)).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("canvas[aria-label='Page 1']")).toBeVisible();
   expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("XTCH");
@@ -474,7 +474,7 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
   await page.goto("/#tools");
   await page.getByLabel("Output format").selectOption("XTC");
   const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
-  await page.locator("#tools input[type=file]").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
   const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
   let download;
@@ -487,13 +487,13 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
   await expect(page.getByRole("img", { name: /Original source page/ })).toBeVisible();
   const path = await download.path();
   await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
-  await page.locator("#tools input[type=file]").setInputFiles(path!);
+  await page.locator('section[aria-label="Inspect XTC / XTCH output"] input[type="file"]').setInputFiles(path!);
   await expect(page.getByText(/XTC · 2 pages · 480 × 800px/)).toBeVisible({ timeout: 15_000 });
 });
 
 test("reports a malformed local PDF without emitting output", async ({ page }) => {
   await page.goto("/#tools");
-  await page.locator("#tools input[type=file]").setInputFiles({
+  await page.locator("#converter-files").setInputFiles({
     name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a PDF"),
   });
   const downloaded: string[] = [];
@@ -509,7 +509,7 @@ test("cancels a PDF conversion without partial output or starting later queue it
   await page.goto("/#tools");
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const largePdf = makeBlankPdf(100);
-  await page.locator("#tools input[type=file]").setInputFiles([
+  await page.locator("#converter-files").setInputFiles([
     { name: "long-book.pdf", mimeType: "application/pdf", buffer: largePdf },
     { name: "waiting.png", mimeType: "image/png", buffer: Buffer.from(png) },
   ]);
@@ -534,7 +534,10 @@ test("imports an image-led EPUB in spine order without remote resource access", 
     "OPS/images/page.png": png,
   });
   await page.goto("/#tools");
-  await page.locator("#tools input[type=file]").setInputFiles({ name: "synthetic-images.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
+  const toolsShell = page.locator(".book-tools-shell");
+  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+  await expect(toolsShell).toBeInViewport();
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-images.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
   const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
   let download;
@@ -552,7 +555,7 @@ test("compression-only preserves archive members byte-for-byte", async ({ page }
   await page.getByLabel("Output format").selectOption("COMPRESS");
   const original = new Uint8Array([1, 7, 3, 9, 5]);
   const archive = zipSync({ "assets/readme.bin": original });
-  await page.locator("#tools input[type=file]").setInputFiles({ name: "source.zip", mimeType: "application/zip", buffer: Buffer.from(archive) });
+  await page.locator("#converter-files").setInputFiles({ name: "source.zip", mimeType: "application/zip", buffer: Buffer.from(archive) });
   const waitDownload = page.waitForEvent("download");
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
   const download = await waitDownload;
@@ -621,4 +624,101 @@ test("offers independent manual BIN download and checks the saved file against G
   await page.locator("#install input[type=file][accept='.bin,application/octet-stream']").setInputFiles({ name: "firmware.bin", mimeType: "application/octet-stream", buffer: Buffer.from([9, 8, 7, 6]) });
   await expect(page.locator(".manual-verify-result")).toContainText(/SHA-256 mismatch/i);
   expect(await page.locator(".manual-verify-result").getAttribute("class")).toContain("is-warn");
+});
+
+test("mobile book workflow supports portrait, landscape, preview gestures, save and share", async ({ browser }) => {
+  test.setTimeout(60_000);
+  const context = await browser.newContext({
+    viewport: { width: 375, height: 812 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, acceptDownloads: true,
+    userAgent: "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
+  });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "canShare", { configurable: true, value: (data: ShareData) => Boolean(data.files?.length) });
+    Object.defineProperty(navigator, "share", { configurable: true, value: async (data: ShareData) => {
+      (window as Window & { __nooirSharedName?: string }).__nooirSharedName = data.files?.[0]?.name;
+    } });
+  });
+  await page.goto("/#tools");
+  const toolsShell = page.locator(".book-tools-shell");
+  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+  await expect(toolsShell).toBeInViewport();
+  await expect(page.getByRole("navigation", { name: "Conversion workflow" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Take a photo" })).toBeVisible();
+  const documentWidth = await page.evaluate(() => ({
+    document: document.documentElement.scrollWidth,
+    viewport: visualViewport?.width ?? document.documentElement.clientWidth,
+  }));
+  expect(documentWidth.document).toBeLessThanOrEqual(documentWidth.viewport + 1);
+  const shellWidth = await toolsShell.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+  expect(shellWidth.scroll).toBeLessThanOrEqual(shellWidth.client + 1);
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-portrait.png", import.meta.url).pathname, animations: "disabled" });
+
+  await page.locator(".mobile-workflow button").nth(3).click();
+  const settings = page.getByRole("dialog", { name: "Conversion settings" });
+  await expect(settings).toBeVisible();
+  await settings.getByText("Advanced Hub settings · prototype").click();
+  await expect(settings.getByLabel("Panel mode")).toBeDisabled();
+  const settingsDone = settings.getByRole("button", { name: "Done" });
+  await settingsDone.focus();
+  await settingsDone.press("Enter");
+  await expect(settings).not.toBeVisible();
+
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const comic = zipSync({ "001.png": png, "002.png": png });
+  await page.locator("#converter-files").setInputFiles([
+    { name: "mobile-book.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(comic) },
+    { name: "mobile-book-2.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(comic) },
+  ]);
+  await expect(page.locator(".mobile-queued-file")).toHaveCount(2);
+  await page.locator(".mobile-workflow button").nth(4).click();
+  await expect(page.locator(".input-message")).toContainText("Run a conversion first");
+
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.locator(".mobile-progress-block")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: true });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.locator(".mobile-background-notice")).toBeVisible();
+  await page.evaluate(() => {
+    Object.defineProperty(document, "hidden", { configurable: true, value: false });
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  await expect(page.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+  await page.getByRole("button", { name: "Open full-screen preview" }).click();
+  const preview = page.getByRole("dialog", { name: "mobile-book.xtch" });
+  await expect(preview).toBeVisible();
+  await expect(preview).toContainText("Page 1 of 2");
+  await preview.getByRole("button", { name: "Zoom in" }).click();
+  await expect(preview.getByText("125%")).toBeVisible();
+  await preview.getByRole("button", { name: "Converted" }).click();
+  await page.locator(".fullscreen-preview-stage").evaluate((element) => {
+    const create = (x: number) => new Touch({ identifier: 1, target: element, clientX: x, clientY: 220 });
+    const start = create(300), end = create(40);
+    element.dispatchEvent(new TouchEvent("touchstart", { touches: [start], changedTouches: [start], bubbles: true }));
+    element.dispatchEvent(new TouchEvent("touchend", { touches: [], changedTouches: [end], bubbles: true }));
+  });
+  await expect(preview).toContainText("Page 2 of 2");
+  await preview.getByRole("button", { name: "Close preview" }).click();
+  await page.getByRole("button", { name: "Share file…" }).click();
+  await expect(page.getByText("The converted file was shared.")).toBeVisible();
+  expect(await page.evaluate(() => (window as Window & { __nooirSharedName?: string }).__nooirSharedName)).toBe("mobile-book.xtch");
+
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save converted file" }).click();
+  const saved = await downloadPromise;
+  expect(saved.suggestedFilename()).toBe("mobile-book-2.xtch");
+
+  await page.setViewportSize({ width: 667, height: 390 });
+  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+  await expect(toolsShell).toBeInViewport();
+  await expect(page.getByRole("navigation", { name: "Conversion workflow" })).toBeVisible();
+  const landscapeWidth = await toolsShell.evaluate((element) => ({ scroll: element.scrollWidth, client: element.clientWidth }));
+  expect(landscapeWidth.scroll).toBeLessThanOrEqual(landscapeWidth.client + 1);
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-landscape.png", import.meta.url).pathname, animations: "disabled" });
+  await context.close();
 });

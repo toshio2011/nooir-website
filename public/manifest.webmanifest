@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Nooir — Your reading ecosystem",
+  "short_name": "Nooir",
+  "description": "Local book tools and Nooir reader resources.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f2efe7",
+  "theme_color": "#f2efe7",
+  "icons": [
+    { "src": "./icons/nooir.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "./icons/nooir-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icons/nooir-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
