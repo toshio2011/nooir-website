@@ -1,40 +1,60 @@
-# Nooir Resources distribution contract
+# Nooir Resources — C3 AssetCatalog integration
 
-## Ownership and current state
+## Upstream contract reviewed
 
-C3 owns resource formats, pack generation, compatibility rules, signing and device installation behavior. This site owns the static catalog, release distribution and manual download/verification experience. The website does not create or transform language, hyphenation, font or offline packs. It does not copy CrossInk's catalog or assets.
+This integration follows the Folio Nooir resource contract published at [C3 contract checkpoint `7a81bdf8`](https://github.com/toshio2011/folio-nooir/blob/7a81bdf8a8daf028d954d07183c7755c85ecf6ac/docs/integration/FOLIO_NOOIR_RESOURCE_PACK_CONTRACT_2026-12-04.md) and the `lib/AssetCatalog` implementation at that same checkpoint. C3 owns pack formats, generators, compatibility, trust policy, validation and installation. The website owns catalog delivery and manual downloads.
 
-The website currently ships an empty metadata catalog at `public/resources/catalog.v1.json` (schema version 1, catalog version `0.0.0`, zero resources). No resource package or direct device install endpoint is published. Entries remain disabled until C3 supplies and accepts the metadata and authenticity contract.
+The former website-only `catalog.v1.json` envelope has been removed. The C3 firmware `AssetCatalog` remains authoritative for pack identities, formats, source/keyset checks, hashes and immutable asset paths. A website distribution index may wrap those C3 entries with human-facing version and exact device/firmware eligibility, but it must remain a separate signed distribution layer; firmware must never consume the website envelope directly without an explicit adapter.
 
-The Folio Nooir repository has GitHub Issues and Discussions disabled, so this proposal has not been sent through either tracker. It remains a website-side draft pending C3 review through an active coordination channel; the catalog stays empty in the meantime.
+## Wire format and bounds
 
-## Website metadata envelope proposal
+The site parser uses C3 AssetCatalog v1 fields and validation rules:
 
-`src/resources/catalog.ts` validates only distribution metadata. Each proposed entry contains:
+- Root fields: `schema: 1`, `kind`, `channel`, 40-character lowercase hex `revision`, `format: 1`, `requires: 0`, `notices: "notices.json"`, `sources: "sources.json"`, and `entries`.
+- Translation catalogs also require the exact 64-character source-template and ordered-keyset hashes. They are fetched only through the hash-pinned discovery route.
+- Entries contain C3 `code`, `bytes`, and lowercase SHA-256. Translation entries also have a display `name`; `previous` is optional.
+- Catalog bodies are limited to 8 KiB. Hyphenation catalogs have at most nine entries (or one Finnish supplement entry); translation catalogs have at most 48. Assets are limited to 262,144 bytes.
+- Duplicate or case-colliding language codes, unsupported hyphenation codes, built-in English, unknown fields, wrong kinds/channels, invalid checksums, and conflicting previous hashes are rejected.
 
-- stable package id, title, category and immutable package version;
-- one or more exact canonical device ids and firmware versions supplied by C3;
-- exact byte size and SHA-256 for the opaque package bytes;
-- a versioned relative asset path, license and C3-written installation steps.
+These manifests are currently labeled `unsigned-build-output`. A digest can detect a changed download, but cannot authenticate its publisher. No remote installation or device CORS endpoint is enabled.
 
-The site allowlists known device ids, requires explicit device/firmware compatibility, caps each package at 128 MiB for bounded local verification, rejects duplicate id/version pairs, and requires the path to match `<category>/<id>/<version>/<filename>` under same-origin `resources/packs/`. The site does not interpret a `.pack` or ZIP payload. This envelope is a proposal; C3 must confirm field names, compatibility semantics and whether an authenticated/signed catalog is required before entries are published.
+## Canonical discovery and immutable asset paths
 
-## Static HTTPS route plan
+The C3 paths below are relative to the GitHub Pages project base at `/nooir-website/resources/`:
 
-For a GitHub Pages project site, the planned catalog URL is:
+| Purpose | C3 path |
+|---|---|
+| Stable hyphenation catalog | `catalogs/stable/hyphenation.json` |
+| RC hyphenation catalog | `catalogs/rc/hyphenation.json` |
+| Finnish supplement | `catalogs/{stable\|rc}/hyphenation/fi.json` |
+| Translation catalog | `catalogs/{stable\|rc}/translation/{source-sha256}/{keyset-sha256}.json` |
+| Hyphenation payload | `snapshots/{revision}/hyphenation/{asset-sha256}.cphyph` |
+| Translation payload | `snapshots/{revision}/translation/{asset-sha256}.yaml` |
 
-`https://toshio2011.github.io/nooir-website/resources/catalog.v1.json`
+The website derives each payload path from the accepted C3 revision, kind and entry hash. It does not trust an arbitrary URL in catalog JSON. The offline ZIP is not an `AssetCatalog` entry; its proposed manual-only route is `bundles/{revision}/{sha256}.zip`. Every immutable URL includes a revision and full content SHA-256, and bytes are never replaced behind a published URL. A separate signed website index must bind each C3 catalog revision to its exact `compatibleDeviceIds`, `compatibleFirmware`, C3 entry hashes, and installation notes. For GitHub Pages, the intended HTTPS origin is `https://toshio2011.github.io/nooir-website/`; live TLS, cache, MIME, range, CORS and device-fetch behavior still need validation after Pages is configured.
 
-Versioned immutable assets are planned below:
+## Resource behavior and installation notes
 
-`https://toshio2011.github.io/nooir-website/resources/packs/<category>/<id>/<version>/<filename>`
+- Interface language files are flat UTF-8 YAML written by the device to `/.crossink/languages/<lowercase-code>.yaml`. C3 checks the language identity, source template, ordered keyset, UTF-8, keys, formatting strings and 64 KiB slot limit.
+- Hyphenation files are CPHY v1 with a 24-byte little-endian header, Liang payload and CRC32, copied to `/.crossink/hyphenation/hyph-<code>.cphyph`. C3 validates and stages them before switching the active bank.
+- English interface and Liang hyphenation data remain built in. C3's latest resource-workstream follow-up aligns the generated nine-pack set to `de`, `es`, `fi`, `fr`, `it`, `pl`, `ru`, `sv`, and `uk`; the legacy one-entry Finnish discovery route remains for compatibility ([C3 follow-up](https://github.com/toshio2011/nooir-website/issues/1#issuecomment-7410686982)). This supersedes the stale `pt`/Finnish supplemental-only allowlist in the earlier contract source checkpoint.
+- Font packs are pending C3/S3 agreement. The generated offline ZIP is explicitly `complete: false` while compatible fonts are missing and is unsigned. Neither belongs in a populated AssetCatalog v1 download list.
 
-These are route proposals for distribution metadata and bytes only, not a resource file format or a claim that GitHub Pages is already live. The deployment origin and every real response still need validation after an approved Pages setup. The current environment cannot reach the planned hostname, so it has not verified GitHub Pages TLS, MIME, caching, range requests or browser/device CORS behavior.
+## Empty state and coordination items
 
-Because the web app and these assets share an HTTPS origin, ordinary same-origin page downloads need no CORS permission. Direct on-device fetching from another origin would need an explicit CORS contract for the actual firmware clients, including exact allowed origin(s), `GET`/`HEAD` and `OPTIONS`, content type, cache policy and maximum response size. No such client contract is published yet; direct installation remains unimplemented.
+The active C3 workstream has prepared a reproducible development candidate with 30 language packs, nine hyphenation packs and an incomplete offline ZIP. The issue body gives its current compatibility as `x3`, `x4` (original X4), and exact firmware `1.6.8-dev`. These values apply only to that candidate; X4 Pro, X4 Classic, Picco and other profiles are not advertised. The candidate is unsigned development output and has not been accepted as a production website catalog. The website keeps its production package list empty and includes no candidate payloads.
 
-## Integrity, authenticity and manual installation
+The stable translation route also needs the exact firmware source-template and ordered-keyset hashes. The published contract explains the validation model but does not pin the supported pair for this candidate. The site therefore does not guess those hashes or fetch a translation catalog yet.
 
-The browser can compare a user-saved file's filename, exact size and SHA-256 to the versioned catalog. This detects transfer corruption but does not authenticate the catalog itself. C3 must provide its trust root, signing scheme, key rotation/revocation policy, and installation/recovery instructions before the website can present a package as authenticated or install it directly.
+Manual instructions must ship with the signed website distribution metadata and match the C3 manager. Language YAML is copied to `/.crossink/languages/<lowercase-code>.yaml`. CPHY is copied to `/.crossink/hyphenation/hyph-<code>.cphyph`; the device validates the trie, stages it in an inactive bank and commits only after validation. The offline ZIP remains manual browser download only and must be labeled incomplete while compatible fonts are unavailable.
 
-The current experience intentionally supports no install button because the catalog has no entries. Once an accepted entry exists, the site can provide a manual download, display its exact compatibility and installation notes, and verify a saved file locally. Device-specific direct install is a later feature gated by C3's client, signature and recovery contracts.
+The website response is being coordinated in [Issue #1](https://github.com/toshio2011/nooir-website/issues/1), with C3's active resource workstream as the source of truth. Remaining decisions:
+
+1. Supply stable/RC catalog files and immutable package bytes from a clean, exact source revision.
+2. Pin the translation source/keyset pair and confirm firmware `1.6.8-dev`'s compatible codes.
+3. Define a signed website distribution envelope that includes exact device/firmware compatibility, C3 catalog revision/hash, package size/hash, immutable path, install destination and manual instructions. Keep the C3 firmware `AssetCatalog` separate.
+4. Define signature algorithm, canonicalization, trust-anchor distribution, key rotation/revocation and authenticity labels before accepting production metadata.
+5. Confirm the `notices.json` and `sources.json` publication locations and signed provenance.
+6. Agree the allowlisted HTTPS origin and response behavior before any on-device fetch is enabled.
+
+The website branch contains this reconciliation report for the ongoing C3 integration. Issue #1 is used as the existing coordination thread at the user's request. Resource downloads and direct installation remain unpublished until the candidate is accepted and the coordination gates above are resolved.

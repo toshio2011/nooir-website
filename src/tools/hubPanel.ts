@@ -3,6 +3,10 @@ import {
   hubContextPeek,
   hubDetectPanels,
   hubDetectRows,
+  hubIsSparse,
+  hubLandscapeFor,
+  hubLandscapeForMaximumFill,
+  hubNaturalPageOrderCompare,
   hubOverviewRegions,
   hubPageSlices,
   hubRefinePanelSlices,
@@ -11,6 +15,7 @@ import {
   hubSafeSlices,
   hubSourceRegions,
   hubTrimWhitespace,
+  hubTrimDetectedPanel,
   hubViewportSlices,
 } from "../generated/hubPanelEngine.mjs";
 
@@ -204,4 +209,33 @@ export function runHubWhitespaceCrop(
 ): HubRegion {
   return parseRegions(hubTrimWhitespace(sourceWidth, sourceHeight, region.left,
     region.top, region.right, region.bottom, grayView(grayscale, sourceWidth, sourceHeight)))[0]!;
+}
+
+/** AndroidPageSource.trimDetectedPanel threshold, delegated to Hub's shared crop engine. */
+export function runHubDetectedPanelTrim(
+  grayscale: GrayBytes, sourceWidth: number, sourceHeight: number, region: HubRegion,
+): HubRegion {
+  return parseRegions(hubTrimDetectedPanel(sourceWidth, sourceHeight, region.left,
+    region.top, region.right, region.bottom, grayView(grayscale, sourceWidth, sourceHeight)))[0]!;
+}
+
+/** AndroidPageSource and PanelSafeSlicePlanner sparse guards. */
+export function runHubIsSparse(
+  grayscale: GrayBytes, sourceWidth: number, sourceHeight: number,
+  region: HubRegion, inkThreshold: number,
+): boolean {
+  return hubIsSparse(sourceWidth, sourceHeight, region.left, region.top,
+    region.right, region.bottom, grayView(grayscale, sourceWidth, sourceHeight), inkThreshold);
+}
+
+export function runHubLandscapeFor(region: HubRegion, portraitWidth: number, portraitHeight: number): boolean {
+  return hubLandscapeFor(region.left, region.top, region.right, region.bottom, portraitWidth, portraitHeight);
+}
+
+export function runHubLandscapeForMaximumFill(region: HubRegion, portraitWidth: number, portraitHeight: number): boolean {
+  return hubLandscapeForMaximumFill(region.left, region.top, region.right, region.bottom, portraitWidth, portraitHeight);
+}
+
+export function compareHubNaturalPageNames(first: string, second: string): number {
+  return hubNaturalPageOrderCompare(first, second);
 }

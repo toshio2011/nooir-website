@@ -37,6 +37,7 @@ mkdir -p "$tmp/klib" "$tmp/js" "$website_root/src/generated"
 bridge="$hub_root/overlay/app/src/main/java/dev/nooir/bridge"
 sources=(
   "$bridge/PageSlicePlanner.kt"
+  "$bridge/NaturalPageOrder.kt"
   "$bridge/PanelDetectionCore.kt"
   "$bridge/PanelSafeSlicePlanner.kt"
   "$bridge/PanelViewportPlanner.kt"

@@ -10,6 +10,7 @@ import dev.nooir.bridge.PanelSafeSlicePlanner
 import dev.nooir.bridge.PanelViewportPlanner
 import dev.nooir.bridge.PanelWhitespaceCrop
 import dev.nooir.bridge.PageSlicePlanner
+import dev.nooir.bridge.NaturalPageOrder
 import kotlin.js.ExperimentalJsExport
 import kotlin.js.JsExport
 
@@ -234,3 +235,51 @@ fun hubTrimWhitespace(
     }
     return regionsJson(listOf(trimmed))
 }
+
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+fun hubTrimDetectedPanel(
+    sourceWidth: Int, sourceHeight: Int,
+    left: Int, top: Int, right: Int, bottom: Int, grayscale: ByteArray,
+): String {
+    require(grayscale.size == sourceWidth * sourceHeight)
+    val trimmed = PanelWhitespaceCrop.trim(PageRegion(left, top, right, bottom)) { x, y ->
+        (grayscale[y * sourceWidth + x].toInt() and 255) < 249
+    }
+    return regionsJson(listOf(trimmed))
+}
+
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+fun hubIsSparse(
+    sourceWidth: Int, sourceHeight: Int,
+    left: Int, top: Int, right: Int, bottom: Int,
+    grayscale: ByteArray, inkThreshold: Int,
+): Boolean {
+    require(grayscale.size == sourceWidth * sourceHeight)
+    return PanelSafeSlicePlanner.isSparse(PageRegion(left, top, right, bottom)) { x, y ->
+        (grayscale[y * sourceWidth + x].toInt() and 255) < inkThreshold
+    }
+}
+
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+fun hubLandscapeFor(
+    left: Int, top: Int, right: Int, bottom: Int,
+    portraitWidth: Int, portraitHeight: Int,
+): Boolean = PanelAutoFit.landscapeFor(
+    PageRegion(left, top, right, bottom), portraitWidth, portraitHeight,
+)
+
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+fun hubLandscapeForMaximumFill(
+    left: Int, top: Int, right: Int, bottom: Int,
+    portraitWidth: Int, portraitHeight: Int,
+): Boolean = PanelAutoFit.landscapeForMaximumFill(
+    PageRegion(left, top, right, bottom), portraitWidth, portraitHeight,
+)
+
+@OptIn(ExperimentalJsExport::class)
+@JsExport
+fun hubNaturalPageOrderCompare(first: String, second: String): Int = NaturalPageOrder.compare(first, second)

@@ -50,7 +50,9 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Resources" }).click();
   await expect(page.getByText(/Nooir Resources/)).toBeVisible();
-  await expect(page.getByText(/no resource packs are published/i)).toBeVisible();
+  await expect(page.getByText(/30 generated language packs are in the unsigned development candidate/i)).toBeVisible();
+  await expect(page.getByText(/Nine CPHY packs are in the unsigned development candidate/i)).toBeVisible();
+  await expect(page.getByText(/Candidate compatibility: XTEINK X3 and original X4 · Folio Nooir 1.6.8-dev/i)).toBeVisible();
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
@@ -163,9 +165,127 @@ test("compares Hub JVM and web panel coordinates, order, and source regions", as
   await page.screenshot({ path: new URL("../docs/screenshots/hub-panel-coordinate-parity.png", import.meta.url).pathname, fullPage: true });
 });
 
+test("worker converts Hub panel geometry into Android-parity XTCH frames", async ({ page }) => {
+  const source = await readFile(new URL("../tests/fixtures/hub-panel-grid-v1.png", import.meta.url));
+  const golden = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-panel-export-xtch-x4-v1.json", import.meta.url), "utf8")) as {
+    hubCommit: string; device: string; format: string; source: string; detectionOrder: number[][];
+    frames: Array<{ index: number; width: number; height: number; sha256: string }>; bookSha256: string;
+  };
+  expect(golden.detectionOrder).toEqual(panelGolden.panelGrid.rtl.regions);
+  await page.goto("/");
+  const result = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<{ bytes: number[]; details: { pageCount: number } }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Hub panel conversion worker timed out.")), 30_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "hub-panel-parity") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") {
+            clearTimeout(timeout);
+            resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), details: event.data.details });
+          }
+        });
+        worker.postMessage({
+          id: "hub-panel-parity", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "hub-panel-grid-v1.png", { type: "image/png" }),
+          device: "x4", format: "XTCH", title: "hub-panel-grid-v1", dither: false, renderAlgorithm: "THRESHOLD",
+          manga: {
+            layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: true,
+            orientation: "AUTO_FIT", overlapPercent: 0, panelMode: "PANEL_BY_PANEL",
+            showFullPageBeforeSplits: true, contextPeekPercent: 0, enlargeOversizedSplits: false,
+            minimumScreenFillPercent: 50, keepChapterFirstPageWhole: false,
+          },
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(source) });
+  const actualBook = Uint8Array.from(result.bytes);
+  const inspection = inspectXtcBook(actualBook, 10);
+  expect(inspection).toMatchObject({ format: "XTCH", pageCount: golden.frames.length, width: 480, height: 800 });
+  expect(result.details.pageCount).toBe(golden.frames.length);
+  const view = new DataView(actualBook.buffer, actualBook.byteOffset, actualBook.byteLength);
+  const table = Number(view.getBigUint64(24, true));
+  const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, index) => {
+    const at = table + index * 16;
+    const offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+    return createHash("sha256").update(actualBook.subarray(offset, offset + length)).digest("hex");
+  });
+  expect(pageHashes).toEqual(golden.frames.map((frame) => frame.sha256));
+  const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-panel-book-xtch-x4-v1.bin", import.meta.url)));
+  expect(actualBook).toHaveLength(androidBook.length);
+  let differences = 0;
+  for (let index = 0; index < actualBook.length; index++) if ((index < 296 || index > 299) && actualBook[index] !== androidBook[index]) differences++;
+  expect(differences).toBe(0);
+});
+
+test("transparent source decode, white-alpha composite, grayscale and legacy dither match Android", async ({ page }) => {
+  const source = await readFile(new URL("../tests/fixtures/hub-alpha-source-v1.png", import.meta.url));
+  const androidSourceRgba = (await readFile(new URL("../tests/fixtures/hub-android-alpha-source-rgba.sha256", import.meta.url), "utf8")).trim();
+  const androidCompositedGray = (await readFile(new URL("../tests/fixtures/hub-android-alpha-composited-gray.sha256", import.meta.url), "utf8")).trim();
+  const androidPage = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-alpha-page-bytes-xtch-x4-v1.bin", import.meta.url)));
+  const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-alpha-book-xtch-x4-v1.bin", import.meta.url)));
+  await page.goto("/");
+  const hashes = await page.evaluate(async ({ pngBytes }) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(pngBytes)], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(bitmap, 0, 0);
+      const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const gray = new Uint8Array(bitmap.width * bitmap.height);
+      for (let index = 0; index < gray.length; index++) {
+        const at = index * 4, alpha = rgba[at + 3]!;
+        const luminance = Math.trunc((rgba[at]! * 299 + rgba[at + 1]! * 587 + rgba[at + 2]! * 114) / 1000);
+        gray[index] = Math.trunc((luminance * alpha + 255 * (255 - alpha)) / 255);
+      }
+      const digest = async (bytes: ArrayLike<number>) => {
+        const copy = Uint8Array.from(bytes);
+        return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", copy.buffer)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+      };
+      return { rgba: await digest(rgba), gray: await digest(gray) };
+    } finally { bitmap.close(); }
+  }, { pngBytes: Array.from(source) });
+  expect(hashes.rgba).toBe(androidSourceRgba);
+  expect(hashes.gray).toBe(androidCompositedGray);
+
+  const converted = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<number[]>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Transparent-source conversion worker timed out.")), 30_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "alpha-android-parity") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") { clearTimeout(timeout); resolve(Array.from(new Uint8Array(event.data.bytes))); }
+        });
+        worker.postMessage({
+          id: "alpha-android-parity", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "hub-alpha-source-v1.png", { type: "image/png" }),
+          device: "x4", format: "XTCH", title: "hub-alpha-source-v1", dither: true, renderAlgorithm: "LEGACY",
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(source) });
+  const actualBook = Uint8Array.from(converted);
+  expect(inspectXtcBook(actualBook, 1)).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
+  const view = new DataView(actualBook.buffer, actualBook.byteOffset, actualBook.byteLength);
+  const table = Number(view.getBigUint64(24, true)), offset = Number(view.getBigUint64(table, true));
+  const length = view.getUint32(table + 8, true);
+  expect(actualBook.slice(offset, offset + length)).toEqual(androidPage);
+  expect(actualBook).toHaveLength(androidBook.length);
+  let differences = 0;
+  for (let index = 0; index < actualBook.length; index++) if ((index < 296 || index > 299) && actualBook[index] !== androidBook[index]) differences++;
+  expect(differences).toBe(0);
+});
+
 test("measures synthetic browser raster drift against Hub's X4 XTCH preview", async ({ page }) => {
   const source = await readFile(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
   const reference = await readFile(new URL("../tests/fixtures/hub-render-xtch-x4-v1.png", import.meta.url));
+  const androidLevels = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-page-levels-xtch-x4-v1.bin", import.meta.url)));
+  const androidPageBytes = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-page-bytes-xtch-x4-v1.bin", import.meta.url)));
+  const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-book-xtch-x4-v1.bin", import.meta.url)));
+  const androidSourceSha256 = (await readFile(new URL("../tests/fixtures/hub-android-decoded-source-rgba.sha256", import.meta.url), "utf8")).trim();
   await page.goto("/#tools");
   await expect(page.locator("#converter-device")).toHaveValue("x4");
   await expect(page.locator("#converter-format")).toHaveValue("XTCH");
@@ -180,6 +300,35 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   expect(outputPath).toBeTruthy();
   const binaryInspection = inspectXtcBook(new Uint8Array(await readFile(outputPath!)), 1);
   expect(binaryInspection).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
+  const actualBook = new Uint8Array(await readFile(outputPath!));
+  const hubPage = decodeXtchPageLevels(actualBook);
+  expect(hubPage.levels).toHaveLength(androidLevels.length);
+  let androidPixelDifferences = 0;
+  for (let i = 0; i < androidLevels.length; i++) if (hubPage.levels[i] !== androidLevels[i]) androidPixelDifferences++;
+  const actualPageBytes = extractXtchPageBytes(actualBook);
+  expect(actualPageBytes).toEqual(androidPageBytes);
+  expect(androidPixelDifferences).toBe(0);
+  expect(actualBook).toHaveLength(androidBook.length);
+  let fullBookDifferences = 0;
+  for (let i = 0; i < actualBook.length; i++) {
+    // The browser writer records the current creation time; Hub's golden pins it to zero.
+    if ((i < 296 || i > 299) && actualBook[i] !== androidBook[i]) fullBookDifferences++;
+  }
+  expect(fullBookDifferences).toBe(0);
+  const browserSourceSha256 = await page.evaluate(async ({ pngBytes }) => {
+    const bitmap = await createImageBitmap(new Blob([new Uint8Array(pngBytes)], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true })!;
+      context.drawImage(bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", pixels));
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    } finally { bitmap.close(); }
+  }, { pngBytes: Array.from(source) });
+  console.info("Android BitmapFactory source RGBA SHA-256:", androidSourceSha256, "Chromium source RGBA SHA-256:", browserSourceSha256);
+  console.info("Android Bitmap/Canvas vs browser exported XTCH page:", androidPixelDifferences, "of", androidLevels.length, "pixels differ");
+  expect(browserSourceSha256).toBe(androidSourceSha256);
 
   await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
   await page.locator("#tools input[type=file]").setInputFiles(outputPath!);
@@ -242,8 +391,40 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   await comparisonPage.setContent(`<!doctype html><meta charset="utf-8"><main><h1>Hub rendered-page comparison</h1><p>Synthetic 613 × 1017 grayscale source · XTEINK X4 · XTCH · 480 × 800 output. ${comparison.mismatches} of ${comparison.width * comparison.height} pixels differ (maximum shade difference ${comparison.maxDifference}). The browser path remains a prototype.</p><div class="columns"><figure><img src="data:image/png;base64,${reference.toString("base64")}" alt="Hub desktop reference rendering"><figcaption>MihonNooir desktop JVM renderer</figcaption></figure><figure><img src="${actualImage}" alt="Browser converted X4 page"><figcaption>Nooir Tools web export inspected from its actual XTCH file</figcaption></figure></div></main><style>body{margin:0;background:#f3f0e8;color:#242321;font:16px system-ui,sans-serif}main{padding:28px;max-width:1120px;margin:auto}h1{font-size:30px;margin:0 0 8px}p{line-height:1.5}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}figure{margin:0;background:#fcfbf7;border:1px solid #d9d4c9;border-radius:16px;padding:16px}img{display:block;width:100%;height:auto;image-rendering:pixelated}figcaption{margin-top:12px;font-weight:650}</style>`);
   await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
   await comparisonPage.screenshot({ path: new URL("../docs/screenshots/hub-raster-page-difference.png", import.meta.url).pathname, fullPage: true });
+  const androidPreview = await comparisonPage.evaluate(({ shades }) => {
+    const canvas = document.createElement("canvas"); canvas.width = 480; canvas.height = 800;
+    const pixels = new Uint8ClampedArray(shades.length * 4);
+    for (let i = 0; i < shades.length; i++) { const at = i * 4; pixels[at] = pixels[at + 1] = pixels[at + 2] = shades[i]! * 85; pixels[at + 3] = 255; }
+    canvas.getContext("2d")!.putImageData(new ImageData(pixels, 480, 800), 0, 0);
+    return canvas.toDataURL("image/png");
+  }, { shades: Array.from(androidLevels) });
+  await comparisonPage.setContent(`<!doctype html><meta charset="utf-8"><main><h1>Android Bitmap/Canvas parity</h1><p>Synthetic 613 × 1017 source · XTEINK X4 · XTCH · 480 × 800 output. Decoded source RGBA, all ${androidPixelDifferences.toLocaleString()} rendered pixels, and the complete XTCH page bytes match the Android reference.</p><div class="columns"><figure><img src="${androidPreview}" alt="Android Bitmap and Canvas reference page"><figcaption>MihonNooir AndroidPageSource · Robolectric native graphics</figcaption></figure><figure><img src="${actualImage}" alt="Browser exported page"><figcaption>Nooir Tools Web · actual inspected XTCH export</figcaption></figure></div></main><style>body{margin:0;background:#f3f0e8;color:#242321;font:16px system-ui,sans-serif}main{padding:28px;max-width:1120px;margin:auto}h1{font-size:30px;margin:0 0 8px}p{line-height:1.5}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}figure{margin:0;background:#fcfbf7;border:1px solid #d9d4c9;border-radius:16px;padding:16px}img{display:block;width:100%;height:auto;image-rendering:pixelated}figcaption{margin-top:12px;font-weight:650}</style>`);
+  await comparisonPage.screenshot({ path: new URL("../docs/screenshots/hub-raster-android-parity.png", import.meta.url).pathname, fullPage: true });
   await comparisonPage.close();
 });
+
+function decodeXtchPageLevels(book: Uint8Array): { width: number; height: number; levels: Uint8Array } {
+  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+  const table = Number(view.getBigUint64(24, true));
+  const pageOffset = Number(view.getBigUint64(table, true));
+  const pageLength = view.getUint32(table + 8, true);
+  const width = view.getUint16(table + 12, true), height = view.getUint16(table + 14, true);
+  const page = book.subarray(pageOffset, pageOffset + pageLength);
+  const columnBytes = Math.ceil(height / 8), plane = width * columnBytes;
+  const grayMap = [3, 1, 2, 0] as const, levels = new Uint8Array(width * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const at = 22 + (width - 1 - x) * columnBytes + (y >> 3), mask = 0x80 >>> (y % 8);
+    const packed = ((page[at]! & mask) ? 2 : 0) | ((page[at + plane]! & mask) ? 1 : 0);
+    levels[y * width + x] = grayMap.indexOf(packed as (typeof grayMap)[number]);
+  }
+  return { width, height, levels };
+}
+
+function extractXtchPageBytes(book: Uint8Array): Uint8Array {
+  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+  const table = Number(view.getBigUint64(24, true)), offset = Number(view.getBigUint64(table, true));
+  return book.slice(offset, offset + view.getUint32(table + 8, true));
+}
 
 test("mobile navigation opens and reaches the converter", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });

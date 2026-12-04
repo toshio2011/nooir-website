@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:all": "npm run test && npm run build && npm run test:e2e",
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
+    "test:android-parity": "bash scripts/test-hub-android-raster.sh",
     "measure:hub-renderer": "bash scripts/generate-hub-raster-golden.sh && playwright test -g 'measures synthetic browser raster drift'"
   },
   "dependencies": {

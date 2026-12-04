@@ -11,3 +11,8 @@ export function hubOverviewRegions(flattenedRegions: Int32Array, count: number, 
 export function hubRefinePanelSlices(flattenedFits: Int32Array, count: number, flattenedProtectedRegions: Int32Array, protectedCount: number, sourceWidth: number, sourceHeight: number, portraitWidth: number, portraitHeight: number, grayscale: Int8Array, autoFit: boolean, allowSingleEdgeZoom: boolean, enlargeOversizedSplits: boolean, minimumScreenFillPercent: number, requireZoomGain: boolean): string;
 export function hubRefineRowSlices(flattenedFits: Int32Array, count: number, flattenedProtectedRegions: Int32Array, protectedCount: number, sourceWidth: number, sourceHeight: number, portraitWidth: number, portraitHeight: number, grayscale: Int8Array, autoFit: boolean, minimumScreenFillPercent: number): string;
 export function hubTrimWhitespace(sourceWidth: number, sourceHeight: number, left: number, top: number, right: number, bottom: number, grayscale: Int8Array): string;
+export function hubTrimDetectedPanel(sourceWidth: number, sourceHeight: number, left: number, top: number, right: number, bottom: number, grayscale: Int8Array): string;
+export function hubIsSparse(sourceWidth: number, sourceHeight: number, left: number, top: number, right: number, bottom: number, grayscale: Int8Array, inkThreshold: number): boolean;
+export function hubLandscapeFor(left: number, top: number, right: number, bottom: number, portraitWidth: number, portraitHeight: number): boolean;
+export function hubLandscapeForMaximumFill(left: number, top: number, right: number, bottom: number, portraitWidth: number, portraitHeight: number): boolean;
+export function hubNaturalPageOrderCompare(first: string, second: string): number;

@@ -59,6 +59,7 @@ var clz32 = Math.clz32;
 initMetadataForInterface(CharSequence, 'CharSequence');
 initMetadataForInterface(Comparable, 'Comparable');
 initMetadataForClass(Number_0, 'Number');
+initMetadataForClass(asSequence$$inlined$Sequence$1);
 initMetadataForClass(Char, 'Char', VOID, VOID, [Comparable]);
 initMetadataForInterface(Collection, 'Collection');
 initMetadataForInterface(KtList, 'List', VOID, VOID, [Collection]);
@@ -71,6 +72,7 @@ initMetadataForClass(Enum, 'Enum', VOID, VOID, [Comparable]);
 initMetadataForCompanion(Companion_0);
 initMetadataForClass(Long, 'Long', VOID, Number_0, [Number_0, Comparable]);
 initMetadataForInterface(FunctionAdapter, 'FunctionAdapter');
+initMetadataForObject(Digit, 'Digit');
 initMetadataForInterface(Comparator, 'Comparator');
 initMetadataForObject(Unit, 'Unit');
 initMetadataForClass(AbstractCollection, 'AbstractCollection', VOID, VOID, [Collection]);
@@ -140,13 +142,18 @@ initMetadataForClass(UnsupportedOperationException, 'UnsupportedOperationExcepti
 initMetadataForClass(NoSuchElementException, 'NoSuchElementException', NoSuchElementException_init_$Create$, RuntimeException);
 initMetadataForClass(Error_0, 'Error', Error_init_$Create$, Error);
 initMetadataForClass(IndexOutOfBoundsException, 'IndexOutOfBoundsException', IndexOutOfBoundsException_init_$Create$, RuntimeException);
-initMetadataForClass(ArithmeticException, 'ArithmeticException', ArithmeticException_init_$Create$, RuntimeException);
 initMetadataForClass(ConcurrentModificationException, 'ConcurrentModificationException', ConcurrentModificationException_init_$Create$, RuntimeException);
+initMetadataForClass(ArithmeticException, 'ArithmeticException', ArithmeticException_init_$Create$, RuntimeException);
 initMetadataForClass(NullPointerException, 'NullPointerException', NullPointerException_init_$Create$, RuntimeException);
 initMetadataForClass(NoWhenBranchMatchedException, 'NoWhenBranchMatchedException', NoWhenBranchMatchedException_init_$Create$, RuntimeException);
 initMetadataForClass(ClassCastException, 'ClassCastException', ClassCastException_init_$Create$, RuntimeException);
 initMetadataForClass(StringBuilder, 'StringBuilder', StringBuilder_init_$Create$_0, VOID, [CharSequence]);
 initMetadataForCompanion(Companion_3);
+initMetadataForClass(Regex, 'Regex');
+initMetadataForClass(MatchGroup, 'MatchGroup');
+initMetadataForClass(findNext$1$groups$1, VOID, VOID, AbstractCollection, [Collection, AbstractCollection]);
+initMetadataForClass(findNext$1);
+initMetadataForClass(sam$kotlin_Comparator$0, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(AbstractIterator, 'AbstractIterator');
 initMetadataForCompanion(Companion_4);
 initMetadataForCompanion(Companion_5);
@@ -156,8 +163,13 @@ initMetadataForClass(IntIterator, 'IntIterator');
 initMetadataForClass(SequenceScope, 'SequenceScope', VOID, VOID, VOID, [1]);
 initMetadataForClass(SequenceBuilderIterator, 'SequenceBuilderIterator', SequenceBuilderIterator, SequenceScope, [SequenceScope, Continuation], [1]);
 initMetadataForClass(sequence$$inlined$Sequence$1);
+initMetadataForClass(TransformingSequence$iterator$1);
+initMetadataForClass(TransformingSequence, 'TransformingSequence');
 initMetadataForClass(DistinctSequence, 'DistinctSequence');
+initMetadataForClass(GeneratorSequence$iterator$1);
+initMetadataForClass(GeneratorSequence, 'GeneratorSequence');
 initMetadataForClass(DistinctIterator, 'DistinctIterator', VOID, AbstractIterator);
+initMetadataForObject(EmptySet, 'EmptySet', VOID, VOID, [KtSet]);
 initMetadataForObject(NaturalOrderComparator, 'NaturalOrderComparator', VOID, VOID, [Comparator]);
 initMetadataForObject(Key, 'Key');
 function releaseInterceptedContinuation(continuation) {
@@ -174,6 +186,7 @@ initMetadataForCompanion(Companion_8);
 initMetadataForClass(Failure, 'Failure');
 initMetadataForClass(NotImplementedError, 'NotImplementedError', NotImplementedError, Error_0);
 initMetadataForClass(Pair, 'Pair');
+initMetadataForObject(NaturalPageOrder, 'NaturalPageOrder');
 initMetadataForClass(PageRegion, 'PageRegion');
 initMetadataForObject(PageSlicePlanner, 'PageSlicePlanner');
 initMetadataForClass(PanelFitSlice, 'PanelFitSlice');
@@ -181,21 +194,21 @@ initMetadataForObject(PanelAutoFit, 'PanelAutoFit');
 initMetadataForObject(PanelContextPeek, 'PanelContextPeek');
 initMetadataForClass(PanelPlan, 'PanelPlan');
 initMetadataForClass(PanelDebugEvent, 'PanelDebugEvent');
-initMetadataForClass(sam$kotlin_Comparator$0, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_0, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_1, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_2, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_3, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
+initMetadataForClass(sam$kotlin_Comparator$0_4, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(PanelDetectionCore$Detector$alternateCleanVerticalSeams$Gap, 'Gap');
 initMetadataForLambda(PanelDetectionCore$Detector$retryRejectedRowColumns$slambda, CoroutineImpl, VOID, [1]);
 initMetadataForClass(PanelDetectionCore$Detector$recoverDarkGutter$Band, 'Band');
 initMetadataForClass(Detector, 'Detector');
-initMetadataForClass(sam$kotlin_Comparator$0_4, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_5, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_6, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_7, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_8, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_9, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
+initMetadataForClass(sam$kotlin_Comparator$0_10, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(PanelDetectionCore$recoverFrameEvidenceViews$FrameCandidate, 'FrameCandidate');
 initMetadataForClass(PanelDetectionCore$recoverPairedSlantedFramedRows$Rail, 'Rail');
 initMetadataForClass(PanelDetectionCore$recoverSlantedHorizontalRails$Rail, 'Rail');
@@ -206,17 +219,17 @@ initMetadataForClass(Leaf, 'Leaf', VOID, Node);
 initMetadataForClass(Split, 'Split', VOID, Node);
 initMetadataForObject(PanelReadingOrder, 'PanelReadingOrder');
 initMetadataForClass(Seam, 'Seam');
-initMetadataForClass(sam$kotlin_Comparator$0_10, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
+initMetadataForClass(sam$kotlin_Comparator$0_11, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForObject(PairedStructure, 'PairedStructure');
 initMetadataForClass(Evidence, 'Evidence');
 initMetadataForClass(Join, 'Join');
 initMetadataForClass(Cut, 'Cut');
-initMetadataForClass(sam$kotlin_Comparator$0_11, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
-initMetadataForObject(PanelFragmentSecondLook, 'PanelFragmentSecondLook');
 initMetadataForClass(sam$kotlin_Comparator$0_12, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
+initMetadataForObject(PanelFragmentSecondLook, 'PanelFragmentSecondLook');
 initMetadataForClass(sam$kotlin_Comparator$0_13, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_14, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForClass(sam$kotlin_Comparator$0_15, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
+initMetadataForClass(sam$kotlin_Comparator$0_16, 'sam$kotlin_Comparator$0', VOID, VOID, [Comparator, FunctionAdapter]);
 initMetadataForObject(PanelReadableSliceRefiner, 'PanelReadableSliceRefiner');
 initMetadataForObject(PanelSafeSlicePlanner, 'PanelSafeSlicePlanner');
 initMetadataForObject(PanelViewportPlanner, 'PanelViewportPlanner');
@@ -249,10 +262,37 @@ function maxOrNull(_this__u8e3s4) {
 function get_lastIndex(_this__u8e3s4) {
   return _this__u8e3s4.length - 1 | 0;
 }
+function contains(_this__u8e3s4, element) {
+  return indexOf(_this__u8e3s4, element) >= 0;
+}
 function get_lastIndex_0(_this__u8e3s4) {
   return _this__u8e3s4.length - 1 | 0;
 }
 function indexOf(_this__u8e3s4, element) {
+  var inductionVariable = 0;
+  var last = _this__u8e3s4.length - 1 | 0;
+  if (inductionVariable <= last)
+    do {
+      var index = inductionVariable;
+      inductionVariable = inductionVariable + 1 | 0;
+      if (element === _this__u8e3s4[index]) {
+        return index;
+      }
+    }
+     while (inductionVariable <= last);
+  return -1;
+}
+function toCollection(_this__u8e3s4, destination) {
+  var inductionVariable = 0;
+  var last = _this__u8e3s4.length;
+  while (inductionVariable < last) {
+    var item = _this__u8e3s4[inductionVariable];
+    inductionVariable = inductionVariable + 1 | 0;
+    destination.add_utx5q5_k$(item);
+  }
+  return destination;
+}
+function indexOf_0(_this__u8e3s4, element) {
   if (element == null) {
     var inductionVariable = 0;
     var last = _this__u8e3s4.length - 1 | 0;
@@ -581,10 +621,39 @@ function toList(_this__u8e3s4) {
 function distinct(_this__u8e3s4) {
   return toList(toMutableSet(_this__u8e3s4));
 }
+function toSet(_this__u8e3s4) {
+  if (isInterface(_this__u8e3s4, Collection)) {
+    var tmp;
+    switch (_this__u8e3s4.get_size_woubt6_k$()) {
+      case 0:
+        tmp = emptySet();
+        break;
+      case 1:
+        var tmp_0;
+        if (isInterface(_this__u8e3s4, KtList)) {
+          tmp_0 = _this__u8e3s4.get_c1px32_k$(0);
+        } else {
+          tmp_0 = _this__u8e3s4.iterator_jk1svi_k$().next_20eer_k$();
+        }
+
+        tmp = setOf(tmp_0);
+        break;
+      default:
+        tmp = toCollection_0(_this__u8e3s4, LinkedHashSet_init_$Create$_1(mapCapacity(_this__u8e3s4.get_size_woubt6_k$())));
+        break;
+    }
+    return tmp;
+  }
+  return optimizeReadOnlySet(toCollection_0(_this__u8e3s4, LinkedHashSet_init_$Create$()));
+}
+function asSequence(_this__u8e3s4) {
+  // Inline function 'kotlin.sequences.Sequence' call
+  return new asSequence$$inlined$Sequence$1(_this__u8e3s4);
+}
 function toMutableList_0(_this__u8e3s4) {
   if (isInterface(_this__u8e3s4, Collection))
     return toMutableList(_this__u8e3s4);
-  return toCollection(_this__u8e3s4, ArrayList_init_$Create$());
+  return toCollection_0(_this__u8e3s4, ArrayList_init_$Create$());
 }
 function first_0(_this__u8e3s4) {
   if (isInterface(_this__u8e3s4, KtList))
@@ -614,11 +683,11 @@ function toMutableSet(_this__u8e3s4) {
   if (isInterface(_this__u8e3s4, Collection)) {
     tmp = LinkedHashSet_init_$Create$_0(_this__u8e3s4);
   } else {
-    tmp = toCollection(_this__u8e3s4, LinkedHashSet_init_$Create$());
+    tmp = toCollection_0(_this__u8e3s4, LinkedHashSet_init_$Create$());
   }
   return tmp;
 }
-function toCollection(_this__u8e3s4, destination) {
+function toCollection_0(_this__u8e3s4, destination) {
   var _iterator__ex2g4s = _this__u8e3s4.iterator_jk1svi_k$();
   while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
     var item = _iterator__ex2g4s.next_20eer_k$();
@@ -626,6 +695,12 @@ function toCollection(_this__u8e3s4, destination) {
   }
   return destination;
 }
+function asSequence$$inlined$Sequence$1($this_asSequence) {
+  this.$this_asSequence_1 = $this_asSequence;
+}
+protoOf(asSequence$$inlined$Sequence$1).iterator_jk1svi_k$ = function () {
+  return this.$this_asSequence_1.iterator_jk1svi_k$();
+};
 function until(_this__u8e3s4, to) {
   if (to <= -2147483648)
     return Companion_getInstance_6().EMPTY_1;
@@ -662,6 +737,23 @@ function step(_this__u8e3s4, step) {
   checkStepIsPositive(step > 0, step);
   return Companion_instance_7.fromClosedRange_y6bqsv_k$(_this__u8e3s4.first_1, _this__u8e3s4.last_1, _this__u8e3s4.step_1 > 0 ? step : -step | 0);
 }
+function toList_0(_this__u8e3s4) {
+  var it = _this__u8e3s4.iterator_jk1svi_k$();
+  if (!it.hasNext_bitz1p_k$())
+    return emptyList();
+  var element = it.next_20eer_k$();
+  if (!it.hasNext_bitz1p_k$())
+    return listOf(element);
+  var dst = ArrayList_init_$Create$();
+  dst.add_utx5q5_k$(element);
+  while (it.hasNext_bitz1p_k$()) {
+    dst.add_utx5q5_k$(it.next_20eer_k$());
+  }
+  return dst;
+}
+function map(_this__u8e3s4, transform) {
+  return new TransformingSequence(_this__u8e3s4, transform);
+}
 function distinct_0(_this__u8e3s4) {
   return distinctBy(_this__u8e3s4, distinct$lambda);
 }
@@ -676,6 +768,12 @@ function _Char___init__impl__6a9atx(value) {
 }
 function _get_value__a43j40($this) {
   return $this;
+}
+function Char__compareTo_impl_ypi4mb($this, other) {
+  return _get_value__a43j40($this) - _get_value__a43j40(other) | 0;
+}
+function Char__toInt_impl_vasixd($this) {
+  return _get_value__a43j40($this);
 }
 function toString($this) {
   // Inline function 'kotlin.js.unsafeCast' call
@@ -876,6 +974,14 @@ function longArray(size) {
   var tmp0 = 'LongArray';
   // Inline function 'withType' call
   var array = fillArrayVal(Array(size), new Long(0, 0));
+  array.$type$ = tmp0;
+  // Inline function 'kotlin.js.unsafeCast' call
+  return array;
+}
+function charArrayOf(arr) {
+  var tmp0 = 'CharArray';
+  // Inline function 'withType' call
+  var array = new Uint16Array(arr);
   array.$type$ = tmp0;
   // Inline function 'kotlin.js.unsafeCast' call
   return array;
@@ -1276,6 +1382,42 @@ function _init_properties_boxedLong_kt__v24qrw() {
     MIN_VALUE = new Long(0, -2147483648);
     TWO_PWR_24_ = fromInt(16777216);
   }
+}
+function charSequenceGet(a, index) {
+  var tmp;
+  if (isString(a)) {
+    tmp = charCodeAt(a, index);
+  } else {
+    tmp = a.get_kdzpvg_k$(index);
+  }
+  return tmp;
+}
+function isString(a) {
+  return typeof a === 'string';
+}
+function charCodeAt(_this__u8e3s4, index) {
+  // Inline function 'kotlin.js.asDynamic' call
+  return _this__u8e3s4.charCodeAt(index);
+}
+function charSequenceLength(a) {
+  var tmp;
+  if (isString(a)) {
+    // Inline function 'kotlin.js.asDynamic' call
+    // Inline function 'kotlin.js.unsafeCast' call
+    tmp = a.length;
+  } else {
+    tmp = a.get_length_g42xv3_k$();
+  }
+  return tmp;
+}
+function charSequenceSubSequence(a, startIndex, endIndex) {
+  var tmp;
+  if (isString(a)) {
+    tmp = substring(a, startIndex, endIndex);
+  } else {
+    tmp = a.subSequence_hm5hnj_k$(startIndex, endIndex);
+  }
+  return tmp;
 }
 function arrayToString(array) {
   return joinToString(array, ', ', '[', ']', VOID, VOID, arrayToString$lambda);
@@ -1793,6 +1935,50 @@ function reverse(_this__u8e3s4) {
     }
      while (!(index === midPoint));
 }
+function isDigitImpl(_this__u8e3s4) {
+  return digitToIntImpl(_this__u8e3s4) >= 0;
+}
+function digitToIntImpl(_this__u8e3s4) {
+  // Inline function 'kotlin.code' call
+  var ch = Char__toInt_impl_vasixd(_this__u8e3s4);
+  var index = binarySearchRange(Digit_getInstance().rangeStart_1, ch);
+  var diff = ch - Digit_getInstance().rangeStart_1[index] | 0;
+  return diff < 10 ? diff : -1;
+}
+function binarySearchRange(array, needle) {
+  var bottom = 0;
+  var top = array.length - 1 | 0;
+  var middle = -1;
+  var value = 0;
+  while (bottom <= top) {
+    middle = (bottom + top | 0) / 2 | 0;
+    value = array[middle];
+    if (needle > value)
+      bottom = middle + 1 | 0;
+    else if (needle === value)
+      return middle;
+    else
+      top = middle - 1 | 0;
+  }
+  return middle - (needle < value ? 1 : 0) | 0;
+}
+function Digit() {
+  Digit_instance = this;
+  var tmp = this;
+  // Inline function 'kotlin.intArrayOf' call
+  tmp.rangeStart_1 = new Int32Array([48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302, 3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784, 6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600, 44016, 65296]);
+}
+var Digit_instance;
+function Digit_getInstance() {
+  if (Digit_instance == null)
+    new Digit();
+  return Digit_instance;
+}
+function isWhitespaceImpl(_this__u8e3s4) {
+  // Inline function 'kotlin.code' call
+  var ch = Char__toInt_impl_vasixd(_this__u8e3s4);
+  return (9 <= ch ? ch <= 13 : false) || (28 <= ch ? ch <= 32 : false) || ch === 160 || (ch > 4096 && (ch === 5760 || (8192 <= ch ? ch <= 8202 : false) || ch === 8232 || ch === 8233 || ch === 8239 || ch === 8287 || ch === 12288));
+}
 function Comparator() {
 }
 function isNaN_0(_this__u8e3s4) {
@@ -1827,6 +2013,9 @@ function listOf(element) {
   var tmp$ret$2 = [element];
   return new ArrayList(tmp$ret$2);
 }
+function setOf(element) {
+  return hashSetOf([element]);
+}
 function sort_0(_this__u8e3s4) {
   collectionsSort(_this__u8e3s4, naturalOrder());
 }
@@ -1838,6 +2027,9 @@ function checkCountOverflow(count) {
 }
 function sortWith_0(_this__u8e3s4, comparator) {
   collectionsSort(_this__u8e3s4, comparator);
+}
+function mapCapacity(expectedSize) {
+  return expectedSize;
 }
 function checkIndexOverflow(index) {
   if (index < 0) {
@@ -2261,7 +2453,7 @@ protoOf(ArrayList).clear_j9egeb_k$ = function () {
   this.modCount_1 = this.modCount_1 + 1 | 0;
 };
 protoOf(ArrayList).indexOf_si1fv9_k$ = function (element) {
-  return indexOf(this.array_1, element);
+  return indexOf_0(this.array_1, element);
 };
 protoOf(ArrayList).toString = function () {
   return arrayToString(this.array_1);
@@ -2424,6 +2616,17 @@ function HashSet_init_$Init$_1(elements, $this) {
   }
   return $this;
 }
+function HashSet_init_$Init$_2(initialCapacity, loadFactor, $this) {
+  HashSet_init_$Init$(InternalHashMap_init_$Create$_1(initialCapacity, loadFactor), $this);
+  return $this;
+}
+function HashSet_init_$Init$_3(initialCapacity, $this) {
+  HashSet_init_$Init$_2(initialCapacity, 1.0, $this);
+  return $this;
+}
+function HashSet_init_$Create$_0(initialCapacity) {
+  return HashSet_init_$Init$_3(initialCapacity, objectCreate(protoOf(HashSet)));
+}
 protoOf(HashSet).add_utx5q5_k$ = function (element) {
   return this.internalMap_1.put_4fpzoq_k$(element, true) == null;
 };
@@ -2465,6 +2668,18 @@ function InternalHashMap_init_$Init$_0(initialCapacity, $this) {
 }
 function InternalHashMap_init_$Create$_0(initialCapacity) {
   return InternalHashMap_init_$Init$_0(initialCapacity, objectCreate(protoOf(InternalHashMap)));
+}
+function InternalHashMap_init_$Init$_1(initialCapacity, loadFactor, $this) {
+  InternalHashMap_init_$Init$_0(initialCapacity, $this);
+  // Inline function 'kotlin.require' call
+  if (!(loadFactor > 0)) {
+    var message = 'Non-positive load factor: ' + loadFactor;
+    throw IllegalArgumentException_init_$Create$_0(toString_1(message));
+  }
+  return $this;
+}
+function InternalHashMap_init_$Create$_1(initialCapacity, loadFactor) {
+  return InternalHashMap_init_$Init$_1(initialCapacity, loadFactor, objectCreate(protoOf(InternalHashMap)));
 }
 function _get_capacity__a9k9f3($this) {
   return $this.keysArray_1.length;
@@ -2945,6 +3160,18 @@ function LinkedHashSet_init_$Init$_0(elements, $this) {
 function LinkedHashSet_init_$Create$_0(elements) {
   return LinkedHashSet_init_$Init$_0(elements, objectCreate(protoOf(LinkedHashSet)));
 }
+function LinkedHashSet_init_$Init$_1(initialCapacity, loadFactor, $this) {
+  HashSet_init_$Init$_2(initialCapacity, loadFactor, $this);
+  LinkedHashSet.call($this);
+  return $this;
+}
+function LinkedHashSet_init_$Init$_2(initialCapacity, $this) {
+  LinkedHashSet_init_$Init$_1(initialCapacity, 1.0, $this);
+  return $this;
+}
+function LinkedHashSet_init_$Create$_1(initialCapacity) {
+  return LinkedHashSet_init_$Init$_2(initialCapacity, objectCreate(protoOf(LinkedHashSet)));
+}
 protoOf(LinkedHashSet).checkIsMutable_jn1ih0_k$ = function () {
   return this.internalMap_1.checkIsMutable_h5js84_k$();
 };
@@ -3245,29 +3472,6 @@ function IndexOutOfBoundsException_init_$Create$_0(message) {
 function IndexOutOfBoundsException() {
   captureStack(this, IndexOutOfBoundsException);
 }
-function ArithmeticException_init_$Init$($this) {
-  RuntimeException_init_$Init$($this);
-  ArithmeticException.call($this);
-  return $this;
-}
-function ArithmeticException_init_$Create$() {
-  var tmp = ArithmeticException_init_$Init$(objectCreate(protoOf(ArithmeticException)));
-  captureStack(tmp, ArithmeticException_init_$Create$);
-  return tmp;
-}
-function ArithmeticException_init_$Init$_0(message, $this) {
-  RuntimeException_init_$Init$_0(message, $this);
-  ArithmeticException.call($this);
-  return $this;
-}
-function ArithmeticException_init_$Create$_0(message) {
-  var tmp = ArithmeticException_init_$Init$_0(message, objectCreate(protoOf(ArithmeticException)));
-  captureStack(tmp, ArithmeticException_init_$Create$_0);
-  return tmp;
-}
-function ArithmeticException() {
-  captureStack(this, ArithmeticException);
-}
 function ConcurrentModificationException_init_$Init$($this) {
   RuntimeException_init_$Init$($this);
   ConcurrentModificationException.call($this);
@@ -3290,6 +3494,29 @@ function ConcurrentModificationException_init_$Create$_0(message) {
 }
 function ConcurrentModificationException() {
   captureStack(this, ConcurrentModificationException);
+}
+function ArithmeticException_init_$Init$($this) {
+  RuntimeException_init_$Init$($this);
+  ArithmeticException.call($this);
+  return $this;
+}
+function ArithmeticException_init_$Create$() {
+  var tmp = ArithmeticException_init_$Init$(objectCreate(protoOf(ArithmeticException)));
+  captureStack(tmp, ArithmeticException_init_$Create$);
+  return tmp;
+}
+function ArithmeticException_init_$Init$_0(message, $this) {
+  RuntimeException_init_$Init$_0(message, $this);
+  ArithmeticException.call($this);
+  return $this;
+}
+function ArithmeticException_init_$Create$_0(message) {
+  var tmp = ArithmeticException_init_$Init$_0(message, objectCreate(protoOf(ArithmeticException)));
+  captureStack(tmp, ArithmeticException_init_$Create$_0);
+  return tmp;
+}
+function ArithmeticException() {
+  captureStack(this, ArithmeticException);
 }
 function NullPointerException_init_$Init$($this) {
   RuntimeException_init_$Init$($this);
@@ -3396,6 +3623,24 @@ function StringBuilder_init_$Create$_0() {
 function StringBuilder(content) {
   this.string_1 = content;
 }
+protoOf(StringBuilder).get_length_g42xv3_k$ = function () {
+  // Inline function 'kotlin.js.asDynamic' call
+  return this.string_1.length;
+};
+protoOf(StringBuilder).get_kdzpvg_k$ = function (index) {
+  // Inline function 'kotlin.text.getOrElse' call
+  var this_0 = this.string_1;
+  var tmp;
+  if (0 <= index ? index <= (charSequenceLength(this_0) - 1 | 0) : false) {
+    tmp = charSequenceGet(this_0, index);
+  } else {
+    throw IndexOutOfBoundsException_init_$Create$_0('index: ' + index + ', length: ' + this.get_length_g42xv3_k$() + '}');
+  }
+  return tmp;
+};
+protoOf(StringBuilder).subSequence_hm5hnj_k$ = function (startIndex, endIndex) {
+  return substring(this.string_1, startIndex, endIndex);
+};
 protoOf(StringBuilder).append_58al37_k$ = function (value) {
   this.string_1 = this.string_1 + toString(value);
   return this;
@@ -3417,6 +3662,32 @@ protoOf(StringBuilder).append_22ad7x_k$ = function (value) {
 protoOf(StringBuilder).toString = function () {
   return this.string_1;
 };
+function uppercaseChar(_this__u8e3s4) {
+  // Inline function 'kotlin.text.uppercase' call
+  // Inline function 'kotlin.js.asDynamic' call
+  // Inline function 'kotlin.js.unsafeCast' call
+  var uppercase = toString(_this__u8e3s4).toUpperCase();
+  return uppercase.length > 1 ? _this__u8e3s4 : charCodeAt(uppercase, 0);
+}
+function isDigit(_this__u8e3s4) {
+  if (_Char___init__impl__6a9atx(48) <= _this__u8e3s4 ? _this__u8e3s4 <= _Char___init__impl__6a9atx(57) : false) {
+    return true;
+  }
+  if (Char__compareTo_impl_ypi4mb(_this__u8e3s4, _Char___init__impl__6a9atx(128)) < 0) {
+    return false;
+  }
+  return isDigitImpl(_this__u8e3s4);
+}
+function isWhitespace(_this__u8e3s4) {
+  return isWhitespaceImpl(_this__u8e3s4);
+}
+function Regex_init_$Init$(pattern, $this) {
+  Regex.call($this, pattern, emptySet());
+  return $this;
+}
+function Regex_init_$Create$(pattern) {
+  return Regex_init_$Init$(pattern, objectCreate(protoOf(Regex)));
+}
 function Companion_3() {
   Companion_instance_3 = this;
   this.patternEscape_1 = new RegExp('[\\\\^$*+?.()|[\\]{}]', 'g');
@@ -3440,6 +3711,234 @@ function Companion_getInstance_3() {
   if (Companion_instance_3 == null)
     new Companion_3();
   return Companion_instance_3;
+}
+function Regex$findAll$lambda(this$0, $input, $startIndex) {
+  return function () {
+    return this$0.find_jq9i5o_k$($input, $startIndex);
+  };
+}
+function Regex$findAll$lambda_0(match) {
+  return match.next_20eer_k$();
+}
+function Regex(pattern, options) {
+  Companion_getInstance_3();
+  this.pattern_1 = pattern;
+  this.options_1 = toSet(options);
+  this.nativePattern_1 = new RegExp(pattern, toFlags(options, 'gu'));
+  this.nativeStickyPattern_1 = null;
+  this.nativeMatchesEntirePattern_1 = null;
+}
+protoOf(Regex).find_jq9i5o_k$ = function (input, startIndex) {
+  if (startIndex < 0 || startIndex > charSequenceLength(input)) {
+    throw IndexOutOfBoundsException_init_$Create$_0('Start index out of bounds: ' + startIndex + ', input length: ' + charSequenceLength(input));
+  }
+  return findNext(this.nativePattern_1, toString_1(input), startIndex, this.nativePattern_1);
+};
+protoOf(Regex).findAll_98v6rh_k$ = function (input, startIndex) {
+  if (startIndex < 0 || startIndex > charSequenceLength(input)) {
+    throw IndexOutOfBoundsException_init_$Create$_0('Start index out of bounds: ' + startIndex + ', input length: ' + charSequenceLength(input));
+  }
+  var tmp = Regex$findAll$lambda(this, input, startIndex);
+  return generateSequence(tmp, Regex$findAll$lambda_0);
+};
+protoOf(Regex).findAll$default_xha0o9_k$ = function (input, startIndex, $super) {
+  startIndex = startIndex === VOID ? 0 : startIndex;
+  return $super === VOID ? this.findAll_98v6rh_k$(input, startIndex) : $super.findAll_98v6rh_k$.call(this, input, startIndex);
+};
+protoOf(Regex).toString = function () {
+  return this.nativePattern_1.toString();
+};
+function toFlags(_this__u8e3s4, prepend) {
+  return joinToString_0(_this__u8e3s4, '', prepend, VOID, VOID, VOID, toFlags$lambda);
+}
+function findNext(_this__u8e3s4, input, from, nextPattern) {
+  _this__u8e3s4.lastIndex = from;
+  var match = _this__u8e3s4.exec(input);
+  if (match == null)
+    return null;
+  var range = numberRangeToNumber(match.index, _this__u8e3s4.lastIndex - 1 | 0);
+  return new findNext$1(range, match, nextPattern, input);
+}
+function MatchGroup(value) {
+  this.value_1 = value;
+}
+protoOf(MatchGroup).toString = function () {
+  return 'MatchGroup(value=' + this.value_1 + ')';
+};
+protoOf(MatchGroup).hashCode = function () {
+  return getStringHashCode(this.value_1);
+};
+protoOf(MatchGroup).equals = function (other) {
+  if (this === other)
+    return true;
+  if (!(other instanceof MatchGroup))
+    return false;
+  if (!(this.value_1 === other.value_1))
+    return false;
+  return true;
+};
+function toFlags$lambda(it) {
+  return it.value_1;
+}
+function findNext$o$groups$o$iterator$lambda(this$0) {
+  return function (it) {
+    return this$0.get_c1px32_k$(it);
+  };
+}
+function advanceToNextCharacter($this, index) {
+  if (index < get_lastIndex_3($this.$input_1)) {
+    // Inline function 'kotlin.js.asDynamic' call
+    // Inline function 'kotlin.js.unsafeCast' call
+    var code1 = $this.$input_1.charCodeAt(index);
+    if (55296 <= code1 ? code1 <= 56319 : false) {
+      // Inline function 'kotlin.js.asDynamic' call
+      // Inline function 'kotlin.js.unsafeCast' call
+      var code2 = $this.$input_1.charCodeAt(index + 1 | 0);
+      if (56320 <= code2 ? code2 <= 57343 : false) {
+        return index + 2 | 0;
+      }
+    }
+  }
+  return index + 1 | 0;
+}
+function findNext$1$groups$1($match, this$0) {
+  this.$match_1 = $match;
+  this.this$0__1 = this$0;
+  AbstractCollection.call(this);
+}
+protoOf(findNext$1$groups$1).get_size_woubt6_k$ = function () {
+  return this.$match_1.length;
+};
+protoOf(findNext$1$groups$1).iterator_jk1svi_k$ = function () {
+  var tmp = asSequence(get_indices(this));
+  return map(tmp, findNext$o$groups$o$iterator$lambda(this)).iterator_jk1svi_k$();
+};
+protoOf(findNext$1$groups$1).get_c1px32_k$ = function (index) {
+  // Inline function 'kotlin.js.get' call
+  // Inline function 'kotlin.js.asDynamic' call
+  var tmp0_safe_receiver = this.$match_1[index];
+  var tmp;
+  if (tmp0_safe_receiver == null) {
+    tmp = null;
+  } else {
+    // Inline function 'kotlin.let' call
+    tmp = new MatchGroup(tmp0_safe_receiver);
+  }
+  return tmp;
+};
+function findNext$1($range, $match, $nextPattern, $input) {
+  this.$range_1 = $range;
+  this.$match_1 = $match;
+  this.$nextPattern_1 = $nextPattern;
+  this.$input_1 = $input;
+  this.range_1 = $range;
+  var tmp = this;
+  tmp.groups_1 = new findNext$1$groups$1($match, this);
+  this.groupValues__1 = null;
+}
+protoOf(findNext$1).get_value_j01efc_k$ = function () {
+  // Inline function 'kotlin.js.get' call
+  // Inline function 'kotlin.js.asDynamic' call
+  var tmp$ret$1 = this.$match_1[0];
+  return ensureNotNull(tmp$ret$1);
+};
+protoOf(findNext$1).next_20eer_k$ = function () {
+  return findNext(this.$nextPattern_1, this.$input_1, this.$range_1.isEmpty_y1axqb_k$() ? advanceToNextCharacter(this, this.$range_1.get_start_iypx6h_k$()) : this.$range_1.get_endInclusive_r07xpi_k$() + 1 | 0, this.$nextPattern_1);
+};
+var STRING_CASE_INSENSITIVE_ORDER;
+function substring(_this__u8e3s4, startIndex, endIndex) {
+  _init_properties_stringJs_kt__bg7zye();
+  // Inline function 'kotlin.js.asDynamic' call
+  return _this__u8e3s4.substring(startIndex, endIndex);
+}
+function compareTo_0(_this__u8e3s4, other, ignoreCase) {
+  ignoreCase = ignoreCase === VOID ? false : ignoreCase;
+  _init_properties_stringJs_kt__bg7zye();
+  if (ignoreCase) {
+    var n1 = _this__u8e3s4.length;
+    var n2 = other.length;
+    // Inline function 'kotlin.comparisons.minOf' call
+    var min = Math.min(n1, n2);
+    if (min === 0)
+      return n1 - n2 | 0;
+    var inductionVariable = 0;
+    if (inductionVariable < min)
+      do {
+        var index = inductionVariable;
+        inductionVariable = inductionVariable + 1 | 0;
+        var thisChar = charCodeAt(_this__u8e3s4, index);
+        var otherChar = charCodeAt(other, index);
+        if (!(thisChar === otherChar)) {
+          thisChar = uppercaseChar(thisChar);
+          otherChar = uppercaseChar(otherChar);
+          if (!(thisChar === otherChar)) {
+            // Inline function 'kotlin.text.lowercaseChar' call
+            // Inline function 'kotlin.text.lowercase' call
+            var this_0 = thisChar;
+            // Inline function 'kotlin.js.asDynamic' call
+            // Inline function 'kotlin.js.unsafeCast' call
+            var tmp$ret$3 = toString(this_0).toLowerCase();
+            thisChar = charCodeAt(tmp$ret$3, 0);
+            // Inline function 'kotlin.text.lowercaseChar' call
+            // Inline function 'kotlin.text.lowercase' call
+            var this_1 = otherChar;
+            // Inline function 'kotlin.js.asDynamic' call
+            // Inline function 'kotlin.js.unsafeCast' call
+            var tmp$ret$7 = toString(this_1).toLowerCase();
+            otherChar = charCodeAt(tmp$ret$7, 0);
+            if (!(thisChar === otherChar)) {
+              return Char__compareTo_impl_ypi4mb(thisChar, otherChar);
+            }
+          }
+        }
+      }
+       while (inductionVariable < min);
+    return n1 - n2 | 0;
+  } else {
+    return compareTo(_this__u8e3s4, other);
+  }
+}
+function sam$kotlin_Comparator$0(function_0) {
+  this.function_1 = function_0;
+}
+protoOf(sam$kotlin_Comparator$0).compare_bczr_k$ = function (a, b) {
+  return this.function_1(a, b);
+};
+protoOf(sam$kotlin_Comparator$0).compare = function (a, b) {
+  return this.compare_bczr_k$(a, b);
+};
+protoOf(sam$kotlin_Comparator$0).getFunctionDelegate_jtodtf_k$ = function () {
+  return this.function_1;
+};
+protoOf(sam$kotlin_Comparator$0).equals = function (other) {
+  var tmp;
+  if (!(other == null) ? isInterface(other, Comparator) : false) {
+    var tmp_0;
+    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
+      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
+    } else {
+      tmp_0 = false;
+    }
+    tmp = tmp_0;
+  } else {
+    tmp = false;
+  }
+  return tmp;
+};
+protoOf(sam$kotlin_Comparator$0).hashCode = function () {
+  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
+};
+function STRING_CASE_INSENSITIVE_ORDER$lambda(a, b) {
+  _init_properties_stringJs_kt__bg7zye();
+  return compareTo_0(a, b, true);
+}
+var properties_initialized_stringJs_kt_nta8o4;
+function _init_properties_stringJs_kt__bg7zye() {
+  if (!properties_initialized_stringJs_kt_nta8o4) {
+    properties_initialized_stringJs_kt_nta8o4 = true;
+    var tmp = STRING_CASE_INSENSITIVE_ORDER$lambda;
+    STRING_CASE_INSENSITIVE_ORDER = new sam$kotlin_Comparator$0(tmp);
+  }
 }
 function replace(_this__u8e3s4, oldValue, newValue, ignoreCase) {
   ignoreCase = ignoreCase === VOID ? false : ignoreCase;
@@ -3954,12 +4453,65 @@ function sequence$$inlined$Sequence$1($block) {
 protoOf(sequence$$inlined$Sequence$1).iterator_jk1svi_k$ = function () {
   return iterator(this.$block_1);
 };
+function generateSequence(seedFunction, nextFunction) {
+  return new GeneratorSequence(seedFunction, nextFunction);
+}
+function TransformingSequence$iterator$1(this$0) {
+  this.this$0__1 = this$0;
+  this.iterator_1 = this$0.sequence_1.iterator_jk1svi_k$();
+}
+protoOf(TransformingSequence$iterator$1).next_20eer_k$ = function () {
+  return this.this$0__1.transformer_1(this.iterator_1.next_20eer_k$());
+};
+protoOf(TransformingSequence$iterator$1).hasNext_bitz1p_k$ = function () {
+  return this.iterator_1.hasNext_bitz1p_k$();
+};
+function TransformingSequence(sequence, transformer) {
+  this.sequence_1 = sequence;
+  this.transformer_1 = transformer;
+}
+protoOf(TransformingSequence).iterator_jk1svi_k$ = function () {
+  return new TransformingSequence$iterator$1(this);
+};
 function DistinctSequence(source, keySelector) {
   this.source_1 = source;
   this.keySelector_1 = keySelector;
 }
 protoOf(DistinctSequence).iterator_jk1svi_k$ = function () {
   return new DistinctIterator(this.source_1.iterator_jk1svi_k$(), this.keySelector_1);
+};
+function calcNext($this) {
+  $this.nextItem_1 = $this.nextState_1 === -2 ? $this.this$0__1.getInitialValue_1() : $this.this$0__1.getNextValue_1(ensureNotNull($this.nextItem_1));
+  $this.nextState_1 = $this.nextItem_1 == null ? 0 : 1;
+}
+function GeneratorSequence$iterator$1(this$0) {
+  this.this$0__1 = this$0;
+  this.nextItem_1 = null;
+  this.nextState_1 = -2;
+}
+protoOf(GeneratorSequence$iterator$1).next_20eer_k$ = function () {
+  if (this.nextState_1 < 0) {
+    calcNext(this);
+  }
+  if (this.nextState_1 === 0)
+    throw NoSuchElementException_init_$Create$();
+  var tmp = this.nextItem_1;
+  var result = !(tmp == null) ? tmp : THROW_CCE();
+  this.nextState_1 = -1;
+  return result;
+};
+protoOf(GeneratorSequence$iterator$1).hasNext_bitz1p_k$ = function () {
+  if (this.nextState_1 < 0) {
+    calcNext(this);
+  }
+  return this.nextState_1 === 1;
+};
+function GeneratorSequence(getInitialValue, getNextValue) {
+  this.getInitialValue_1 = getInitialValue;
+  this.getNextValue_1 = getNextValue;
+}
+protoOf(GeneratorSequence).iterator_jk1svi_k$ = function () {
+  return new GeneratorSequence$iterator$1(this);
 };
 function DistinctIterator(source, keySelector) {
   AbstractIterator.call(this);
@@ -3978,6 +4530,76 @@ protoOf(DistinctIterator).computeNext_o8do8q_k$ = function () {
   }
   this.done_wskjm6_k$();
 };
+function emptySet() {
+  return EmptySet_getInstance();
+}
+function hashSetOf(elements) {
+  return toCollection(elements, HashSet_init_$Create$_0(mapCapacity(elements.length)));
+}
+function optimizeReadOnlySet(_this__u8e3s4) {
+  switch (_this__u8e3s4.get_size_woubt6_k$()) {
+    case 0:
+      return emptySet();
+    case 1:
+      return setOf(_this__u8e3s4.iterator_jk1svi_k$().next_20eer_k$());
+    default:
+      return _this__u8e3s4;
+  }
+}
+function EmptySet() {
+  EmptySet_instance = this;
+  this.serialVersionUID_1 = new Long(1993859828, 793161749);
+}
+protoOf(EmptySet).equals = function (other) {
+  var tmp;
+  if (!(other == null) ? isInterface(other, KtSet) : false) {
+    tmp = other.isEmpty_y1axqb_k$();
+  } else {
+    tmp = false;
+  }
+  return tmp;
+};
+protoOf(EmptySet).hashCode = function () {
+  return 0;
+};
+protoOf(EmptySet).toString = function () {
+  return '[]';
+};
+protoOf(EmptySet).get_size_woubt6_k$ = function () {
+  return 0;
+};
+protoOf(EmptySet).isEmpty_y1axqb_k$ = function () {
+  return true;
+};
+protoOf(EmptySet).contains_a7ux40_k$ = function (element) {
+  return false;
+};
+protoOf(EmptySet).contains_aljjnj_k$ = function (element) {
+  if (!false)
+    return false;
+  var tmp;
+  if (false) {
+    tmp = element;
+  } else {
+    tmp = THROW_CCE();
+  }
+  return this.contains_a7ux40_k$(tmp);
+};
+protoOf(EmptySet).containsAll_4yme17_k$ = function (elements) {
+  return elements.isEmpty_y1axqb_k$();
+};
+protoOf(EmptySet).containsAll_bwkf3g_k$ = function (elements) {
+  return this.containsAll_4yme17_k$(elements);
+};
+protoOf(EmptySet).iterator_jk1svi_k$ = function () {
+  return EmptyIterator_instance;
+};
+var EmptySet_instance;
+function EmptySet_getInstance() {
+  if (EmptySet_instance == null)
+    new EmptySet();
+  return EmptySet_instance;
+}
 function compareValues(a, b) {
   if (a === b)
     return 0;
@@ -4087,6 +4709,12 @@ function IntRange(start, endInclusive) {
   Companion_getInstance_6();
   IntProgression.call(this, start, endInclusive, 1);
 }
+protoOf(IntRange).get_start_iypx6h_k$ = function () {
+  return this.first_1;
+};
+protoOf(IntRange).get_endInclusive_r07xpi_k$ = function () {
+  return this.last_1;
+};
 protoOf(IntRange).isEmpty_y1axqb_k$ = function () {
   return this.first_1 > this.last_1;
 };
@@ -4184,6 +4812,49 @@ function appendElement(_this__u8e3s4, element, transform) {
     }
   }
 }
+function trimStart(_this__u8e3s4, chars) {
+  // Inline function 'kotlin.text.trimStart' call
+  var tmp0 = isCharSequence(_this__u8e3s4) ? _this__u8e3s4 : THROW_CCE();
+  var tmp$ret$1;
+  $l$block: {
+    // Inline function 'kotlin.text.trimStart' call
+    var inductionVariable = 0;
+    var last = charSequenceLength(tmp0) - 1 | 0;
+    if (inductionVariable <= last)
+      do {
+        var index = inductionVariable;
+        inductionVariable = inductionVariable + 1 | 0;
+        var it = charSequenceGet(tmp0, index);
+        if (!contains(chars, it)) {
+          tmp$ret$1 = charSequenceSubSequence(tmp0, index, charSequenceLength(tmp0));
+          break $l$block;
+        }
+      }
+       while (inductionVariable <= last);
+    tmp$ret$1 = '';
+  }
+  return toString_1(tmp$ret$1);
+}
+function get_lastIndex_3(_this__u8e3s4) {
+  return charSequenceLength(_this__u8e3s4) - 1 | 0;
+}
+function isBlank(_this__u8e3s4) {
+  var tmp$ret$1;
+  $l$block: {
+    // Inline function 'kotlin.text.all' call
+    var inductionVariable = 0;
+    while (inductionVariable < charSequenceLength(_this__u8e3s4)) {
+      var element = charSequenceGet(_this__u8e3s4, inductionVariable);
+      inductionVariable = inductionVariable + 1 | 0;
+      if (!isWhitespace(element)) {
+        tmp$ret$1 = false;
+        break $l$block;
+      }
+    }
+    tmp$ret$1 = true;
+  }
+  return tmp$ret$1;
+}
 function _Result___init__impl__xyqfz8(value) {
   return value;
 }
@@ -4271,6 +4942,112 @@ protoOf(Pair).equals = function (other) {
 };
 function to(_this__u8e3s4, that) {
   return new Pair(_this__u8e3s4, that);
+}
+function NaturalPageOrder$compare$lambda(it) {
+  return it.get_value_j01efc_k$();
+}
+function NaturalPageOrder$compare$lambda_0(it) {
+  return it.get_value_j01efc_k$();
+}
+function NaturalPageOrder() {
+  NaturalPageOrder_instance = this;
+  this.pieces_1 = Regex_init_$Create$('(\\d+|\\D+)');
+}
+protoOf(NaturalPageOrder).compare_n02wij_k$ = function (first, second) {
+  var tmp = this.pieces_1.findAll$default_xha0o9_k$(first);
+  var a = toList_0(map(tmp, NaturalPageOrder$compare$lambda));
+  var tmp_0 = this.pieces_1.findAll$default_xha0o9_k$(second);
+  var b = toList_0(map(tmp_0, NaturalPageOrder$compare$lambda_0));
+  var inductionVariable = 0;
+  var tmp0 = a.get_size_woubt6_k$();
+  // Inline function 'kotlin.comparisons.minOf' call
+  var b_0 = b.get_size_woubt6_k$();
+  var last = Math.min(tmp0, b_0);
+  if (inductionVariable < last)
+    do {
+      var i = inductionVariable;
+      inductionVariable = inductionVariable + 1 | 0;
+      var x = a.get_c1px32_k$(i);
+      var y = b.get_c1px32_k$(i);
+      var tmp_1;
+      var tmp_2;
+      var tmp$ret$2;
+      $l$block: {
+        // Inline function 'kotlin.text.all' call
+        var inductionVariable_0 = 0;
+        while (inductionVariable_0 < charSequenceLength(x)) {
+          var element = charSequenceGet(x, inductionVariable_0);
+          inductionVariable_0 = inductionVariable_0 + 1 | 0;
+          if (!isDigit(element)) {
+            tmp$ret$2 = false;
+            break $l$block;
+          }
+        }
+        tmp$ret$2 = true;
+      }
+      if (tmp$ret$2) {
+        var tmp$ret$4;
+        $l$block_0: {
+          // Inline function 'kotlin.text.all' call
+          var inductionVariable_1 = 0;
+          while (inductionVariable_1 < charSequenceLength(y)) {
+            var element_0 = charSequenceGet(y, inductionVariable_1);
+            inductionVariable_1 = inductionVariable_1 + 1 | 0;
+            if (!isDigit(element_0)) {
+              tmp$ret$4 = false;
+              break $l$block_0;
+            }
+          }
+          tmp$ret$4 = true;
+        }
+        tmp_2 = tmp$ret$4;
+      } else {
+        tmp_2 = false;
+      }
+      if (tmp_2) {
+        // Inline function 'kotlin.text.ifBlank' call
+        var this_0 = trimStart(x, charArrayOf([_Char___init__impl__6a9atx(48)]));
+        var tmp_3;
+        if (isBlank(this_0)) {
+          tmp_3 = '0';
+        } else {
+          tmp_3 = this_0;
+        }
+        var nx = tmp_3;
+        // Inline function 'kotlin.text.ifBlank' call
+        var this_1 = trimStart(y, charArrayOf([_Char___init__impl__6a9atx(48)]));
+        var tmp_4;
+        if (isBlank(this_1)) {
+          tmp_4 = '0';
+        } else {
+          tmp_4 = this_1;
+        }
+        var ny = tmp_4;
+        // Inline function 'kotlin.takeIf' call
+        var this_2 = compareTo(nx.length, ny.length);
+        var tmp_5;
+        if (!(this_2 === 0)) {
+          tmp_5 = this_2;
+        } else {
+          tmp_5 = null;
+        }
+        var tmp0_elvis_lhs = tmp_5;
+        tmp_1 = tmp0_elvis_lhs == null ? compareTo(nx, ny) : tmp0_elvis_lhs;
+      } else {
+        tmp_1 = compareTo_0(x, y, true);
+      }
+      var diff = tmp_1;
+      if (!(diff === 0))
+        return diff;
+    }
+     while (inductionVariable < last);
+  return compareTo(a.get_size_woubt6_k$(), b.get_size_woubt6_k$());
+};
+var NaturalPageOrder_instance;
+function NaturalPageOrder_getInstance() {
+  if (NaturalPageOrder_instance == null)
+    new NaturalPageOrder();
+  return NaturalPageOrder_instance;
 }
 function PageRegion(left, top, right, bottom) {
   this.left_1 = left;
@@ -4777,9 +5554,9 @@ function alternateCleanVerticalSeams($this, row) {
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp_2 = PanelDetectionCore$Detector$alternateCleanVerticalSeams$lambda;
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_4 = new sam$kotlin_Comparator$0(tmp_2);
+  var this_4 = new sam$kotlin_Comparator$0_0(tmp_2);
   var tmp_3 = PanelDetectionCore$Detector$alternateCleanVerticalSeams$lambda_0(this_4);
-  var tmp$ret$9 = new sam$kotlin_Comparator$0(tmp_3);
+  var tmp$ret$9 = new sam$kotlin_Comparator$0_0(tmp_3);
   // Inline function 'kotlin.collections.map' call
   var this_5 = take(sortedWith(gaps, tmp$ret$9), 12);
   // Inline function 'kotlin.collections.mapTo' call
@@ -4843,7 +5620,7 @@ function paleGrayRowSeam($this, region) {
   // Inline function 'kotlin.collections.sortedByDescending' call
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp_0 = PanelDetectionCore$Detector$paleGrayRowSeam$lambda;
-  var tmp$ret$4 = new sam$kotlin_Comparator$0_2(tmp_0);
+  var tmp$ret$4 = new sam$kotlin_Comparator$0_3(tmp_0);
   var tmp$ret$5 = sortedWith(gaps, tmp$ret$4);
   var _iterator__ex2g4s = take(tmp$ret$5, 12).iterator_jk1svi_k$();
   $l$loop_0: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
@@ -5178,9 +5955,9 @@ function bestGutter($this, r, horizontal) {
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_1 = PanelDetectionCore$Detector$bestGutter$lambda(horizontal, r, $this);
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_3 = new sam$kotlin_Comparator$0_3(tmp_1);
+  var this_3 = new sam$kotlin_Comparator$0_4(tmp_1);
   var tmp_2 = PanelDetectionCore$Detector$bestGutter$lambda_0(this_3, midpoint);
-  var tmp$ret$12 = new sam$kotlin_Comparator$0_3(tmp_2);
+  var tmp$ret$12 = new sam$kotlin_Comparator$0_4(tmp_2);
   return minWithOrNull(safe, tmp$ret$12);
 }
 function adaptiveGutter($this, r, horizontal) {
@@ -5342,36 +6119,6 @@ function adaptiveGutterCandidate($this, r, horizontal) {
   }
   return tmp_0;
 }
-function sam$kotlin_Comparator$0(function_0) {
-  this.function_1 = function_0;
-}
-protoOf(sam$kotlin_Comparator$0).compare_bczr_k$ = function (a, b) {
-  return this.function_1(a, b);
-};
-protoOf(sam$kotlin_Comparator$0).compare = function (a, b) {
-  return this.compare_bczr_k$(a, b);
-};
-protoOf(sam$kotlin_Comparator$0).getFunctionDelegate_jtodtf_k$ = function () {
-  return this.function_1;
-};
-protoOf(sam$kotlin_Comparator$0).equals = function (other) {
-  var tmp;
-  if (!(other == null) ? isInterface(other, Comparator) : false) {
-    var tmp_0;
-    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
-      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
-    } else {
-      tmp_0 = false;
-    }
-    tmp = tmp_0;
-  } else {
-    tmp = false;
-  }
-  return tmp;
-};
-protoOf(sam$kotlin_Comparator$0).hashCode = function () {
-  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
-};
 function sam$kotlin_Comparator$0_0(function_0) {
   this.function_1 = function_0;
 }
@@ -5492,6 +6239,36 @@ protoOf(sam$kotlin_Comparator$0_3).equals = function (other) {
 protoOf(sam$kotlin_Comparator$0_3).hashCode = function () {
   return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
 };
+function sam$kotlin_Comparator$0_4(function_0) {
+  this.function_1 = function_0;
+}
+protoOf(sam$kotlin_Comparator$0_4).compare_bczr_k$ = function (a, b) {
+  return this.function_1(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_4).compare = function (a, b) {
+  return this.compare_bczr_k$(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_4).getFunctionDelegate_jtodtf_k$ = function () {
+  return this.function_1;
+};
+protoOf(sam$kotlin_Comparator$0_4).equals = function (other) {
+  var tmp;
+  if (!(other == null) ? isInterface(other, Comparator) : false) {
+    var tmp_0;
+    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
+      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
+    } else {
+      tmp_0 = false;
+    }
+    tmp = tmp_0;
+  } else {
+    tmp = false;
+  }
+  return tmp;
+};
+protoOf(sam$kotlin_Comparator$0_4).hashCode = function () {
+  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
+};
 function isShallowUnframedTier$hasFrameRail($row, this$0, start, end) {
   var inductionVariable = start;
   if (inductionVariable < end)
@@ -5535,9 +6312,9 @@ function alternateCleanVerticalSeams$finish(start, paleAxes, gaps, end) {
     // Inline function 'kotlin.comparisons.compareBy' call
     var tmp_0 = PanelDetectionCore$Detector$alternateCleanVerticalSeams$finish$lambda;
     // Inline function 'kotlin.comparisons.thenBy' call
-    var this_0 = new sam$kotlin_Comparator$0(tmp_0);
+    var this_0 = new sam$kotlin_Comparator$0_0(tmp_0);
     var tmp_1 = PanelDetectionCore$Detector$alternateCleanVerticalSeams$finish$lambda_0(this_0, midpoint);
-    var tmp$ret$2 = new sam$kotlin_Comparator$0(tmp_1);
+    var tmp$ret$2 = new sam$kotlin_Comparator$0_0(tmp_1);
     var best = ensureNotNull(minWithOrNull(paleAxes, tmp$ret$2));
     // Inline function 'kotlin.collections.plusAssign' call
     var element = new PanelDetectionCore$Detector$alternateCleanVerticalSeams$Gap(start._v, end, best.first_1);
@@ -6522,9 +7299,9 @@ function recoverSlantedHorizontalRails($this, width, height, gray) {
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp_3 = PanelDetectionCore$recoverSlantedHorizontalRails$lambda;
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_1 = new sam$kotlin_Comparator$0_9(tmp_3);
+  var this_1 = new sam$kotlin_Comparator$0_10(tmp_3);
   var tmp_4 = PanelDetectionCore$recoverSlantedHorizontalRails$lambda_0(this_1);
-  var tmp$ret$10 = new sam$kotlin_Comparator$0_9(tmp_4);
+  var tmp$ret$10 = new sam$kotlin_Comparator$0_10(tmp_4);
   var _iterator__ex2g4s = sortedWith(candidates, tmp$ret$10).iterator_jk1svi_k$();
   $l$loop_3: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
     var c = _iterator__ex2g4s.next_20eer_k$();
@@ -6561,7 +7338,7 @@ function recoverSlantedHorizontalRails($this, width, height, gray) {
   if (selected.get_size_woubt6_k$() > 1) {
     // Inline function 'kotlin.comparisons.compareBy' call
     var tmp_6 = PanelDetectionCore$recoverSlantedHorizontalRails$lambda_1;
-    var tmp$ret$13 = new sam$kotlin_Comparator$0_9(tmp_6);
+    var tmp$ret$13 = new sam$kotlin_Comparator$0_10(tmp_6);
     sortWith_0(selected, tmp$ret$13);
   }
   if (selected.isEmpty_y1axqb_k$())
@@ -7582,7 +8359,7 @@ protoOf(Detector).recoverSingleStackedColumn_5knyux_k$ = function (tier, recover
   // Inline function 'kotlin.collections.sortedBy' call
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp = PanelDetectionCore$Detector$recoverSingleStackedColumn$lambda;
-  var tmp$ret$0 = new sam$kotlin_Comparator$0_0(tmp);
+  var tmp$ret$0 = new sam$kotlin_Comparator$0_1(tmp);
   var leftToRight = sortedWith(recovered, tmp$ret$0);
   var tmp_0;
   if (!(leftToRight.get_c1px32_k$(0).left_1 === tier.left_1) || !(leftToRight.get_c1px32_k$(1).right_1 === tier.right_1) || !(leftToRight.get_c1px32_k$(0).right_1 === leftToRight.get_c1px32_k$(1).left_1)) {
@@ -7800,7 +8577,7 @@ protoOf(Detector).recoverDarkGutter_t58v6e_k$ = function (r, horizontal, allowSt
   // Inline function 'kotlin.collections.sortedByDescending' call
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp = PanelDetectionCore$Detector$recoverDarkGutter$lambda_0;
-  var tmp$ret$11 = new sam$kotlin_Comparator$0_1(tmp);
+  var tmp$ret$11 = new sam$kotlin_Comparator$0_2(tmp);
   var tmp$ret$12 = sortedWith(bands, tmp$ret$11);
   var _iterator__ex2g4s = take(tmp$ret$12, 8).iterator_jk1svi_k$();
   $l$loop_1: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
@@ -8177,36 +8954,6 @@ protoOf(Detector).hasContent_373tjo_k$ = function (r) {
      while (!(y === last));
   return samples > 0 && imul_0(ink, 100) >= imul_0(samples, 2);
 };
-function sam$kotlin_Comparator$0_4(function_0) {
-  this.function_1 = function_0;
-}
-protoOf(sam$kotlin_Comparator$0_4).compare_bczr_k$ = function (a, b) {
-  return this.function_1(a, b);
-};
-protoOf(sam$kotlin_Comparator$0_4).compare = function (a, b) {
-  return this.compare_bczr_k$(a, b);
-};
-protoOf(sam$kotlin_Comparator$0_4).getFunctionDelegate_jtodtf_k$ = function () {
-  return this.function_1;
-};
-protoOf(sam$kotlin_Comparator$0_4).equals = function (other) {
-  var tmp;
-  if (!(other == null) ? isInterface(other, Comparator) : false) {
-    var tmp_0;
-    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
-      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
-    } else {
-      tmp_0 = false;
-    }
-    tmp = tmp_0;
-  } else {
-    tmp = false;
-  }
-  return tmp;
-};
-protoOf(sam$kotlin_Comparator$0_4).hashCode = function () {
-  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
-};
 function sam$kotlin_Comparator$0_5(function_0) {
   this.function_1 = function_0;
 }
@@ -8355,6 +9102,36 @@ protoOf(sam$kotlin_Comparator$0_9).equals = function (other) {
   return tmp;
 };
 protoOf(sam$kotlin_Comparator$0_9).hashCode = function () {
+  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
+};
+function sam$kotlin_Comparator$0_10(function_0) {
+  this.function_1 = function_0;
+}
+protoOf(sam$kotlin_Comparator$0_10).compare_bczr_k$ = function (a, b) {
+  return this.function_1(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_10).compare = function (a, b) {
+  return this.compare_bczr_k$(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_10).getFunctionDelegate_jtodtf_k$ = function () {
+  return this.function_1;
+};
+protoOf(sam$kotlin_Comparator$0_10).equals = function (other) {
+  var tmp;
+  if (!(other == null) ? isInterface(other, Comparator) : false) {
+    var tmp_0;
+    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
+      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
+    } else {
+      tmp_0 = false;
+    }
+    tmp = tmp_0;
+  } else {
+    tmp = false;
+  }
+  return tmp;
+};
+protoOf(sam$kotlin_Comparator$0_10).hashCode = function () {
   return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
 };
 function coalesceShallowSameColumnFragment$strongHorizontalFrame($height, $gray, $width, left, right, y) {
@@ -8530,7 +9307,7 @@ function coalesceSparsePageEdgeStrip$touchesAndCovers($height, $width, neighbors
   // Inline function 'kotlin.collections.sortedBy' call
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_2 = PanelDetectionCore$coalesceSparsePageEdgeStrip$touchesAndCovers$lambda;
-  var tmp$ret$4 = new sam$kotlin_Comparator$0_4(tmp_2);
+  var tmp$ret$4 = new sam$kotlin_Comparator$0_5(tmp_2);
   var ordered = sortedWith(neighbors, tmp$ret$4);
   var cursor = 0;
   var _iterator__ex2g4s_0 = ordered.iterator_jk1svi_k$();
@@ -8566,7 +9343,7 @@ function consolidateShallowDialogueStrip$coversWidth($width, parts) {
   // Inline function 'kotlin.collections.sortedBy' call
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp = PanelDetectionCore$consolidateShallowDialogueStrip$coversWidth$lambda;
-  var tmp$ret$0 = new sam$kotlin_Comparator$0_5(tmp);
+  var tmp$ret$0 = new sam$kotlin_Comparator$0_6(tmp);
   var ordered = sortedWith(parts, tmp$ret$0);
   var tmp_0;
   if (first(ordered).left_1 === 0 && last(ordered).right_1 === $width) {
@@ -10236,9 +11013,9 @@ protoOf(PanelDetectionCore).recoverFrameEvidenceViews_hwe2g9_k$ = function (widt
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_17 = PanelDetectionCore$recoverFrameEvidenceViews$lambda;
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_3 = new sam$kotlin_Comparator$0_6(tmp_17);
+  var this_3 = new sam$kotlin_Comparator$0_7(tmp_17);
   var tmp_18 = PanelDetectionCore$recoverFrameEvidenceViews$lambda_0(this_3);
-  var tmp$ret$31 = new sam$kotlin_Comparator$0_6(tmp_18);
+  var tmp$ret$31 = new sam$kotlin_Comparator$0_7(tmp_18);
   var sorted = sortedWith(tmp_16, tmp$ret$31);
   // Inline function 'kotlin.collections.mutableListOf' call
   var ordered = ArrayList_init_$Create$();
@@ -10268,13 +11045,13 @@ protoOf(PanelDetectionCore).recoverFrameEvidenceViews_hwe2g9_k$ = function (widt
       // Inline function 'kotlin.collections.sortedByDescending' call
       // Inline function 'kotlin.comparisons.compareByDescending' call
       var tmp_21 = PanelDetectionCore$recoverFrameEvidenceViews$lambda_1;
-      var tmp$ret$38 = new sam$kotlin_Comparator$0_6(tmp_21);
+      var tmp$ret$38 = new sam$kotlin_Comparator$0_7(tmp_21);
       tmp_20 = sortedWith(sameRow, tmp$ret$38);
     } else {
       // Inline function 'kotlin.collections.sortedBy' call
       // Inline function 'kotlin.comparisons.compareBy' call
       var tmp_22 = PanelDetectionCore$recoverFrameEvidenceViews$lambda_2;
-      var tmp$ret$40 = new sam$kotlin_Comparator$0_6(tmp_22);
+      var tmp$ret$40 = new sam$kotlin_Comparator$0_7(tmp_22);
       tmp_20 = sortedWith(sameRow, tmp$ret$40);
     }
     ordered.addAll_h3ej1q_k$(tmp_20);
@@ -10475,7 +11252,7 @@ protoOf(PanelDetectionCore).detect_it2ey2_k$ = function (width, height, grayscal
       // Inline function 'kotlin.collections.sortedBy' call
       // Inline function 'kotlin.comparisons.compareBy' call
       var tmp_0 = PanelDetectionCore$detect$lambda(output);
-      var tmp$ret$10 = new sam$kotlin_Comparator$0_7(tmp_0);
+      var tmp$ret$10 = new sam$kotlin_Comparator$0_8(tmp_0);
       var adjacent = sortedWith(destination, tmp$ret$10);
       var tmp_1;
       var tmp_2;
@@ -11259,12 +12036,12 @@ protoOf(PanelDetectionCore).recoverPairedSlantedFramedRows_grclst_k$ = function 
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp_6 = PanelDetectionCore$recoverPairedSlantedFramedRows$lambda;
   // Inline function 'kotlin.comparisons.thenByDescending' call
-  var this_2 = new sam$kotlin_Comparator$0_8(tmp_6);
+  var this_2 = new sam$kotlin_Comparator$0_9(tmp_6);
   var tmp_7 = PanelDetectionCore$recoverPairedSlantedFramedRows$lambda_0(this_2);
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_3 = new sam$kotlin_Comparator$0_8(tmp_7);
+  var this_3 = new sam$kotlin_Comparator$0_9(tmp_7);
   var tmp_8 = PanelDetectionCore$recoverPairedSlantedFramedRows$lambda_1(this_3);
-  var tmp$ret$10 = new sam$kotlin_Comparator$0_8(tmp_8);
+  var tmp$ret$10 = new sam$kotlin_Comparator$0_9(tmp_8);
   var _iterator__ex2g4s = sortedWith(proposals, tmp$ret$10).iterator_jk1svi_k$();
   $l$loop_4: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
     var proposal = _iterator__ex2g4s.next_20eer_k$();
@@ -11823,7 +12600,7 @@ function seams($this, w, h, gray, horizontal, start, end, maxSlope) {
   // Inline function 'kotlin.collections.sortedByDescending' call
   // Inline function 'kotlin.comparisons.compareByDescending' call
   var tmp_4 = PairedStructure$seams$lambda;
-  var tmp$ret$9 = new sam$kotlin_Comparator$0_10(tmp_4);
+  var tmp$ret$9 = new sam$kotlin_Comparator$0_11(tmp_4);
   var _iterator__ex2g4s = sortedWith(possible, tmp$ret$9).iterator_jk1svi_k$();
   $l$loop_0: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
     var s_0 = _iterator__ex2g4s.next_20eer_k$();
@@ -11859,22 +12636,22 @@ function seams($this, w, h, gray, horizontal, start, end, maxSlope) {
   // Inline function 'kotlin.collections.sortedBy' call
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_6 = PairedStructure$seams$lambda_0;
-  var tmp$ret$13 = new sam$kotlin_Comparator$0_10(tmp_6);
+  var tmp$ret$13 = new sam$kotlin_Comparator$0_11(tmp_6);
   return sortedWith(chosen, tmp$ret$13);
 }
-function sam$kotlin_Comparator$0_10(function_0) {
+function sam$kotlin_Comparator$0_11(function_0) {
   this.function_1 = function_0;
 }
-protoOf(sam$kotlin_Comparator$0_10).compare_bczr_k$ = function (a, b) {
+protoOf(sam$kotlin_Comparator$0_11).compare_bczr_k$ = function (a, b) {
   return this.function_1(a, b);
 };
-protoOf(sam$kotlin_Comparator$0_10).compare = function (a, b) {
+protoOf(sam$kotlin_Comparator$0_11).compare = function (a, b) {
   return this.compare_bczr_k$(a, b);
 };
-protoOf(sam$kotlin_Comparator$0_10).getFunctionDelegate_jtodtf_k$ = function () {
+protoOf(sam$kotlin_Comparator$0_11).getFunctionDelegate_jtodtf_k$ = function () {
   return this.function_1;
 };
-protoOf(sam$kotlin_Comparator$0_10).equals = function (other) {
+protoOf(sam$kotlin_Comparator$0_11).equals = function (other) {
   var tmp;
   if (!(other == null) ? isInterface(other, Comparator) : false) {
     var tmp_0;
@@ -11889,7 +12666,7 @@ protoOf(sam$kotlin_Comparator$0_10).equals = function (other) {
   }
   return tmp;
 };
-protoOf(sam$kotlin_Comparator$0_10).hashCode = function () {
+protoOf(sam$kotlin_Comparator$0_11).hashCode = function () {
   return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
 };
 function recover$ends(row, center, $w, s) {
@@ -12808,19 +13585,19 @@ function recoverInner($this, w, h, gray, source, rtl, trace) {
   }
   return out;
 }
-function sam$kotlin_Comparator$0_11(function_0) {
+function sam$kotlin_Comparator$0_12(function_0) {
   this.function_1 = function_0;
 }
-protoOf(sam$kotlin_Comparator$0_11).compare_bczr_k$ = function (a, b) {
+protoOf(sam$kotlin_Comparator$0_12).compare_bczr_k$ = function (a, b) {
   return this.function_1(a, b);
 };
-protoOf(sam$kotlin_Comparator$0_11).compare = function (a, b) {
+protoOf(sam$kotlin_Comparator$0_12).compare = function (a, b) {
   return this.compare_bczr_k$(a, b);
 };
-protoOf(sam$kotlin_Comparator$0_11).getFunctionDelegate_jtodtf_k$ = function () {
+protoOf(sam$kotlin_Comparator$0_12).getFunctionDelegate_jtodtf_k$ = function () {
   return this.function_1;
 };
-protoOf(sam$kotlin_Comparator$0_11).equals = function (other) {
+protoOf(sam$kotlin_Comparator$0_12).equals = function (other) {
   var tmp;
   if (!(other == null) ? isInterface(other, Comparator) : false) {
     var tmp_0;
@@ -12835,7 +13612,7 @@ protoOf(sam$kotlin_Comparator$0_11).equals = function (other) {
   }
   return tmp;
 };
-protoOf(sam$kotlin_Comparator$0_11).hashCode = function () {
+protoOf(sam$kotlin_Comparator$0_12).hashCode = function () {
   return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
 };
 function PanelFragmentSecondLook$review$lambda(a, b) {
@@ -13120,15 +13897,15 @@ protoOf(PanelFragmentSecondLook).review_sr0ck7_k$ = function (w, h, gray, source
         // Inline function 'kotlin.comparisons.compareBy' call
         var tmp_14 = PanelFragmentSecondLook$review$lambda;
         // Inline function 'kotlin.comparisons.thenByDescending' call
-        var this_2 = new sam$kotlin_Comparator$0_11(tmp_14);
+        var this_2 = new sam$kotlin_Comparator$0_12(tmp_14);
         var tmp_15 = PanelFragmentSecondLook$review$lambda_0(this_2);
         // Inline function 'kotlin.comparisons.thenBy' call
-        var this_3 = new sam$kotlin_Comparator$0_11(tmp_15);
+        var this_3 = new sam$kotlin_Comparator$0_12(tmp_15);
         var tmp_16 = PanelFragmentSecondLook$review$lambda_1(this_3);
         // Inline function 'kotlin.comparisons.thenBy' call
-        var this_4 = new sam$kotlin_Comparator$0_11(tmp_16);
+        var this_4 = new sam$kotlin_Comparator$0_12(tmp_16);
         var tmp_17 = PanelFragmentSecondLook$review$lambda_2(this_4);
-        var tmp$ret$23 = new sam$kotlin_Comparator$0_11(tmp_17);
+        var tmp$ret$23 = new sam$kotlin_Comparator$0_12(tmp_17);
         var join = minWithOrNull(joins, tmp$ret$23);
         if (!(join == null)) {
           var p_0 = out.get_c1px32_k$(join.i_1);
@@ -13208,7 +13985,7 @@ protoOf(PanelFragmentSecondLook).review_sr0ck7_k$ = function (w, h, gray, source
           // Inline function 'kotlin.collections.sortedBy' call
           // Inline function 'kotlin.comparisons.compareBy' call
           var tmp_20 = PanelFragmentSecondLook$review$lambda_3;
-          var tmp$ret$35 = new sam$kotlin_Comparator$0_11(tmp_20);
+          var tmp$ret$35 = new sam$kotlin_Comparator$0_12(tmp_20);
           var qs = sortedWith(destination_0, tmp$ret$35);
           var tmp_21;
           var tmp_22;
@@ -13484,9 +14261,9 @@ function recoverNaturalTiers($this, view, w, h, autoFit, inkAt) {
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp = PanelReadableSliceRefiner$recoverNaturalTiers$lambda(mid);
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_4 = new sam$kotlin_Comparator$0_14(tmp);
+  var this_4 = new sam$kotlin_Comparator$0_15(tmp);
   var tmp_0 = PanelReadableSliceRefiner$recoverNaturalTiers$lambda_0(this_4);
-  var tmp$ret$9 = new sam$kotlin_Comparator$0_14(tmp_0);
+  var tmp$ret$9 = new sam$kotlin_Comparator$0_15(tmp_0);
   // Inline function 'kotlin.collections.filter' call
   var tmp0 = take(sortedWith(candidates, tmp$ret$9), 8);
   // Inline function 'kotlin.collections.filterTo' call
@@ -13598,12 +14375,12 @@ function readableOverlap($this, view, w, h, autoFit, inkAt) {
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_1 = PanelReadableSliceRefiner$readableOverlap$lambda(midpoint);
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_2 = new sam$kotlin_Comparator$0_15(tmp_1);
+  var this_2 = new sam$kotlin_Comparator$0_16(tmp_1);
   var tmp_2 = PanelReadableSliceRefiner$readableOverlap$lambda_0(this_2);
   // Inline function 'kotlin.comparisons.thenBy' call
-  var this_3 = new sam$kotlin_Comparator$0_15(tmp_2);
+  var this_3 = new sam$kotlin_Comparator$0_16(tmp_2);
   var tmp_3 = PanelReadableSliceRefiner$readableOverlap$lambda_1(this_3);
-  var tmp$ret$9 = new sam$kotlin_Comparator$0_15(tmp_3);
+  var tmp$ret$9 = new sam$kotlin_Comparator$0_16(tmp_3);
   var sorted = sortedWith(candidates, tmp$ret$9);
   var _iterator__ex2g4s = take(sorted, 3).iterator_jk1svi_k$();
   $l$loop_3: while (_iterator__ex2g4s.hasNext_bitz1p_k$()) {
@@ -13721,36 +14498,6 @@ function intersectArea($this, a, b) {
   var other = Math.max(0, b_5);
   return multiply(tmp0_1, fromInt(other));
 }
-function sam$kotlin_Comparator$0_12(function_0) {
-  this.function_1 = function_0;
-}
-protoOf(sam$kotlin_Comparator$0_12).compare_bczr_k$ = function (a, b) {
-  return this.function_1(a, b);
-};
-protoOf(sam$kotlin_Comparator$0_12).compare = function (a, b) {
-  return this.compare_bczr_k$(a, b);
-};
-protoOf(sam$kotlin_Comparator$0_12).getFunctionDelegate_jtodtf_k$ = function () {
-  return this.function_1;
-};
-protoOf(sam$kotlin_Comparator$0_12).equals = function (other) {
-  var tmp;
-  if (!(other == null) ? isInterface(other, Comparator) : false) {
-    var tmp_0;
-    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
-      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
-    } else {
-      tmp_0 = false;
-    }
-    tmp = tmp_0;
-  } else {
-    tmp = false;
-  }
-  return tmp;
-};
-protoOf(sam$kotlin_Comparator$0_12).hashCode = function () {
-  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
-};
 function sam$kotlin_Comparator$0_13(function_0) {
   this.function_1 = function_0;
 }
@@ -13839,6 +14586,36 @@ protoOf(sam$kotlin_Comparator$0_15).equals = function (other) {
   return tmp;
 };
 protoOf(sam$kotlin_Comparator$0_15).hashCode = function () {
+  return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
+};
+function sam$kotlin_Comparator$0_16(function_0) {
+  this.function_1 = function_0;
+}
+protoOf(sam$kotlin_Comparator$0_16).compare_bczr_k$ = function (a, b) {
+  return this.function_1(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_16).compare = function (a, b) {
+  return this.compare_bczr_k$(a, b);
+};
+protoOf(sam$kotlin_Comparator$0_16).getFunctionDelegate_jtodtf_k$ = function () {
+  return this.function_1;
+};
+protoOf(sam$kotlin_Comparator$0_16).equals = function (other) {
+  var tmp;
+  if (!(other == null) ? isInterface(other, Comparator) : false) {
+    var tmp_0;
+    if (!(other == null) ? isInterface(other, FunctionAdapter) : false) {
+      tmp_0 = equals(this.getFunctionDelegate_jtodtf_k$(), other.getFunctionDelegate_jtodtf_k$());
+    } else {
+      tmp_0 = false;
+    }
+    tmp = tmp_0;
+  } else {
+    tmp = false;
+  }
+  return tmp;
+};
+protoOf(sam$kotlin_Comparator$0_16).hashCode = function () {
   return hashCode_0(this.getFunctionDelegate_jtodtf_k$());
 };
 function looksLikeOneFramedPanel$vertical($p, stepY, xBand, $inkAt, fromLeft) {
@@ -14001,7 +14778,7 @@ function isSpanningPanel$onSide($regions, $p, $sourceWidth, yt, xt, left) {
   // Inline function 'kotlin.collections.sortedBy' call
   // Inline function 'kotlin.comparisons.compareBy' call
   var tmp_6 = PanelReadableSliceRefiner$isSpanningPanel$onSide$lambda;
-  var tmp$ret$7 = new sam$kotlin_Comparator$0_13(tmp_6);
+  var tmp$ret$7 = new sam$kotlin_Comparator$0_14(tmp_6);
   var neighbors = sortedWith(destination, tmp$ret$7);
   if (!(neighbors.get_size_woubt6_k$() === 2))
     return false;
@@ -14446,7 +15223,7 @@ protoOf(PanelReadableSliceRefiner).coversSourceRow_gb3xyg_k$ = function (outer, 
       // Inline function 'kotlin.collections.sortedBy' call
       // Inline function 'kotlin.comparisons.compareBy' call
       var tmp_1 = PanelReadableSliceRefiner$coversSourceRow$lambda;
-      var tmp$ret$11 = new sam$kotlin_Comparator$0_12(tmp_1);
+      var tmp$ret$11 = new sam$kotlin_Comparator$0_13(tmp_1);
       var spans = sortedWith(destination_1, tmp$ret$11);
       var x = outer.left_1;
       var _iterator__ex2g4s_3 = spans.iterator_jk1svi_k$();
@@ -15684,6 +16461,38 @@ function hubTrimWhitespace(sourceWidth, sourceHeight, left, top, right, bottom, 
   var trimmed = tmp.trim_obpj0i_k$(tmp_0, hubTrimWhitespace$lambda(grayscale, sourceWidth));
   return regionsJson(listOf(trimmed));
 }
+function hubTrimDetectedPanel(sourceWidth, sourceHeight, left, top, right, bottom, grayscale) {
+  // Inline function 'kotlin.require' call
+  // Inline function 'kotlin.require' call
+  if (!(grayscale.length === imul_0(sourceWidth, sourceHeight))) {
+    var message = 'Failed requirement.';
+    throw IllegalArgumentException_init_$Create$_0(toString_1(message));
+  }
+  var tmp = PanelWhitespaceCrop_instance;
+  var tmp_0 = new PageRegion(left, top, right, bottom);
+  var trimmed = tmp.trim_obpj0i_k$(tmp_0, hubTrimDetectedPanel$lambda(grayscale, sourceWidth));
+  return regionsJson(listOf(trimmed));
+}
+function hubIsSparse(sourceWidth, sourceHeight, left, top, right, bottom, grayscale, inkThreshold) {
+  // Inline function 'kotlin.require' call
+  // Inline function 'kotlin.require' call
+  if (!(grayscale.length === imul_0(sourceWidth, sourceHeight))) {
+    var message = 'Failed requirement.';
+    throw IllegalArgumentException_init_$Create$_0(toString_1(message));
+  }
+  var tmp = PanelSafeSlicePlanner_instance;
+  var tmp_0 = new PageRegion(left, top, right, bottom);
+  return tmp.isSparse_jeq2ly_k$(tmp_0, hubIsSparse$lambda(grayscale, sourceWidth, inkThreshold));
+}
+function hubLandscapeFor(left, top, right, bottom, portraitWidth, portraitHeight) {
+  return PanelAutoFit_getInstance().landscapeFor_v3qao3_k$(new PageRegion(left, top, right, bottom), portraitWidth, portraitHeight);
+}
+function hubLandscapeForMaximumFill(left, top, right, bottom, portraitWidth, portraitHeight) {
+  return PanelAutoFit_getInstance().landscapeForMaximumFill_l4f8d2_k$(new PageRegion(left, top, right, bottom), portraitWidth, portraitHeight);
+}
+function hubNaturalPageOrderCompare(first, second) {
+  return NaturalPageOrder_getInstance().compare_n02wij_k$(first, second);
+}
 function jsonString(value) {
   return '"' + replace(replace(replace(replace(value, '\\', '\\\\'), '"', '\\"'), '\n', '\\n'), '\r', '\\r') + '"';
 }
@@ -15762,6 +16571,16 @@ function hubTrimWhitespace$lambda($grayscale, $sourceWidth) {
     return ($grayscale[imul_0(y, $sourceWidth) + x | 0] & 255) < 247;
   };
 }
+function hubTrimDetectedPanel$lambda($grayscale, $sourceWidth) {
+  return function (x, y) {
+    return ($grayscale[imul_0(y, $sourceWidth) + x | 0] & 255) < 249;
+  };
+}
+function hubIsSparse$lambda($grayscale, $sourceWidth, $inkThreshold) {
+  return function (x, y) {
+    return ($grayscale[imul_0(y, $sourceWidth) + x | 0] & 255) < $inkThreshold;
+  };
+}
 function regionsJson$lambda(it) {
   return '[' + it.left_1 + ',' + it.top_1 + ',' + it.right_1 + ',' + it.bottom_1 + ']';
 }
@@ -15809,5 +16628,10 @@ export {
   hubRefinePanelSlices as hubRefinePanelSlices,
   hubRefineRowSlices as hubRefineRowSlices,
   hubTrimWhitespace as hubTrimWhitespace,
+  hubTrimDetectedPanel as hubTrimDetectedPanel,
+  hubIsSparse as hubIsSparse,
+  hubLandscapeFor as hubLandscapeFor,
+  hubLandscapeForMaximumFill as hubLandscapeForMaximumFill,
+  hubNaturalPageOrderCompare as hubNaturalPageOrderCompare,
 };
 //endregion

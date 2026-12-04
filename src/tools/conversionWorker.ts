@@ -3,8 +3,10 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { assertInputSize, assertOutputBounds, assertZipBounds, MAX_EXPANDED_BYTES, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
+import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
+import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel";
 
-type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode };
+type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions> };
 type InspectRequest = { id: string; action: "inspect"; file: File };
 type Request = ConvertRequest | InspectRequest;
 type Reply =
@@ -26,7 +28,7 @@ function copyArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 function isImage(name: string): boolean { return /\.(png|jpe?g|webp|gif|bmp)$/i.test(name); }
 function sortedImages(files: Record<string, Uint8Array>): Array<[string, Uint8Array]> {
   return Object.entries(files).filter(([name, bytes]) => isImage(name) && bytes.length > 0)
-    .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
+    .sort(([a], [b]) => compareHubNaturalPageNames(a, b));
 }
 function mimeFor(name: string): string {
   const ext = name.toLowerCase().split(".").pop();
@@ -34,37 +36,160 @@ function mimeFor(name: string): string {
 }
 function safeName(name: string): string { return name.replace(/[^a-zA-Z0-9_. -]/g, "_"); }
 type RasterPage = { page: QuantizedPage; png: Uint8Array; originalPreview?: Uint8Array };
-async function raster(data: Uint8Array, size: { width: number; height: number }, format: string, dither: boolean, renderAlgorithm: GrayMode, includeOriginalPreview = false): Promise<RasterPage> {
+type RasterFrameOptions = HubMangaOptions & { landscapeClockwise: boolean; contrast: number };
+const defaultMangaOptions: RasterFrameOptions = {
+  layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
+  orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF",
+  showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: true,
+  minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true,
+  landscapeClockwise: true, contrast: 50,
+};
+
+function mangaOptions(value: Partial<HubMangaOptions> | undefined): RasterFrameOptions {
+  const options = { ...defaultMangaOptions, ...value };
+  if (!(["AUTO", "PAGED", "WEBTOON"] as string[]).includes(options.layout) ||
+      !(["PORTRAIT", "LANDSCAPE", "AUTO_FIT"] as string[]).includes(options.orientation) ||
+      !(["OFF", "ROW_BY_ROW", "PANEL_BY_PANEL"] as string[]).includes(options.panelMode)) {
+    throw new Error("Unsupported Hub manga conversion setting.");
+  }
+  return {
+    ...options,
+    overlapPercent: Math.max(0, Math.min(50, Math.trunc(options.overlapPercent))),
+    contextPeekPercent: Math.max(0, Math.min(8, Math.trunc(options.contextPeekPercent))),
+    minimumScreenFillPercent: Math.max(25, Math.min(80, Math.trunc(options.minimumScreenFillPercent))),
+  };
+}
+
+function grayFromRgba(rgba: Uint8ClampedArray, contrast: number): Uint8Array {
+  const gray = new Uint8Array(rgba.length / 4);
+  const boost = Math.fround(Math.min(2, Math.max(0.15, contrast / 50)));
+  for (let i = 0; i < gray.length; i++) {
+    const p = i * 4;
+    const luminance = Math.trunc((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
+    const contrasted = Math.fround(128 + Math.fround((luminance - 128) * boost));
+    gray[i] = Math.max(0, Math.min(255, Math.trunc(contrasted)));
+  }
+  return gray;
+}
+
+function grayWithWhiteAlpha(rgba: Uint8ClampedArray): Uint8Array {
+  const gray = new Uint8Array(rgba.length / 4);
+  for (let i = 0; i < gray.length; i++) {
+    const p = i * 4;
+    const alpha = rgba[p + 3]!;
+    const luminance = Math.trunc((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
+    gray[i] = Math.trunc((luminance * alpha + 255 * (255 - alpha)) / 255);
+  }
+  return gray;
+}
+
+function hubThumbnailSize(width: number, height: number): { width: number; height: number } {
+  const scale = Math.min(1, 600 / width, 900 / height);
+  return { width: Math.max(1, Math.trunc(width * scale)), height: Math.max(1, Math.trunc(height * scale)) };
+}
+
+function drawFrame(
+  bitmap: ImageBitmap,
+  size: { width: number; height: number },
+  frame: HubOutputFrame,
+  settings: RasterFrameOptions,
+): { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D } {
+  const needsRotation = frame.landscape && size.width < size.height;
+  const viewWidth = needsRotation ? size.height : size.width;
+  const viewHeight = needsRotation ? size.width : size.height;
+  const region = frame.region;
+  const scale = Math.fround(Math.min(
+    Math.fround(viewWidth / (region.right - region.left)),
+    Math.fround(viewHeight / (region.bottom - region.top)),
+  ));
+  const drawWidth = Math.max(1, Math.min(viewWidth, Math.trunc(Math.fround((region.right - region.left) * scale))));
+  const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((region.bottom - region.top) * scale))));
+  const left = Math.floor((viewWidth - drawWidth) / 2), top = Math.floor((viewHeight - drawHeight) / 2);
+  const canvas = new OffscreenCanvas(size.width, size.height);
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new Error("Browser image canvas could not be created.");
+  context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
+  context.imageSmoothingEnabled = true;
+  context.imageSmoothingQuality = "low";
+  if (needsRotation) {
+    context.save();
+    if (settings.landscapeClockwise) {
+      context.translate(size.width, 0);
+      context.rotate(Math.PI / 2);
+    } else {
+      context.translate(0, size.height);
+      context.rotate(-Math.PI / 2);
+    }
+  }
+  context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
+    left, top, drawWidth, drawHeight);
+  if (needsRotation) context.restore();
+  return { canvas, context };
+}
+
+async function rasterFrames(
+  data: Uint8Array,
+  size: { width: number; height: number },
+  format: string,
+  dither: boolean,
+  renderAlgorithm: GrayMode,
+  options: RasterFrameOptions,
+  includeOriginalPreview = false,
+): Promise<RasterPage[]> {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a current Chromium browser with worker canvas support.");
   const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
   try {
     if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
-    const canvas = new OffscreenCanvas(size.width, size.height), ctx = canvas.getContext("2d", { willReadFrequently: true });
-    if (!ctx) throw new Error("Browser image canvas could not be created.");
-    ctx.fillStyle = "white"; ctx.fillRect(0, 0, size.width, size.height);
-    const scale = Math.min(size.width / bitmap.width, size.height / bitmap.height);
-    const w = bitmap.width * scale, h = bitmap.height * scale;
-    ctx.drawImage(bitmap, (size.width - w) / 2, (size.height - h) / 2, w, h);
-    const originalPreview = includeOriginalPreview
-      ? new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer())
-      : undefined;
-    const rgba = ctx.getImageData(0, 0, size.width, size.height).data, gray = new Uint8Array(size.width * size.height);
-    for (let i = 0; i < gray.length; i++) {
-      const p = i * 4; gray[i] = Math.round((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
+    const needGray = options.panelMode !== "OFF" || options.cropWhiteMargins;
+    const sourceGray = needGray ? (() => {
+      const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height), sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+      if (!sourceContext) throw new Error("Browser source canvas could not be created.");
+      sourceContext.drawImage(bitmap, 0, 0);
+      return grayWithWhiteAlpha(sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data);
+    })() : new Uint8Array();
+    const thumbSize = hubThumbnailSize(bitmap.width, bitmap.height);
+    let thumbnailGray = sourceGray, thumbnailWidth = bitmap.width, thumbnailHeight = bitmap.height;
+    if (options.panelMode !== "OFF" && (thumbSize.width !== bitmap.width || thumbSize.height !== bitmap.height)) {
+      const thumbnailCanvas = new OffscreenCanvas(thumbSize.width, thumbSize.height), thumbContext = thumbnailCanvas.getContext("2d", { willReadFrequently: true });
+      if (!thumbContext) throw new Error("Panel-analysis thumbnail could not be created.");
+      thumbContext.imageSmoothingEnabled = true; thumbContext.imageSmoothingQuality = "low";
+      thumbContext.drawImage(bitmap, 0, 0, thumbSize.width, thumbSize.height);
+      thumbnailGray = grayWithWhiteAlpha(thumbContext.getImageData(0, 0, thumbSize.width, thumbSize.height).data);
+      thumbnailWidth = thumbSize.width; thumbnailHeight = thumbSize.height;
     }
-    const depth = format === "XTC" ? 1 : 2;
-    const page = quantizeGray(size.width, size.height, gray, depth, renderAlgorithm, dither);
-    const pngCanvas = new OffscreenCanvas(size.width, size.height), pngCtx = pngCanvas.getContext("2d");
-    if (!pngCtx) throw new Error("Browser preview canvas could not be created.");
-    const output = new Uint8ClampedArray(gray.length * 4);
-    const max = depth === 1 ? 1 : 3;
-    for (let i = 0; i < gray.length; i++) {
-      const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
-      output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+    const frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
+      thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options);
+    const results: RasterPage[] = [];
+    for (let frameIndex = 0; frameIndex < frames.length; frameIndex++) {
+      const plannedFrame = frames[frameIndex]!;
+      const frame = plannedFrame.trimMode === "none" ? plannedFrame : {
+        ...plannedFrame,
+        region: plannedFrame.trimMode === "detected-panel"
+          ? runHubDetectedPanelTrim(sourceGray, bitmap.width, bitmap.height, plannedFrame.region)
+          : trimHubLegacyPageMargins(sourceGray, bitmap.width, plannedFrame.region),
+      };
+      const rendered = drawFrame(bitmap, size, frame, options);
+      const gray = grayFromRgba(rendered.context.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height).data, options.contrast);
+      const page = quantizeGray(size.width, size.height, gray, format === "XTC" ? 1 : 2, renderAlgorithm, dither);
+      // Rebuild the PNG from the actual quantized result consumed by the XTC writer.
+      const depth = format === "XTC" ? 1 : 2, max = depth === 1 ? 1 : 3;
+      const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
+      if (!pngContext) throw new Error("Browser preview canvas could not be created.");
+      const output = new Uint8ClampedArray(page.levels.length * 4);
+      for (let i = 0; i < page.levels.length; i++) {
+        const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
+        output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+      }
+      pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
+      const png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+      let originalPreview: Uint8Array | undefined;
+      if (includeOriginalPreview && frameIndex === 0) {
+        const original = drawFrame(bitmap, size, { region: { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, landscape: false, overview: true, trimMode: "none" }, options);
+        originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+      }
+      results.push({ page, png, originalPreview });
     }
-    pngCtx.putImageData(new ImageData(output, size.width, size.height), 0, 0);
-    const png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-    return { page, png, originalPreview };
+    return results;
   } finally { bitmap.close(); }
 }
 async function renderPdf(data: Uint8Array, size: { width: number; height: number }, id: string): Promise<Record<string, Uint8Array>> {
@@ -196,17 +321,34 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   const target = profiles[req.device]!;
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
+  const baseMangaOptions = mangaOptions(req.manga);
   const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
   let originalPreview: Uint8Array | undefined;
   let pixels = 0;
   for (let i = 0; i < entries.length; i++) {
-    const [name, bytes] = entries[i]!, result = await raster(bytes, target, req.format, req.dither, req.renderAlgorithm, i === 0);
-    if (i === 0) originalPreview = result.originalPreview;
-    pixels += target.width * target.height;
-    if (pixels > MAX_OUTPUT_PIXELS) throw new Error("Book exceeds the 40 megapixel memory limit.");
-    pages.push(result.page); epubPages.push({ name, bytes: result.png });
-    if (i < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
-    send({ id: req.id, type: "progress", value: (i + 1) / entries.length, message: "Rendered page " + (i + 1) + " of " + entries.length });
+    const [sourceName, bytes] = entries[i]!;
+    const basename = sourceName.substring(sourceName.lastIndexOf("/") + 1).split(".").slice(0, -1).join(".").toLowerCase();
+    let sourceOptions: RasterFrameOptions = basename === "cover" || basename === "frontcover" || basename === "folder"
+      ? { ...baseMangaOptions, panelMode: "OFF", layout: "PAGED", splitSpreads: false, cropWhiteMargins: false, orientation: "PORTRAIT", overlapPercent: 0 }
+      : baseMangaOptions;
+    if (i === 0 && sourceOptions.keepChapterFirstPageWhole) {
+      sourceOptions = { ...sourceOptions, panelMode: "OFF", splitSpreads: false, cropWhiteMargins: false, layout: "PAGED" };
+    }
+    const outputFrames = await rasterFrames(bytes, target, req.format, req.dither, req.renderAlgorithm, sourceOptions, i === 0);
+    if (i === 0) originalPreview = outputFrames[0]?.originalPreview;
+    if (!outputFrames.length) throw new Error("Hub conversion produced no output frames for a source page.");
+    for (let frameIndex = 0; frameIndex < outputFrames.length; frameIndex++) {
+      const result = outputFrames[frameIndex]!;
+      pixels += target.width * target.height;
+      if (pixels > MAX_OUTPUT_PIXELS) throw new Error("Book exceeds the 40 megapixel memory limit.");
+      if (pages.length >= MAX_OUTPUT_PAGES) throw new Error("Conversion exceeds the 300 output-page limit.");
+      pages.push(result.page);
+      epubPages.push({ name: sourceName + `#frame-${frameIndex + 1}`, bytes: result.png });
+      if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
+      send({ id: req.id, type: "progress", value: (i + (frameIndex + 1) / outputFrames.length) / entries.length,
+        message: outputFrames.length === 1 ? `Rendered source page ${i + 1} of ${entries.length}`
+          : `Rendered output page ${pages.length} from source page ${i + 1} of ${entries.length}` });
+    }
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
@@ -217,7 +359,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   const outputBuffer = copyArrayBuffer(output);
   const originalBuffer = originalPreview ? copyArrayBuffer(originalPreview) : undefined;
-  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: entries.length, width: target.width, height: target.height, previews, originalPreview: originalBuffer } }, [outputBuffer, ...previews.map((p) => p.pixels), ...(originalBuffer ? [originalBuffer] : [])]);
+  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: pages.length, width: target.width, height: target.height, previews, originalPreview: originalBuffer } }, [outputBuffer, ...previews.map((p) => p.pixels), ...(originalBuffer ? [originalBuffer] : [])]);
 }
 async function handle(req: Request): Promise<void> {
   try {

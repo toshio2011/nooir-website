@@ -1,49 +1,70 @@
 import { describe, expect, it } from "vitest";
-import { parseResourceCatalog } from "./catalog";
+import { loadResourceCatalog, parseResourceCatalog, resourceAssetUrl } from "./catalog";
 
 const root = "https://nooir.example/nooir-website/resources/";
-const valid = {
-  schemaVersion: 1,
-  catalogVersion: "1.2.0",
-  publishedAt: "2026-12-04T00:00:00Z",
-  resources: [{
-    id: "english-interface", title: "English interface", category: "language", version: "1.2.0",
-    compatibleDeviceIds: ["x3", "x4"], compatibleFirmware: ["1.8.0"], size: 3,
-    sha256: "a".repeat(64), assetPath: "language/english-interface/1.2.0/english.pack",
-    license: "CC BY 4.0", instructions: ["Install using the compatible reader resource manager."],
-  }],
+const revision = "6435493600de5e54a0ab823d884b4d76591bab75";
+const sha = "a".repeat(64);
+const hyphenation = {
+  schema: 1, kind: "hyphenation", channel: "stable", revision, format: 1, requires: 0,
+  notices: "notices.json", sources: "sources.json",
+  entries: [{ code: "fr", bytes: 240, sha256: sha }],
+};
+const translationSource = "b".repeat(64), keyset = "c".repeat(64);
+const translation = {
+  schema: 1, kind: "translation", channel: "stable", revision, format: 1, requires: 0,
+  notices: "notices.json", sources: "sources.json", source: translationSource, keyset,
+  entries: [{ code: "FR", name: "Français", bytes: 245, sha256: sha }],
 };
 
-describe("Nooir Resources distribution catalog", () => {
-  it("preserves C3 compatibility, exact integrity metadata, and opaque package paths", () => {
-    expect(parseResourceCatalog(valid, root).resources[0]).toMatchObject({
-      id: "english-interface", version: "1.2.0", compatibleDeviceIds: ["x3", "x4"],
-      compatibleFirmware: ["1.8.0"], size: 3, assetPath: "language/english-interface/1.2.0/english.pack",
+describe("Folio Nooir C3 AssetCatalog v1 distribution", () => {
+  it("uses C3 hyphenation codes, immutable revision/hash paths, and exact fields", () => {
+    const catalog = parseResourceCatalog(hyphenation, { kind: "hyphenation", channel: "stable", resourcesRoot: root });
+    expect(catalog).toMatchObject({
+      kind: "hyphenation", channel: "stable", revision,
+      catalogPath: "catalogs/stable/hyphenation.json",
     });
+    expect(catalog.entries[0]?.assetPath).toBe(`snapshots/${revision}/hyphenation/${sha}.cphyph`);
+    expect(resourceAssetUrl(catalog.entries[0]!, root)).toBe(`https://nooir.example/nooir-website/resources/snapshots/${revision}/hyphenation/${sha}.cphyph`);
   });
 
-  it("rejects paths that escape the versioned same-origin resource directory", () => {
-    const unsafe = structuredClone(valid);
-    unsafe.resources[0]!.assetPath = "../../outside.bin";
-    expect(() => parseResourceCatalog(unsafe, root)).toThrow(/invalid or incomplete/i);
-    const wrongVersionPath = structuredClone(valid);
-    wrongVersionPath.resources[0]!.assetPath = "language/english-interface/1.1.0/english.pack";
-    expect(() => parseResourceCatalog(wrongVersionPath, root)).toThrow(/matching category, id and immutable version/i);
+  it("requires the exact translation source and ordered keyset contract", () => {
+    const catalog = parseResourceCatalog(translation, {
+      kind: "translation", channel: "stable", source: translationSource, keyset, resourcesRoot: root,
+    });
+    expect(catalog.catalogPath).toBe(`catalogs/stable/translation/${translationSource}/${keyset}.json`);
+    expect(catalog.entries[0]?.assetPath).toBe(`snapshots/${revision}/translation/${sha}.yaml`);
+    expect(() => parseResourceCatalog(translation, {
+      kind: "translation", channel: "stable", source: "d".repeat(64), keyset, resourcesRoot: root,
+    })).toThrow(/source or ordered keyset/i);
   });
 
-  it("rejects unknown devices, malformed checksums, duplicate package versions and bad roots", () => {
-    const unknownDevice = structuredClone(valid);
-    unknownDevice.resources[0]!.compatibleDeviceIds = ["unknown"];
-    expect(() => parseResourceCatalog(unknownDevice, root)).toThrow(/invalid or incomplete/i);
-    const badDigest = structuredClone(valid);
-    badDigest.resources[0]!.sha256 = "not-a-sha256";
-    expect(() => parseResourceCatalog(badDigest, root)).toThrow(/invalid or incomplete/i);
-    const missingCompatibility = structuredClone(valid);
-    missingCompatibility.resources[0]!.compatibleFirmware = [];
-    expect(() => parseResourceCatalog(missingCompatibility, root)).toThrow(/invalid or incomplete/i);
-    const duplicate = structuredClone(valid);
-    duplicate.resources.push(structuredClone(duplicate.resources[0]!));
-    expect(() => parseResourceCatalog(duplicate, root)).toThrow(/repeats a package version/i);
-    expect(() => parseResourceCatalog(valid, "https://nooir.example/resources-old/")).toThrow(/root is invalid/i);
+  it("supports the separate Finnish hyphenation catalog path", () => {
+    const value = { ...hyphenation, entries: [{ code: "fi", bytes: 1, sha256: sha }] };
+    expect(parseResourceCatalog(value, { kind: "hyphenation", channel: "stable", resourcesRoot: root }).entries[0]?.code).toBe("fi");
+    expect(parseResourceCatalog(value, {
+      kind: "hyphenation", channel: "stable", finnishSupplement: true, resourcesRoot: root,
+    }).catalogPath).toBe("catalogs/stable/hyphenation/fi.json");
+    const stalePt = { ...hyphenation, entries: [{ code: "pt", bytes: 1, sha256: sha }] };
+    expect(() => parseResourceCatalog(stalePt, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/unsupported code/i);
+    expect(() => parseResourceCatalog({ ...value, entries: [value.entries[0], value.entries[0]] }, {
+      kind: "hyphenation", channel: "stable", finnishSupplement: true, resourcesRoot: root,
+    })).toThrow(/entry limit/i);
+  });
+
+  it("rejects unsigned manifest data that violates C3 bounds or source identities", () => {
+    expect(() => parseResourceCatalog({ ...hyphenation, requires: 1 }, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/does not match/i);
+    expect(() => parseResourceCatalog({ ...hyphenation, entries: [{ ...hyphenation.entries[0], bytes: 262145 }] }, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/invalid code, size, checksum/i);
+    expect(() => parseResourceCatalog({ ...hyphenation, entries: [{ ...hyphenation.entries[0], code: "en" }] }, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/invalid code/i);
+    expect(() => parseResourceCatalog({ ...hyphenation, entries: [hyphenation.entries[0], hyphenation.entries[0]] }, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/case-collides/i);
+    expect(() => parseResourceCatalog({ ...hyphenation, unreviewed: true }, { kind: "hyphenation", channel: "stable", resourcesRoot: root })).toThrow(/unsupported root fields/i);
+    expect(() => parseResourceCatalog(hyphenation, { kind: "hyphenation", channel: "stable", resourcesRoot: "https://nooir.example/resources-old/" })).toThrow(/root is invalid/i);
+    expect(() => resourceAssetUrl({ code: "fr", bytes: 1, sha256: sha, assetPath: "../outside" }, root)).toThrow(/immutable snapshot path/i);
+  });
+
+  it("rejects duplicate JSON fields as the C3 streaming parser does", async () => {
+    const text = JSON.stringify(hyphenation).replace('"schema":1', '"schema":1,"schema":1');
+    const fetcher = async () => new Response(text, { status: 200, headers: { "content-type": "application/json" } });
+    await expect(loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root }, fetcher as typeof fetch))
+      .rejects.toThrow(/repeats an object field/i);
   });
 });

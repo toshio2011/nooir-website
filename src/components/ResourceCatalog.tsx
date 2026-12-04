@@ -1,90 +1,125 @@
 import { useEffect, useState } from "react";
 import { sha256Hex } from "../installer/manifest";
-import { loadResourceCatalog, type NooirResource, type ResourceCatalog, type ResourceCategory } from "../resources/catalog";
+import { loadResourceCatalog, resourceAssetUrl, type ResourceCatalog, type ResourceEntry } from "../resources/catalog";
 
-const categories: Array<{ id: ResourceCategory; title: string; description: string }> = [
-  { id: "language", title: "Interface languages", description: "Reader interface translations published for compatible Folio Nooir versions." },
-  { id: "hyphenation", title: "Hyphenation", description: "Language-specific hyphenation data for line breaking on the reader." },
-  { id: "font", title: "Fonts", description: "Font packs with device and firmware compatibility supplied by C3." },
-  { id: "offline-bundle", title: "Offline bundles", description: "Complete resource ZIPs for devices that need offline setup." },
-];
+type Catalogs = { hyphenation: ResourceCatalog | null; finnish: ResourceCatalog | null };
+type Verification = { ok: boolean; message: string };
 
-function resourceHref(resource: NooirResource): string {
-  const base = new URL(import.meta.env.BASE_URL, globalThis.location.origin);
-  const root = new URL("resources/", base);
-  return new URL(`packs/${resource.assetPath}`, root).toString();
+const resourceRoot = () => new URL("resources/", new URL(import.meta.env.BASE_URL, globalThis.location.origin)).toString();
+const identity = (kind: string, catalog: ResourceCatalog, entry: ResourceEntry) => `${kind}:${catalog.revision}:${entry.code}`;
+// Production listings require an accepted and verified signed distribution catalog.
+// The current C3 candidate is unsigned development output, so this gate stays closed.
+const PRODUCTION_RESOURCE_CATALOG_ACCEPTED = false;
+
+function ResourceEntryCard({ kind, catalog, entry, verification, onVerify }: {
+  kind: "hyphenation" | "translation";
+  catalog: ResourceCatalog;
+  entry: ResourceEntry;
+  verification: Verification | undefined;
+  onVerify: (file: File | undefined) => void;
+}) {
+  const href = resourceAssetUrl(entry, resourceRoot());
+  const filename = entry.assetPath.split("/").pop()!;
+  const installPath = kind === "translation"
+    ? `/.crossink/languages/${entry.code.toLowerCase()}.yaml`
+    : `/.crossink/hyphenation/hyph-${entry.code}.cphyph`;
+  return <details className="resource-pack">
+    <summary>{entry.name ?? entry.code} · {entry.code}</summary>
+    <p>C3 {kind} format {catalog.format} · {catalog.channel.toUpperCase()} · revision <code>{catalog.revision}</code></p>
+    {catalog.source && <p>Source template <code>{catalog.source}</code> · ordered keyset <code>{catalog.keyset}</code></p>}
+    <p>Device compatibility follows this firmware’s language schema. C3 capability requirement: {catalog.requires}.</p>
+    <p>Size: {entry.bytes.toLocaleString()} bytes · SHA-256: <code>{entry.sha256}</code></p>
+    {entry.previous && <p>Previous package SHA-256: <code>{entry.previous}</code></p>}
+    <p>Copy the file to <code>{installPath}</code>. The reader validates the package before publishing it to the active resource store.</p>
+    <a className="button button-secondary full-width" href={href} download={filename} target="_blank" rel="noreferrer">Manual download · {filename}</a>
+    <label className="button button-quiet file-button full-width">Verify saved package<input type="file" onChange={(event) => { onVerify(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
+    {verification && <p className={verification.ok ? "manual-verify-result is-valid" : "manual-verify-result is-warn"} role="status">{verification.message}</p>}
+  </details>;
 }
 
 export default function ResourceCatalog() {
-  const [catalog, setCatalog] = useState<ResourceCatalog | null>(null);
+  const [catalogs, setCatalogs] = useState<Catalogs | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [verification, setVerification] = useState<Record<string, { ok: boolean; message: string }>>({});
+  const [verification, setVerification] = useState<Record<string, Verification>>({});
 
   useEffect(() => {
     let live = true;
-    loadResourceCatalog().then((result) => { if (live) setCatalog(result); })
-      .catch((reason: unknown) => { if (live) setError(reason instanceof Error ? reason.message : "Resource catalog is unavailable."); })
+    if (!PRODUCTION_RESOURCE_CATALOG_ACCEPTED) {
+      setLoading(false);
+      return () => { live = false; };
+    }
+    const root = resourceRoot();
+    Promise.all([
+      loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root }),
+      loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root, finnishSupplement: true }),
+    ]).then(([hyphenation, finnish]) => { if (live) setCatalogs({ hyphenation, finnish }); })
+      .catch((reason: unknown) => { if (live) setError(reason instanceof Error ? reason.message : "C3 resource catalogs are unavailable."); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, []);
 
-  async function verifySavedFile(resource: NooirResource, file: File | undefined) {
-    const key = `${resource.id}@${resource.version}`;
+  async function verify(kind: "hyphenation" | "translation", catalog: ResourceCatalog, entry: ResourceEntry, file: File | undefined) {
+    const key = identity(kind, catalog, entry);
     setVerification((state) => { const next = { ...state }; delete next[key]; return next; });
     if (!file) return;
     try {
-      const expectedName = resource.assetPath.split("/").pop()!;
+      const expectedName = entry.assetPath.split("/").pop()!;
       if (file.name !== expectedName) throw new Error(`Choose ${expectedName}.`);
-      if (file.size !== resource.size) throw new Error(`Size mismatch: expected ${resource.size.toLocaleString()} bytes.`);
+      if (file.size !== entry.bytes) throw new Error(`Size mismatch: expected ${entry.bytes.toLocaleString()} bytes.`);
       const digest = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
-      if (digest !== resource.sha256) throw new Error(`SHA-256 mismatch (${digest}). Do not install this file.`);
-      setVerification((state) => ({ ...state, [key]: { ok: true, message: "Exact filename, size and SHA-256 match the versioned catalog." } }));
+      if (digest !== entry.sha256) throw new Error(`SHA-256 mismatch (${digest}).`);
+      setVerification((state) => ({ ...state, [key]: { ok: true, message: "Saved file size and SHA-256 match this C3 catalog entry. The manifest is unsigned, so this does not authenticate its publisher." } }));
     } catch (reason) {
       setVerification((state) => ({ ...state, [key]: { ok: false, message: reason instanceof Error ? reason.message : "Could not verify the resource file." } }));
     }
   }
 
-  const resources = catalog?.resources ?? [];
+  const hyphenationCatalogs = [catalogs?.hyphenation, catalogs?.finnish].filter((catalog): catalog is ResourceCatalog => Boolean(catalog));
+  const hyphenationEntries = hyphenationCatalogs.flatMap((catalog) => catalog.entries.map((entry) => ({ catalog, entry })));
   return <div className="resource-catalog" aria-live="polite">
     <div className="resource-catalog-meta">
-      <span>Catalog version {catalog?.catalogVersion ?? "—"}</span>
-      <span>{catalog ? `Published ${new Date(catalog.publishedAt).toLocaleDateString()}` : "HTTPS catalog endpoint prepared"}</span>
-      <code>/resources/catalog.v1.json</code>
+      <span>C3 AssetCatalog v1 · stable</span>
+      <code>/resources/catalogs/stable/hyphenation.json</code>
+      <span>Translation route requires the exact C3 source and keyset hashes.</span>
     </div>
-    {loading && <p className="quiet" role="status">Loading the versioned resource catalog…</p>}
-    {error && <div className="notice notice-muted" role="status"><strong>Resource catalog is not available yet.</strong><span>{error}</span></div>}
+    {loading && <p className="quiet" role="status">Checking C3’s stable resource catalogs…</p>}
+    {error && <div className="notice notice-muted" role="status"><strong>C3 resource catalogs are unavailable.</strong><span>{error}</span></div>}
     <div className="resource-grid">
-      {categories.map((category) => {
-        const items = resources.filter((resource) => resource.category === category.id);
-        return <article className="resource-card" key={category.id}>
-          <span className="resource-category">NOOIR RESOURCE</span>
-          <h3>{category.title}</h3>
-          <p>{category.description}</p>
-          {items.length === 0 ? <span className="resource-pending">Awaiting C3 format and compatibility contract</span> : <div className="resource-pack-list">
-            {items.map((resource) => {
-              const key = `${resource.id}@${resource.version}`;
-              const result = verification[key];
-              const href = resourceHref(resource);
-              return <details className="resource-pack" key={key}>
-                <summary>{resource.title} · v{resource.version}</summary>
-                <p>Compatible devices: {resource.compatibleDeviceIds.join(", ") || "All devices specified by C3"}</p>
-                <p>Firmware: {resource.compatibleFirmware.join(", ") || "Not specified"}</p>
-                <p>Size: {resource.size.toLocaleString()} bytes · SHA-256: <code>{resource.sha256}</code></p>
-                <p>License: {resource.license}</p>
-                <ol>{resource.instructions.map((line, index) => <li key={index}>{line}</li>)}</ol>
-                <a className="button button-secondary full-width" href={href} download={resource.assetPath.split("/").pop()} target="_blank" rel="noreferrer">Manual download</a>
-                <label className="button button-quiet file-button full-width">Verify saved resource<input type="file" onChange={(event) => { void verifySavedFile(resource, event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
-                {result && <p className={result.ok ? "manual-verify-result is-valid" : "manual-verify-result is-warn"} role="status">{result.message}</p>}
-              </details>;
-            })}
-          </div>}
-        </article>;
-      })}
+      <article className="resource-card">
+        <span className="resource-category">NOOIR RESOURCE</span>
+        <h3>Interface languages</h3>
+        <p>Flat UTF-8 YAML validated against the exact English template hash, ordered keyset and 64 KiB language slot.</p>
+        <span className="resource-pending">30 generated language packs are in the unsigned development candidate. Production listing awaits the exact C3 source/keyset binding and accepted signed catalog.</span>
+        <code className="resource-route">/resources/catalogs/stable/translation/&lt;source-hash&gt;/&lt;keyset-hash&gt;.json</code>
+      </article>
+      <article className="resource-card">
+        <span className="resource-category">NOOIR RESOURCE</span>
+        <h3>Hyphenation packs</h3>
+        <p>CPHY v1 Liang data with a 24-byte little-endian header and CRC32. English stays built in; Finnish is a separate catalog.</p>
+        {hyphenationEntries.length === 0 ? <span className="resource-pending">Nine CPHY packs are in the unsigned development candidate. Production listing awaits signed metadata and compatibility acceptance.</span> : <div className="resource-pack-list">
+          {hyphenationEntries.map(({ catalog, entry }) => <ResourceEntryCard key={identity("hyphenation", catalog, entry)}
+            kind="hyphenation" catalog={catalog} entry={entry} verification={verification[identity("hyphenation", catalog, entry)]}
+            onVerify={(file) => void verify("hyphenation", catalog, entry, file)} />)}
+        </div>}
+        <code className="resource-route">/resources/catalogs/stable/hyphenation.json</code>
+      </article>
+      <article className="resource-card">
+        <span className="resource-category">NOOIR RESOURCE</span>
+        <h3>Publisher fonts</h3>
+        <p>Font format, licensing and compatibility remain with C3 and the S3 owner.</p>
+        <span className="resource-pending">Contract pending · no font packages are generated</span>
+      </article>
+      <article className="resource-card">
+        <span className="resource-category">NOOIR RESOURCE</span>
+        <h3>Offline resource ZIP</h3>
+        <p>C3’s current generated bundle is marked incomplete while compatible fonts are pending.</p>
+        <span className="resource-pending">C3 candidate only · marked incomplete and unsigned, so download distribution stays disabled</span>
+      </article>
     </div>
-    {catalog && resources.length === 0 && <div className="notice notice-muted resource-contract-note">
-      <strong>The HTTPS catalog route is prepared; no resource packs are published.</strong>
-      <span>C3 still owns pack formats, generation, device and firmware compatibility, checksums and installation requirements. No pack file or CrossInk catalog is copied here. Distribution stays disabled until C3 supplies and accepts that contract.</span>
-    </div>}
+    <div className="notice notice-muted resource-contract-note">
+      <strong>Candidate compatibility: XTEINK X3 and original X4 · Folio Nooir 1.6.8-dev.</strong>
+      <span>Nooir Hub does not advertise S3, X4 Pro, X4 Classic or Picco compatibility for this candidate. SHA-256 values can detect transfer changes but the current manifests are unsigned and do not authenticate the publisher. Production catalog entries, downloads and direct-device installation remain gated until C3 and Workstream E accept the signed metadata, exact firmware/device binding and manual installation instructions.</span>
+    </div>
   </div>;
 }

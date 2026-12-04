@@ -4,6 +4,7 @@ coverage/
 playwright-report/
 test-results/
 *.tsbuildinfo
+/tests/android-raster/target/
 .env
 .env.*
 !.env.example
