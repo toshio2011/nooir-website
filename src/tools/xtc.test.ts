@@ -126,4 +126,23 @@ describe("Nooir Hub XTC and XTCH compatibility", () => {
     bytes[328] = 0;
     expect(() => inspectXtcBook(bytes)).toThrow(/header is corrupt/);
   });
+
+  it("rejects malformed finished-book headers, indexes, ranges and embedded pages", () => {
+    const bytes = writeXtcBook("XTC", [{ width: 8, height: 8, levels: new Uint8Array(64) }], "Malformed", 0);
+    expect(() => inspectXtcBook(bytes.subarray(0, 55))).toThrow(/Truncated XTC\/XTCH header/);
+    const badMagic = bytes.slice(); badMagic[0] = 0;
+    expect(() => inspectXtcBook(badMagic)).toThrow(/Not a supported XTC\/XTCH book/);
+    const invalidIndex = bytes.slice();
+    const invalidIndexView = new DataView(invalidIndex.buffer);
+    invalidIndexView.setBigUint64(24, BigInt(bytes.length + 1), true);
+    expect(() => inspectXtcBook(invalidIndex)).toThrow(/Invalid XTC page index/);
+    const table = Number(new DataView(bytes.buffer).getBigUint64(24, true));
+    const outOfRange = bytes.slice(); new DataView(outOfRange.buffer).setBigUint64(table, 1n, true);
+    expect(() => inspectXtcBook(outOfRange)).toThrow(/page has unsafe bounds/);
+    const truncatedPage = bytes.subarray(0, bytes.length - 1);
+    expect(() => inspectXtcBook(truncatedPage)).toThrow(/page has unsafe bounds/);
+    const pageOffset = Number(new DataView(bytes.buffer).getBigUint64(table, true));
+    const corruptPage = bytes.slice(); corruptPage[pageOffset] = 0;
+    expect(() => inspectXtcBook(corruptPage)).toThrow(/page header is corrupt/);
+  });
 });
