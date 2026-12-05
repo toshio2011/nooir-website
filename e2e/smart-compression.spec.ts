@@ -30,7 +30,8 @@ type Golden = {
 };
 
 const candidateGroups = [
-  "hub-smart-compression-android-v1", "hub-smart-compression-alpha-v1", "hub-smart-compression-line-art-v1", "hub-smart-compression-x4-v1",
+  "hub-smart-compression-android-v1", "hub-smart-compression-alpha-v1", "hub-smart-compression-line-art-v1",
+  "hub-smart-compression-x4-v1", "hub-smart-compression-x3-v1",
 ].map((directory) => {
   const golden = JSON.parse(readFileSync(new URL(`../tests/fixtures/${directory}/hub-android-candidates-v1.json`, import.meta.url), "utf8")) as Golden;
   const fixtures = golden.candidates.map((candidate) => {

@@ -188,9 +188,7 @@ class HubAndroidCompressionGolden {
         } finally { bitmap.recycle() }
     }
 
-    @Test fun x4ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() {
-        val width = 480
-        val height = 800
+    private fun profileSizedOpaqueArtwork(width: Int, height: Int, directoryName: String, title: String) {
         val pixels = IntArray(width * height) { index ->
             val x = index % width
             val y = index / width
@@ -217,20 +215,26 @@ class HubAndroidCompressionGolden {
                     candidates += Candidate("jpeg-$quality", ArchiveImageType.JPEG, bytes, metrics(source, bytes, width, height))
                 }
                 val choices = SmartArchiveCompression.Mode.values().joinToString(",") { mode ->
-                    val actual = AndroidArchiveCompression.encode(ArchivePage("Synthetic X4 profile", sourceBytes, width, height), mode)
+                    val actual = AndroidArchiveCompression.encode(ArchivePage(title, sourceBytes, width, height), mode)
                     val selected = candidates.firstOrNull { it.bytes.contentEquals(actual.imagePng) }
-                        ?: error("Hub encoder chose an unknown X4-profile candidate for $mode")
+                        ?: error("Hub encoder chose an unknown $title candidate for $mode")
                     "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
                 }
                 val archiveSizes = archiveSizesJson(sourceBytes, width, height)
                 val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
                     "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices],\"archiveSizes\":[$archiveSizes]}\n"
-                persistFixtureSet(File(fixtureDir.parentFile, "hub-smart-compression-x4-v1"), candidates, json)
+                persistFixtureSet(File(fixtureDir.parentFile, directoryName), candidates, json)
                 assertTrue(candidates.any { it.name == "png-lossless" && it.quality.exact })
                 assertTrue(candidates.all { it.bytes.isNotEmpty() })
             } finally { source.recycle() }
         } finally { bitmap.recycle() }
     }
+
+    @Test fun x4ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() =
+        profileSizedOpaqueArtwork(480, 800, "hub-smart-compression-x4-v1", "Synthetic X4 profile")
+
+    @Test fun x3ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() =
+        profileSizedOpaqueArtwork(528, 792, "hub-smart-compression-x3-v1", "Synthetic X3 profile")
 
     @Test fun alphaArtworkRejectsEveryJpegCandidate() {
         val width = 257

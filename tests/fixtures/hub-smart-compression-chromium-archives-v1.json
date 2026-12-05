@@ -384,6 +384,102 @@
       "browserBytes": 66730,
       "androidBytes": 66730,
       "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "ORIGINAL",
+      "format": "CBZ",
+      "browserBytes": 391154,
+      "androidBytes": 391154,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "ORIGINAL",
+      "format": "EPUB2",
+      "browserBytes": 392239,
+      "androidBytes": 392239,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "ORIGINAL",
+      "format": "EPUB",
+      "browserBytes": 392570,
+      "androidBytes": 392570,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "HIGH",
+      "format": "CBZ",
+      "browserBytes": 193674,
+      "androidBytes": 193674,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "HIGH",
+      "format": "EPUB2",
+      "browserBytes": 194761,
+      "androidBytes": 194761,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "HIGH",
+      "format": "EPUB",
+      "browserBytes": 195093,
+      "androidBytes": 195093,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "BALANCED",
+      "format": "CBZ",
+      "browserBytes": 114925,
+      "androidBytes": 114925,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "BALANCED",
+      "format": "EPUB2",
+      "browserBytes": 116012,
+      "androidBytes": 116012,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "BALANCED",
+      "format": "EPUB",
+      "browserBytes": 116344,
+      "androidBytes": 116344,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "SMALL",
+      "format": "CBZ",
+      "browserBytes": 70910,
+      "androidBytes": 70910,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "SMALL",
+      "format": "EPUB2",
+      "browserBytes": 71997,
+      "androidBytes": 71997,
+      "deltaBytes": 0
+    },
+    {
+      "fixture": "hub-smart-compression-x3-v1",
+      "mode": "SMALL",
+      "format": "EPUB",
+      "browserBytes": 72329,
+      "androidBytes": 72329,
+      "deltaBytes": 0
     }
   ]
 }
