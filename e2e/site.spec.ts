@@ -1249,6 +1249,55 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
   expect(pdfRequests.length).toBeGreaterThan(0);
 });
 
+test("renders a synthetic local PDF to the Hub EPUB 3 writer", async ({ page }) => {
+  await openTools(page);
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("synthetic-pages.epub");
+  const bytes = new Uint8Array(await readFile((await download.path())!));
+  const localHeader = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  expect(localHeader.getUint16(8, true)).toBe(0);
+  const archive = unzipSync(bytes);
+  expect(Object.keys(archive)).toEqual([
+    "mimetype", "META-INF/container.xml", "OEBPS/images/p00001.png", "OEBPS/text/p00001.xhtml",
+    "OEBPS/images/p00002.png", "OEBPS/text/p00002.xhtml", "OEBPS/package.opf", "OEBPS/nav.xhtml",
+    "META-INF/nooir-metadata.json",
+  ]);
+  expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain('page-progression-direction="rtl"');
+  for (const number of [1, 2]) {
+    const png = archive[`OEBPS/images/p${String(number).padStart(5, "0")}.png`]!;
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([480, 800]);
+    expect(new TextDecoder().decode(archive[`OEBPS/text/p${String(number).padStart(5, "0")}.xhtml`]))
+      .toContain(`../images/p${String(number).padStart(5, "0")}.png`);
+  }
+});
+
+test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {
+  await openTools(page);
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await page.getByLabel("Output format").selectOption("CBZ");
+  const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("synthetic-pages.cbz");
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  expect(Object.keys(archive)).toEqual(["pages/p00001.png", "pages/p00002.png", "ComicInfo.xml", "nooir-metadata.json"]);
+  expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain('<Page Image="0" Bookmark="synthetic-pages"/>');
+  for (const number of [1, 2]) {
+    const png = archive[`pages/p${String(number).padStart(5, "0")}.png`]!;
+    const view = new DataView(png.buffer, png.byteOffset, png.byteLength);
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([480, 800]);
+  }
+});
+
 test("reports a malformed local PDF without emitting output", async ({ page }) => {
   await openTools(page);
   await page.locator("#converter-files").setInputFiles({
@@ -1322,6 +1371,54 @@ test("imports an image-led EPUB in spine order without remote resource access", 
   }
   expect(download.suggestedFilename()).toBe("synthetic-images.xtch");
   await expect(page.getByRole("img", { name: /Original source page/ })).toBeVisible();
+});
+
+test("converts an image-led EPUB into a profile-sized Hub EPUB 3", async ({ page }) => {
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const epub = zipSync({
+    mimetype: [Buffer.from("application/epub+zip"), { level: 0 }],
+    "META-INF/container.xml": Buffer.from("<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"),
+    "OPS/book.opf": Buffer.from("<package xmlns='http://www.idpf.org/2007/opf'><manifest><item id='chapter' href='text/chapter.xhtml' media-type='application/xhtml+xml'/><item id='page' href='images/page.png' media-type='image/png'/></manifest><spine page-progression-direction='rtl'><itemref idref='chapter'/></spine></package>"),
+    "OPS/text/chapter.xhtml": Buffer.from("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/page.png' alt='Page 1'/></body></html>"),
+    "OPS/images/page.png": png,
+  });
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-images.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
+  const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("synthetic-images.epub");
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  expect(Object.keys(archive)).toContain("OEBPS/images/p00001.png");
+  const image = archive["OEBPS/images/p00001.png"]!;
+  const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
+  expect([view.getUint32(16), view.getUint32(20)]).toEqual([480, 800]);
+  expect(new TextDecoder().decode(archive["OEBPS/text/p00001.xhtml"])).toContain("../images/p00001.png");
+});
+
+test("converts an image-led EPUB into Hub CBZ with local images only", async ({ page }) => {
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const epub = zipSync({
+    mimetype: [Buffer.from("application/epub+zip"), { level: 0 }],
+    "META-INF/container.xml": Buffer.from("<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"),
+    "OPS/book.opf": Buffer.from("<package xmlns='http://www.idpf.org/2007/opf'><manifest><item id='chapter' href='text/chapter.xhtml' media-type='application/xhtml+xml'/><item id='page' href='images/page.png' media-type='image/png'/></manifest><spine page-progression-direction='rtl'><itemref idref='chapter'/></spine></package>"),
+    "OPS/text/chapter.xhtml": Buffer.from("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/page.png' alt='Page 1'/></body></html>"),
+    "OPS/images/page.png": png,
+  });
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("CBZ");
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-images.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
+  const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("synthetic-images.cbz");
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  expect(Object.keys(archive)).toEqual(["pages/p00001.png", "ComicInfo.xml", "nooir-metadata.json"]);
+  const pageImage = archive["pages/p00001.png"]!;
+  const view = new DataView(pageImage.buffer, pageImage.byteOffset, pageImage.byteLength);
+  expect([view.getUint32(16), view.getUint32(20)]).toEqual([480, 800]);
+  expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain('<Page Image="0" Bookmark="synthetic-images"/>');
 });
 
 test("compression-only preserves archive members byte-for-byte", async ({ page }) => {
