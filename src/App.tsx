@@ -55,11 +55,23 @@ function LogoMark() {
 function Header() {
   const [open, setOpen] = useState(false);
   const [dark, setDark] = useState(() => localStorage.getItem("nooir-theme") === "dark");
+  const menuButton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
     localStorage.setItem("nooir-theme", dark ? "dark" : "light");
   }, [dark]);
+
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      menuButton.current?.focus();
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    return () => document.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
 
   const close = () => setOpen(false);
   return (
@@ -68,7 +80,7 @@ function Header() {
         <LogoMark />
         <span>Nooir</span>
       </a>
-      <button className="menu-toggle" type="button" aria-expanded={open} aria-controls="main-navigation" onClick={() => setOpen(!open)}>
+      <button ref={menuButton} className="menu-toggle" type="button" aria-expanded={open} aria-controls="main-navigation" onClick={() => setOpen(!open)}>
         <span className="sr-only">{open ? "Close" : "Open"} navigation</span>
         <span aria-hidden="true">{open ? "×" : "☰"}</span>
       </button>

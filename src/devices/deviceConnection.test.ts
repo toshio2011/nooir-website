@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createSavedDevice,
   demoDeviceAdapter,
+  firmwareProfiles,
   loadSavedDevices,
   normalizeReaderAddress,
   saveDevices,
@@ -58,5 +59,15 @@ describe("local reader address and adapter model", () => {
     expect(snapshot).toMatchObject({ simulated: true, hardware: "XTEINK X4 · demo fixture", batteryPercent: 73 });
     expect(files.map((file) => file.name)).toEqual(["Synthetic Sample.epub", "Comics"]);
     expect(await demoDeviceAdapter.listFiles("/missing")).toEqual([]);
+  });
+
+  it("keeps proposed secure-connection gates closed for unverified and protocol-hint identities", () => {
+    const unknown = firmwareProfiles.find((profile) => profile.id === "unknown")!;
+    const crossPoint = firmwareProfiles.find((profile) => profile.id === "crosspoint")!;
+    const crossInk = firmwareProfiles.find((profile) => profile.id === "crossink")!;
+    expect(unknown.capabilities).toEqual(["firmware.ui.open"]);
+    expect(crossPoint.statusIdentity).toContain("protocol hint, not authenticated hardware identity");
+    expect(crossInk.statusIdentity).toContain("does not distinguish CrossInk from CrossPoint");
+    expect([...unknown.capabilities, ...crossPoint.capabilities, ...crossInk.capabilities]).not.toContain("device.pair");
   });
 });

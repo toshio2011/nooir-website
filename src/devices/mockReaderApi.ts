@@ -331,11 +331,12 @@ export class MockReaderApi {
   updateBookMetadata(path: string, patch: BookMetadataPatch): MockBook {
     this.require("book.metadata.override");
     const book = this.requireBook(path);
-    if (patch.title !== undefined) book.title = this.text(patch.title, 160, "Title");
-    if (patch.author !== undefined) book.author = this.text(patch.author, 120, "Author", true);
-    if (patch.synopsis !== undefined) book.synopsis = this.text(patch.synopsis, 2000, "Synopsis", true);
-    this.persistAndNotify();
-    return copy(book);
+    const updated = copy(book);
+    if (patch.title !== undefined) updated.title = this.text(patch.title, 160, "Title");
+    if (patch.author !== undefined) updated.author = this.text(patch.author, 120, "Author", true);
+    if (patch.synopsis !== undefined) updated.synopsis = this.text(patch.synopsis, 2000, "Synopsis", true);
+    this.commitBook(book, updated);
+    return copy(updated);
   }
 
   updateReadingState(path: string, patch: ReadingStatePatch): MockBook {
@@ -345,22 +346,23 @@ export class MockReaderApi {
     if (patch.startDate !== undefined && patch.startDate !== 0 && !validDateKey(patch.startDate)) throw new Error("Start date is invalid.");
     if (patch.finishDate !== undefined && patch.finishDate !== 0 && !validDateKey(patch.finishDate)) throw new Error("Finish date is invalid.");
     if (patch.status !== undefined && !["New", "Reading", "On Hold", "Finished"].includes(patch.status)) throw new Error("Choose a supported reading status.");
-    Object.assign(book, patch);
-    if (book.progress >= 100 || book.status === "Finished") { book.progress = 100; book.status = "Finished"; }
-    this.persistAndNotify();
-    return copy(book);
+    const updated = { ...book, ...patch };
+    if (updated.progress >= 100 || updated.status === "Finished") { updated.progress = 100; updated.status = "Finished"; }
+    this.commitBook(book, updated);
+    return copy(updated);
   }
 
   updatePersonalBookDetails(path: string, patch: PersonalBookPatch): MockBook {
     const book = this.requireBook(path);
     if (patch.rating !== undefined && patch.rating !== null && (!Number.isInteger(patch.rating) || patch.rating < 1 || patch.rating > 5)) throw new Error("Rating must be between one and five stars.");
-    if (patch.favorite !== undefined) book.favorite = Boolean(patch.favorite);
-    if (patch.rating !== undefined) book.rating = patch.rating;
-    if (patch.tags !== undefined) book.tags = this.listText(patch.tags, 20, 40, "Tags");
-    if (patch.collections !== undefined) book.collections = this.listText(patch.collections, 20, 80, "Collections");
-    if (patch.review !== undefined) book.review = this.text(patch.review, 2000, "Review", true);
-    this.persistAndNotify();
-    return copy(book);
+    const updated = copy(book);
+    if (patch.favorite !== undefined) updated.favorite = Boolean(patch.favorite);
+    if (patch.rating !== undefined) updated.rating = patch.rating;
+    if (patch.tags !== undefined) updated.tags = this.listText(patch.tags, 20, 40, "Tags");
+    if (patch.collections !== undefined) updated.collections = this.listText(patch.collections, 20, 80, "Collections");
+    if (patch.review !== undefined) updated.review = this.text(patch.review, 2000, "Review", true);
+    this.commitBook(book, updated);
+    return copy(updated);
   }
 
   updateLocalBookCover(path: string, dataUrl: string): void {
@@ -373,25 +375,16 @@ export class MockReaderApi {
     if (!book.coverDataUrl && covers >= MAX_LOCAL_COVERS) throw new Error(`This browser stores at most ${MAX_LOCAL_COVERS} local cover previews.`);
     const storedChars = this.state.books.reduce((count, item) => count + (item.coverDataUrl?.length ?? 0), 0);
     if (storedChars - (book.coverDataUrl?.length ?? 0) + dataUrl.length > MAX_LOCAL_COVER_STORAGE_LENGTH) throw new Error("Local cover previews reached the browser storage budget. Remove an existing cover before adding another.");
-    const previousBooks = this.state.books;
-    this.state.books = previousBooks.map((item) => item.path === path ? { ...item, coverDataUrl: dataUrl } : item);
-    try { this.persistAndNotify(); }
-    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+    this.commitBook(book, { ...book, coverDataUrl: dataUrl });
   }
 
   removeLocalBookCover(path: string): void {
     this.require("library.recent.read");
     const book = this.requireBook(path);
     if (!book.coverDataUrl) throw new Error("That book has no local cover preview.");
-    const previousBooks = this.state.books;
-    this.state.books = previousBooks.map((item) => {
-      if (item.path !== path) return item;
-      const updated = { ...item };
-      delete updated.coverDataUrl;
-      return updated;
-    });
-    try { this.persistAndNotify(); }
-    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+    const updated = { ...book };
+    delete updated.coverDataUrl;
+    this.commitBook(book, updated);
   }
 
   bulkUpdateBooks(paths: readonly string[], patch: BulkBookPatch): number {
@@ -432,27 +425,25 @@ export class MockReaderApi {
     if (patch.review !== undefined) normalized.review = this.text(patch.review, 2000, "Review", true);
     if (Object.keys(normalized).length === 0) throw new Error("Choose at least one bulk field to change.");
 
-    const previousBooks = this.state.books;
     const selected = new Set(uniquePaths);
-    this.state.books = previousBooks.map((book) => {
+    const nextBooks = this.state.books.map((book) => {
       if (!selected.has(book.path)) return book;
       const updated = { ...book, ...copy(normalized) };
       if (updated.progress >= 100 || updated.status === "Finished") { updated.progress = 100; updated.status = "Finished"; }
       return updated;
     });
-    try { this.persistAndNotify(); }
-    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+    this.commitBooks(nextBooks);
     return uniquePaths.length;
   }
 
   resetReadingProgress(path: string): MockBook {
     this.require("reading.state.update");
     const book = this.requireBook(path);
-    book.status = "New"; book.progress = 0; book.startDate = 0; book.finishDate = 0;
-    book.currentPage = 0; book.readingSeconds = 0; book.sessions = 0; book.pagesTurned = 0; book.lastOpenedDate = 0;
+    const updated = { ...book, status: "New" as const, progress: 0, startDate: 0, finishDate: 0,
+      currentPage: 0, readingSeconds: 0, sessions: 0, pagesTurned: 0, lastOpenedDate: 0 };
     // Daily journal aggregates are a separate store and intentionally survive this explicit per-book reset.
-    this.persistAndNotify();
-    return copy(book);
+    this.commitBook(book, updated);
+    return copy(updated);
   }
 
   collections(): string[] { return [...new Set(this.state.books.flatMap((book) => book.collections))].sort(); }
@@ -689,6 +680,15 @@ export class MockReaderApi {
     try { this.storage?.setItem(MOCK_READER_STORAGE_KEY, JSON.stringify(this.state)); }
     catch { this.notify(); throw new Error("The browser could not save this mock reader data locally."); }
     this.notify();
+  }
+  private commitBook(previous: MockBook, updated: MockBook): void {
+    this.commitBooks(this.state.books.map((book) => book === previous ? updated : book));
+  }
+  private commitBooks(nextBooks: MockBook[]): void {
+    const previousBooks = this.state.books;
+    this.state.books = nextBooks;
+    try { this.persistAndNotify(); }
+    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
   }
   private notify(): void { this.revision++; for (const listener of this.listeners) listener(); }
   private require(capability: DeviceCapability): void { if (!this.hasCapability(capability)) throw new Error(`The selected simulated profile does not provide ${capability}.`); }

@@ -1,51 +1,54 @@
 # Nooir Website Workstream Progress
 
-**Updated:** 2026-12-05 08:22 UTC
+**Updated:** 2026-12-05 08:54 UTC
+
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** companion feature expansion, local-only workflows and secure transport review
 
-## Current task and development phase
+**Phase:** parity validation and companion persistence hardening
 
-Continue the companion roadmap and Nooir Hub converter parity independently. Live device operations, public deployment, resource distribution and firmware flashing remain disabled. This checkpoint is published at [`5420c7e`](https://github.com/toshio2011/nooir-website/commit/5420c7e), succeeding branch checkpoint `174afa7`.
+## Current checkpoint
 
-## Newly published changes
+Work continues from published checkpoint [`096af3c`](https://github.com/toshio2011/nooir-website/commit/096af3c). This report covers only the current unpublished changes and remaining work. Browser-local companion state remains separate from connected-reader state; live device operations, production resource distribution, firmware flashing and public deployment stay disabled.
 
-- Audited Folio Nooir at `ecdcecc6cb1e0ba13879494039ae4e7558a49900`. The report now distinguishes its actual read-only Library cover route, per-book Stats fields, exact To-Do actions and typed SettingsList from website-only data.
-- Added bounded, atomic bookshelf bulk editing for author, status, progress, rating, favorites, tags and collections. Selection persists across pages and is limited to 100 books; failed validation or browser storage writes roll the whole edit back.
-- Added synthetic paging/filter coverage up to 5,000 books while rendering at most 100 per page. The normal demo stays at 200 generated records.
-- Added browser-local cover previews. Input is limited to JPEG/PNG, 8 MiB and 12 megapixels; output is resized to 256×384, capped at 55 KiB, 20 covers and 1.4 MB total encoded data. No cover bytes are sent to a reader or server and book containers are unchanged.
-- Completed the audited To-Do mock actions (edit, priority, ordering and clear completed), and added edit/delete for browser-local highlights and notes.
-- Corrected simulated Folio SettingsList choices/defaults and added typed controls for line spacing, margin, alignment, embedded EPUB styles, reader dark mode, hyphenation and status-bar display. The firmware's legacy Noto Sans value is labeled as resolving to Serif and disabled. Unknown keys and credential fields are rejected and stripped from restored browser data.
-- Refreshed generated mobile screenshots and added unit/Chromium tests for bulk rollback and bounds, large-library paging, covers, journal notes, To-Do actions, settings defaults and no-network behavior.
-- Submitted the communication proposal to [integration queue issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7434308933). No master/C3 reply was present at the last check. No firmware branch was changed.
+## Unpublished changes
+
+- Book metadata, reading state/dates, personal ratings/tags/reviews, local covers, bulk edits and reading-progress reset now replace bookshelf state transactionally. If localStorage rejects a save, the in-memory book also rolls back.
+- Added unit checks for failed writes and reload persistence, plus a Chromium workflow that reloads the app and verifies metadata, explicit start/finish dates, ratings, tags, reviews and local cover bytes survive. Cover removal is checked after reload.
+- Added a generous 2-second regression bound around sorted/filtering page requests against 5,000 synthetic books; displayed records remain paginated to at most 100.
+- Mobile navigation now closes on Escape and returns focus to its menu button. The simulated adapter has a fail-closed identity/capability test, and Chromium verifies that the companion simulation does not open reader-local HTTP or WebSocket connections.
+- Added side-by-side pre-grayscale raster evidence. Desktop Java2D and Android use the same decoded source pixels, full-page crop and 480 × 800 output frame. The first divergence is their platform image sampling: 298,940 / 384,000 pixels differ before quantization, with a maximum grayscale difference of 27. The matching desktop/Android rendered-frame fixtures and machine-readable delta report are in `tests/fixtures/`.
+- Clarified in `docs/TESTING.md` that this is an observed backend resampling difference, not exact desktop parity. The browser output matches the Android writer fixture; desktop Java2D parity remains open pending the Hub owner’s target-compatibility decision.
 
 ## Latest validation
 
-- `npm run test:all`: **72 Vitest tests, build, and 27 Chromium tests passed** on the current implementation at 08:20 UTC.
-- `npm run test:pwa`: **1/1** passed for app-shell update and offline reopen without caching user content.
-- `npm run test:hub-parity`: **5/5** passed against pinned MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb`.
-- `npm run test:android-parity`: **5/5** passed.
-- Chromium comparison: Android Bitmap/Canvas vs browser XTCH page remains **0 / 384,000** different pixels. Hub desktop Java2D remains **99,102 / 384,000** different pixels (maximum shade difference 85); this is still unresolved and is not called parity.
-- After the final cover-removal and disabled-font-option tweaks, `npm run test`, `npm run build`, and the targeted Bookshelf/Journal/Settings Chromium scenario passed again.
-- Screenshot evidence is stored under `docs/screenshots/`; the current Bookshelf capture was visually reviewed and contains generated data only.
+- Final `npm run test:all`: **75 Vitest tests, production build, and 27 Chromium tests passed**.
+- The large-library timing guard was included in that run; targeted bookshelf API tests also passed **16/16**.
+- `npm run test:pwa`: **1/1 passed** for app-shell update, offline reopen and private-content exclusion.
+- `npm run test:hub-parity`: **5/5 passed** against pinned MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb`.
+- `npm run test:android-parity`: **6/6 passed**, including the raster-stage diagnostic.
+- The X4 XTCH fixture compares browser vs Android at **0 / 384,000 differing output pixels**, identical encoded page bytes and identical complete book bytes apart from the four creation-time bytes. Desktop Java2D vs browser remains **99,102 / 384,000 differing quantized pixels**, maximum shade difference 85.
+- One concurrent test attempt was interrupted when the parity generator triggered Vite reload during a Playwright evaluation. The isolated full rerun passed all 27 browser tests.
 
 ## Remaining blockers and incomplete roadmap
 
-- **Device transport:** Folio/CrossPoint/CrossInk still expose unauthenticated local HTTP and plain WebSocket. The hosted HTTPS site makes no live API call. Master/C3 must accept transport, pairing/trust lifecycle, authenticated identity, capability schema and browser behavior before live reads/writes.
-- **Real transfer:** No accepted paired API or acknowledgement contract exists. The Nooir Tools handoff remains a clearly labeled metadata-only simulation plus manual output download; device writes, byte verification on-device, partial-file recovery and retry are incomplete.
-- **Bookshelf/journal:** the new covers, rating, favorite, tags, collections, reviews and clipping edits are local overlays. Folio has no cover-write, bulk-edit, review or clipping API in the audited source. Synthetic statistics do not represent a connected reader. Calendar navigation and remaining full-settings coverage are ongoing.
-- **Converter:** Android inner-panel and writer fixtures pass; the desktop Java2D resampling mismatch above remains. Broader Hub settings/output-format parity and additional writer/compression cases continue.
-- **Physical acceptance:** no iPhone, reader or WebKit binary is available locally. The last hosted WebKit emulation run was CI run `47490442608`, before this local cover workflow; it is not physical iPhone validation.
+- **Secure device integration:** issue #2 is awaiting master/C3 review. The hosted HTTPS app does not call local HTTP or plain WebSocket APIs. Companion data shown in the website is synthetic or browser-local; real device metadata, settings and journal writes are not enabled.
+- **Book metadata boundaries:** reader title/author/synopsis are simulated sidecar overrides. Ratings, reviews, tags, collections, covers and clips remain browser-local. No EPUB/XTC/XTCH container is rewritten, and Folio has no audited bulk-edit or cover-write endpoint.
+- **Converter completeness:** broader device/settings and writer coverage remains. EPUB/CBZ parity, compression choices and less common decoder/rendering paths are still in progress; unverified controls remain disabled or labeled as prototypes.
+- **Raster target:** Android/Chromium exact parity is demonstrated for synthetic fixtures. Java2D/Android backend interpolation differs before grayscale/quantization; desktop Java2D output is not byte-equivalent and needs owner acceptance or a dedicated compatibility path.
+- **Physical browser acceptance:** no physical iPhone is available. The local WebKit binary remains unavailable (`/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` absent; browser download previously returned HTTP 403). Existing WebKit CI emulation is not physical iPhone validation.
+- Production resource distribution, firmware writes, live transfers and public deployment remain gated by their existing acceptance requirements.
 
-## Unarchived evidence and local environment issues
+## Evidence and workspace
 
-- No current screenshot evidence is unarchived. Generated mobile screenshots are committed with this checkpoint; no private archive assets or copyrighted book fixtures were added.
-- Local WebKit Playwright download remains unavailable (`/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` absent; prior browser download returned HTTP 403). Current Chromium and prior CI WebKit evidence remain distinct.
-- The browser-based Vite run cannot fetch GitHub release metadata in this restricted environment; installer release discovery fails closed and manual firmware downloads remain separate from flashing.
-- Runtime: Node 24.22.3, npm 11.19.1, Python 3.12; dependency lockfile is preserved.
+- Synthetic raster artifacts now preserve the desktop and Android pre-grayscale render frames, shared source hash and measured stage differences under `tests/fixtures/`. Existing visual review captures remain synthetic; no copyrighted books, private archives or credentials were added.
+- Unarchived evidence: none; the new raster measurements are recorded in `docs/TESTING.md`, and the source frames and diagnostic JSON are committed in this checkpoint.
+- The local Vite run cannot fetch GitHub release metadata in this restricted environment. Installer release discovery fails closed; manual OTA BIN download and local checksum verification remain independent from flashing.
+- Local runtime: Node 24.22.3, npm 11.19.1, Python 3.12. Dependency lockfile and license files are unchanged.
 
-## Dependencies, next steps and approvals
+## Dependencies and next steps
 
-- **Master/C3:** review issue #2 and decide trusted HTTPS vs audited relay vs manual firmware UI only; define pairing/revocation, stable device identity, versioned capabilities and transfer verification/cleanup semantics.
-- Continue metadata, journal, cover, settings and large-library parity while firmware work is pending; expand synthetic golden fixtures and update mobile visual evidence.
-- Keep real connection/transfer, production resources, firmware flashing and public deployment gated. No user approval is requested at this checkpoint; the transport decision belongs to master/C3 review.
+- Await master/C3 review of [device communication proposal issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7434308933); keep mocked integration tests and live-operation gates in place until pairing, identity, transport and transfer contracts are accepted.
+- Continue the existing EPUB/CBZ writer, compression and remaining Hub settings parity work independently.
+- Ask the Hub owner to confirm whether website conversion must also reproduce desktop Java2D output or target Android device output; do not describe the desktop path as exact parity while this is unresolved.
+- Keep PWA, mobile layouts and synthetic large-library checks; record physical iPhone validation separately when an approved device/browser is available.
+- No user decision is required for the current local-only work. Public deployment and physical firmware writes remain separately gated.

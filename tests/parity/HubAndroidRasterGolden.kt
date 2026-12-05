@@ -71,6 +71,11 @@ class HubAndroidRasterGolden {
             }
             val decodedHash = sha256(rgba)
             saveOrCompare("hub-android-decoded-source-rgba.sha256", "$decodedHash\n".toByteArray())
+            assertEquals(
+                "Java2D diagnostic must use the same decoded source RGBA before any rendering",
+                File(fixtures, "hub-desktop-decoded-source-rgba.sha256").readText().trim(),
+                decodedHash,
+            )
         } finally {
             decoded.recycle()
         }
@@ -89,6 +94,56 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-page-bytes-xtch-x4-v1.bin", encodedPage)
         val book = writeBook(listOf(page), "hub-render-source-v1")
         saveOrCompare("hub-android-book-xtch-x4-v1.bin", book)
+    }
+
+    @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
+        val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/hub-render-source-v1.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val androidPage = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 480, 800, 2, MangaConversionOptions(epubColor = true)).single()
+        val androidBytes = androidPage.colorPng ?: error("Expected the Android pre-grayscale render frame")
+        File(output, "hub-android-rendered-rgb-xtch-x4-v1.png").writeBytes(androidBytes)
+        saveOrCompare("hub-android-rendered-rgb-xtch-x4-v1.png", androidBytes)
+
+        val desktopBytes = File(fixtures, "hub-desktop-rendered-rgb-xtch-x4-v1.png").readBytes()
+        val desktop = BitmapFactory.decodeByteArray(desktopBytes, 0, desktopBytes.size)
+            ?: error("Could not decode the Java2D pre-grayscale render frame")
+        val android = BitmapFactory.decodeByteArray(androidBytes, 0, androidBytes.size)
+            ?: error("Could not decode the Android pre-grayscale render frame")
+        try {
+            assertEquals(480, desktop.width)
+            assertEquals(800, desktop.height)
+            assertEquals(desktop.width, android.width)
+            assertEquals(desktop.height, android.height)
+            val expected = IntArray(desktop.width * desktop.height)
+            val actual = IntArray(expected.size)
+            desktop.getPixels(expected, 0, desktop.width, 0, 0, desktop.width, desktop.height)
+            android.getPixels(actual, 0, android.width, 0, 0, android.width, android.height)
+            var rgbDifferences = 0
+            var grayscaleDifferences = 0
+            var maxGrayscaleDifference = 0
+            for (index in expected.indices) {
+                val a = actual[index]
+                val j = expected[index]
+                if ((a and 0x00ffffff) != (j and 0x00ffffff)) rgbDifferences++
+                fun gray(color: Int) = (((Color.red(color) * 299) + (Color.green(color) * 587) + (Color.blue(color) * 114)) / 1000)
+                val delta = kotlin.math.abs(gray(a) - gray(j))
+                if (delta != 0) grayscaleDifferences++
+                maxGrayscaleDifference = maxOf(maxGrayscaleDifference, delta)
+            }
+            assertTrue("The separate Java2D and Android rasterizers should differ on this interpolation fixture", rgbDifferences > 0)
+            assertTrue("The interpolation delta should be visible before grayscale quantization", grayscaleDifferences > 0)
+            val diagnostic = """{"sourceRgbaSha256":"${File(fixtures, "hub-desktop-decoded-source-rgba.sha256").readText().trim()}","crop":"[0,0,613,1017]","frame":"480x800","firstDivergentStage":"platform bilinear resampling","rgbPixelDifferences":$rgbDifferences,"grayscalePixelDifferences":$grayscaleDifferences,"maxGrayscaleDifference":$maxGrayscaleDifference,"interpretation":"The conversion adapters share source pixels, source crop, frame geometry, grayscale formula and quantizer; Java2D Graphics2D bilinear sampling and Android Bitmap/Canvas filtering produce different intermediate pixels."}
+"""
+            File(output, "hub-raster-platform-delta-v1.json").writeText(diagnostic)
+            saveOrCompare("hub-raster-platform-delta-v1.json", diagnostic.toByteArray())
+            println("Java2D vs Android pre-quantization raster: $rgbDifferences RGB pixels differ; $grayscaleDifferences grayscale pixels differ; max grayscale delta $maxGrayscaleDifference.")
+        } finally {
+            desktop.recycle()
+            android.recycle()
+        }
     }
 
     @Test fun transparentBitmapDecodeAlphaCompositeAndDefaultDitherMatchAndroidGoldens() {

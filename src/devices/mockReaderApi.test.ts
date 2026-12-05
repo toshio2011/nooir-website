@@ -38,8 +38,13 @@ describe("local mock reader API", () => {
 
   it("keeps large synthetic libraries paginated and bulk edits bounded", () => {
     const api = new MockReaderApi(undefined, 16, 5000);
+    const started = performance.now();
     expect(api.listBooks({ page: 0, pageSize: 100 }).total).toBe(5000);
     expect(api.listBooks({ page: 49, pageSize: 100 })).toMatchObject({ total: 5000, page: 49, pageSize: 100 });
+    const filteredPage = api.listBooks({ page: 0, pageSize: 100, query: "Synthetic volume", sort: "author" });
+    expect(filteredPage.books).toHaveLength(100);
+    expect(filteredPage.total).toBe(4992);
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(api.listBooks({ query: "Synthetic volume 4992" }).books).toHaveLength(1);
     const firstHundred = api.listBooks({ page: 0, pageSize: 100 }).books.map((book) => book.path);
     expect(api.bulkUpdateBooks(firstHundred, { favorite: true })).toBe(100);
@@ -82,6 +87,39 @@ describe("local mock reader API", () => {
     expect(JSON.stringify(saved)).not.toContain("bytes");
     const restored = new MockReaderApi(storage).getBook(path)!;
     expect(restored).toMatchObject({ rating: 5, favorite: false, tags: ["local"], collections: ["Personal"], review: "Only in this browser." });
+  });
+
+  it("persists metadata, explicit reading dates, bulk fields and local covers across a browser reload", () => {
+    const storage = memoryStorage();
+    const path = "/Books/Synthetic Sample.epub";
+    const api = new MockReaderApi(storage);
+    api.updateBookMetadata(path, { title: "Local shelf title", author: "Reader edit" });
+    api.updateReadingState(path, { status: "On Hold", progress: 72, startDate: 20240229, finishDate: 20240301 });
+    api.updatePersonalBookDetails(path, { rating: 5, favorite: false, tags: ["local"], collections: ["Shelf"], review: "Private note" });
+    api.updateLocalBookCover(path, `data:image/jpeg;base64,${"A".repeat(40)}`);
+
+    const restored = new MockReaderApi(storage).getBook(path)!;
+    expect(restored).toMatchObject({
+      title: "Local shelf title", author: "Reader edit", status: "On Hold", progress: 72,
+      startDate: 20240229, finishDate: 20240301, rating: 5, favorite: false,
+      tags: ["local"], collections: ["Shelf"], review: "Private note",
+      coverDataUrl: `data:image/jpeg;base64,${"A".repeat(40)}`,
+    });
+  });
+
+  it("rolls back metadata and reading-state edits when browser storage rejects the write", () => {
+    const failingStorage = { getItem: () => null, setItem: () => { throw new Error("Quota exceeded"); }, removeItem: () => undefined };
+    const api = new MockReaderApi(failingStorage);
+    const path = "/Books/Synthetic Sample.epub";
+    const before = api.getBook(path)!;
+    expect(() => api.updateBookMetadata(path, { title: "Unsaved title" })).toThrow("could not save this mock reader data locally");
+    expect(api.getBook(path)).toEqual(before);
+    expect(() => api.updateReadingState(path, { status: "Finished", progress: 100, finishDate: 20261205 })).toThrow("could not save this mock reader data locally");
+    expect(api.getBook(path)).toEqual(before);
+    expect(() => api.updatePersonalBookDetails(path, { rating: 1, favorite: false })).toThrow("could not save this mock reader data locally");
+    expect(api.getBook(path)).toEqual(before);
+    expect(() => api.resetReadingProgress(path)).toThrow("could not save this mock reader data locally");
+    expect(api.getBook(path)).toEqual(before);
   });
 
   it("stores bounded cover previews locally and caps them to twenty books", () => {

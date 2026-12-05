@@ -853,6 +853,10 @@ test("mobile navigation opens and reaches the converter", async ({ page }) => {
   const opener = page.getByRole("button", { name: "Open navigation" });
   await opener.click();
   await expect(page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Book tools" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(opener).toHaveAttribute("aria-expanded", "false");
+  await expect(opener).toBeFocused();
+  await opener.click();
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Book tools" }).click();
   await expect(page.getByRole("heading", { name: /Your books stay/ })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
@@ -861,7 +865,9 @@ test("mobile navigation opens and reaches the converter", async ({ page }) => {
 test("mock bookshelf, journal and settings preserve device-shaped state locally", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
+  const webSockets: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
+  page.on("websocket", (socket) => webSockets.push(socket.url()));
   await page.goto("/#devices");
   await page.locator("#devices").scrollIntoViewIfNeeded();
   await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
@@ -901,8 +907,6 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   });
   await expect(shelf.getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toBeVisible();
   await expect(shelf.getByRole("status")).toContainText("No device or server was contacted");
-  await shelf.getByRole("button", { name: "Remove local cover" }).click();
-  await expect(shelf.getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toHaveCount(0);
 
   const readingForm = shelf.locator(".book-editor-form").nth(1);
   await readingForm.locator("select").first().selectOption("On Hold");
@@ -920,6 +924,23 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await shelf.getByRole("textbox", { name: "Review" }).fill("Synthetic local review");
   await shelf.getByRole("button", { name: "Save personal details" }).click();
   await expect(shelf.getByRole("status")).toContainText("this browser only");
+
+  await page.reload();
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await page.getByRole("tab", { name: "Bookshelf" }).click();
+  const restoredShelf = page.getByRole("region", { name: "Simulated bookshelf" });
+  await restoredShelf.getByLabel("Search simulated bookshelf").fill("Updated synthetic title");
+  await restoredShelf.getByRole("button", { name: /Updated synthetic title/ }).click();
+  await expect(restoredShelf.getByLabel("Title", { exact: true })).toHaveValue("Updated synthetic title");
+  await expect(restoredShelf.locator('input[type="date"]').nth(0)).toHaveValue("2026-12-02");
+  await expect(restoredShelf.locator('input[type="date"]').nth(1)).toHaveValue("2026-12-04");
+  await expect(restoredShelf.getByLabel("Rating")).toHaveValue("5");
+  await expect(restoredShelf.getByLabel("Tags")).toHaveValue("local, fixture");
+  await expect(restoredShelf.getByRole("textbox", { name: "Review" })).toHaveValue("Synthetic local review");
+  await expect(restoredShelf.getByRole("region", { name: "Local cover preview" }).getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toBeVisible();
+  await restoredShelf.getByRole("button", { name: "Remove local cover" }).click();
+  await expect(restoredShelf.getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toHaveCount(0);
 
   await page.getByRole("tab", { name: "Reading Journal" }).click();
   const journal = page.getByRole("region", { name: "Simulated reading journal" });
@@ -956,6 +977,7 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await settings.getByRole("button", { name: "Save settings locally" }).click();
   await expect(settings.getByRole("status")).toContainText("locally");
   expect(requests.some((url) => /192\.168\.|\.local\/(api|files)|\/api\/(book|stats|settings)/i.test(url))).toBe(false);
+  expect(webSockets.some((url) => /192\.168\.|reader\.local|crosspoint\.local/i.test(url))).toBe(false);
 });
 
 test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
