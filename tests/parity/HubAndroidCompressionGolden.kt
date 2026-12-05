@@ -41,18 +41,18 @@ class HubAndroidCompressionGolden {
 
     private fun decode(bytes: ByteArray): Bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
 
-    private fun rawDeflateSize(bytes: ByteArray, level: Int): Int {
+    private fun rawDeflate(bytes: ByteArray, level: Int): ByteArray {
         val deflater = Deflater(level, true)
         try {
             deflater.setInput(bytes); deflater.finish()
             val buffer = ByteArray(8192)
-            var size = 0
+            val output = ByteArrayOutputStream()
             while (!deflater.finished()) {
                 val count = deflater.deflate(buffer)
                 check(count > 0 || deflater.finished())
-                size += count
+                output.write(buffer, 0, count)
             }
-            return size
+            return output.toByteArray()
         } finally { deflater.end() }
     }
 
@@ -81,7 +81,8 @@ class HubAndroidCompressionGolden {
     private fun candidateJson(candidate: Candidate): String {
         val q = candidate.quality
         val levels = listOf(1, 6, 9).joinToString(",") { level ->
-            "{\"level\":$level,\"javaRawDeflateBytes\":${rawDeflateSize(candidate.bytes, level)}}"
+            val deflated = rawDeflate(candidate.bytes, level)
+            "{\"level\":$level,\"javaRawDeflateBytes\":${deflated.size},\"javaRawDeflateSha256\":\"${sha256(deflated)}\"}"
         }
         return "{\"name\":\"${candidate.name}\",\"imageType\":\"${candidate.type}\",\"sha256\":\"${sha256(candidate.bytes)}\",\"byteLength\":${candidate.bytes.size}," +
             "\"quality\":{\"exact\":${q.exact},\"psnr\":${jsonNumber(q.psnr)},\"darkRecall\":${jsonNumber(q.darkRecall)},\"worstTileMse\":${jsonNumber(q.worstTileMse)},\"alphaMatches\":${q.alphaMatches}},\"levels\":[$levels]}"

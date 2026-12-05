@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from "fflate";
+import { writeHubZip, type HubZipMember } from "./hubZipWriter";
 import { createHubNameUuid } from "./hubUuid";
 import type { HubArchiveMetadata, HubCompatibleCbzPage } from "./cbzWriter";
 
@@ -47,12 +47,12 @@ function metadataJson(metadata: HubArchiveMetadata): string {
   return `{"title":${jsonString(value("title"))},"author":${jsonString(value("author"))},"artist":${jsonString(value("artist"))},"description":${jsonString(value("description"))},"genres":[${genres.map(jsonString).join(",")}],"publisher":${jsonString(value("publisher"))},"language":${jsonString(value("language", "en"))},"series":${jsonString(value("series", value("title")))},"identifier":${jsonString(value("identifier"))},"sourceUrl":${jsonString(value("sourceUrl"))},"status":${jsonString(value("status"))},"rights":${jsonString(value("rights"))}}`;
 }
 
-function archiveFiles(pages: readonly HubCompatibleCbzPage[], metadata: HubArchiveMetadata, version: HubEpubVersion, pagesPerXhtml: number): Zippable {
+function archiveFiles(pages: readonly HubCompatibleCbzPage[], metadata: HubArchiveMetadata, version: HubEpubVersion, pagesPerXhtml: number): Record<string, Uint8Array> {
   if (pages.length === 0) throw new Error("At least one manga page is required");
   if (!Number.isInteger(pagesPerXhtml) || pagesPerXhtml < 0 || pagesPerXhtml > 999) throw new Error("EPUB pages per XHTML must be between 0 and 999");
   if (pages.length >= 65535) throw new Error("EPUB page count exceeds 65535; export smaller volumes");
-  const files: Zippable = {};
-  files.mimetype = [enc.encode("application/epub+zip"), { level: 0 }];
+  const files: Record<string, Uint8Array> = {};
+  files.mimetype = enc.encode("application/epub+zip");
   files["META-INF/container.xml"] = enc.encode(version === "EPUB3"
     ? `<?xml version="1.0" encoding="UTF-8"?>\n<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`
     : `<?xml version="1.0" encoding="UTF-8"?>\n<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles><rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>`);
@@ -193,5 +193,11 @@ export function writeHubCompatibleEpub(
   version: HubEpubVersion,
   pagesPerXhtml = 1,
 ): Uint8Array {
-  return zipSync(archiveFiles(pages, metadata, version, pagesPerXhtml), { level: 6, mtime: new Date(2020, 0, 1) });
+  const files = archiveFiles(pages, metadata, version, pagesPerXhtml);
+  const members: HubZipMember[] = Object.entries(files).map(([name, bytes]) => ({
+    name,
+    bytes,
+    method: name === "mimetype" ? "STORE" : "DEFLATE",
+  }));
+  return writeHubZip(members, 6, new Date(2020, 0, 1));
 }

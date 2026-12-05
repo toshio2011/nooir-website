@@ -41,6 +41,23 @@ describe("local checksummed backup container foundation", () => {
     expect(inspected.manifest.device.modelId).toBe("x4");
   });
 
+  it("reports bounded verification progress and stops before returning a canceled result", async () => {
+    const container = await createBackupContainer(input("personal-data", [dataSegment("state", "state.json", new TextEncoder().encode("0123456789"))]));
+    const progress: Array<{ completedBytes: number; totalBytes: number; verifiedChunks: number; totalChunks: number }> = [];
+    const inspected = await inspectBackupContainer(container, globalThis.crypto, { onProgress: (item) => progress.push(item) });
+    expect(inspected.verifiedChunks).toBe(2);
+    expect(progress).toEqual([
+      { completedBytes: 5, totalBytes: 10, verifiedChunks: 1, totalChunks: 2 },
+      { completedBytes: 10, totalBytes: 10, verifiedChunks: 2, totalChunks: 2 },
+    ]);
+
+    const controller = new AbortController();
+    await expect(inspectBackupContainer(container, globalThis.crypto, {
+      signal: controller.signal,
+      onProgress: () => controller.abort(),
+    })).rejects.toThrow(/verification canceled/);
+  });
+
   it("records when a capture used expiring browser temporary storage", async () => {
     const container = await createBackupContainer({ ...input("personal-data", [dataSegment()]), temporaryStorageUsed: true });
     await expect(inspectBackupContainer(container)).resolves.toMatchObject({ manifest: { privacy: { browserStorageWritten: true } } });

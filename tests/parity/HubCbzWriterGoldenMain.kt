@@ -5,6 +5,7 @@ import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.BookArchiveWriter
 import dev.nooir.bridge.ExtendedMetadata
 import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.hubDeflatePayloadDigests
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -53,6 +54,7 @@ fun main() {
     val comicInfo = entries.first { it.first == "ComicInfo.xml" }.second
     val nooirMetadata = entries.first { it.first == "nooir-metadata.json" }.second
     val archiveSize = "${output.size()}\n"
+    val deflateDigests = hubDeflatePayloadDigests(archiveBytes)
     if (System.getProperty("nooir.updateCbzGoldens") == "true") {
         directory.mkdirs()
         File(directory, "entry-order.txt").writeText(expectedOrder)
@@ -60,12 +62,14 @@ fun main() {
         File(directory, "ComicInfo.xml").writeBytes(comicInfo)
         File(directory, "nooir-metadata.json").writeBytes(nooirMetadata)
         File(directory, "archive-size.txt").writeText(archiveSize)
+        File(directory, "entry-deflate-sha256.tsv").writeText(deflateDigests)
     } else {
         check(File(directory, "entry-order.txt").readText() == expectedOrder) { "Hub CBZ entry order differs" }
         check(File(directory, "entry-digests.tsv").readText() == expectedDigests) { "Hub CBZ member bytes differ" }
         check(File(directory, "ComicInfo.xml").readBytes().contentEquals(comicInfo)) { "Hub ComicInfo golden differs" }
         check(File(directory, "nooir-metadata.json").readBytes().contentEquals(nooirMetadata)) { "Hub metadata golden differs" }
         check(File(directory, "archive-size.txt").readText() == archiveSize) { "Hub CBZ archive size differs" }
+        check(File(directory, "entry-deflate-sha256.tsv").readText() == deflateDigests) { "Hub CBZ compressed bytes differ" }
     }
     println("PASS pinned Hub CBZ writer: ${entries.size} members, ${output.size()} total bytes")
 }

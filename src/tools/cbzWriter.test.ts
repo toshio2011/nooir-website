@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { unzipSync } from "fflate";
 import { writeHubCompatibleCbz, type HubArchiveMetadata } from "./cbzWriter";
+import { expectHubDeflatePayloads } from "../../tests/helpers/zipArchive";
 
 const fixtures = new URL("../../tests/fixtures/", import.meta.url);
 const input = new URL("hub-smart-compression-android-v1/", fixtures);
@@ -22,8 +23,8 @@ describe("pinned MihonNooir CBZ writer parity", () => {
       { chapter: "Chapter <Two>", bytes: jpg, width: 257, height: 129, imageType: "JPEG" },
     ], metadata);
     const upstreamArchiveSize = Number(readFileSync(new URL("archive-size.txt", golden), "utf8"));
-    expect(output.byteLength).toBe(49_627);
-    expect(output.byteLength - upstreamArchiveSize).toBe(-129);
+    expect(output.byteLength).toBe(upstreamArchiveSize);
+    expectHubDeflatePayloads(output, new URL("entry-deflate-sha256.tsv", golden));
     const entries = unzipSync(output);
     const order = readFileSync(new URL("entry-order.txt", golden), "utf8").trimEnd().split("\n");
     const digests = readFileSync(new URL("entry-digests.tsv", golden), "utf8").trimEnd().split("\n");
@@ -36,6 +37,19 @@ describe("pinned MihonNooir CBZ writer parity", () => {
     }
     expect(entries["ComicInfo.xml"]).toEqual(new Uint8Array(readFileSync(new URL("ComicInfo.xml", golden))));
     expect(entries["nooir-metadata.json"]).toEqual(new Uint8Array(readFileSync(new URL("nooir-metadata.json", golden))));
+    for (let offset = 0; offset < output.byteLength;) {
+      const view = new DataView(output.buffer, output.byteOffset + offset, output.byteLength - offset);
+      const signature = view.getUint32(0, true);
+      if (signature === 0x02014b50 || signature === 0x06054b50) break;
+      expect(signature).toBe(0x04034b50);
+      expect(view.getUint16(6, true) & 0x0008).toBe(0x0008);
+      expect(view.getUint32(14, true)).toBe(0);
+      expect(view.getUint32(18, true)).toBe(0);
+      expect(view.getUint32(22, true)).toBe(0);
+      const nameLength = view.getUint16(26, true), extraLength = view.getUint16(28, true);
+      const compressedLength = view.getUint32(30 + nameLength + extraLength + 8, true);
+      offset += 30 + nameLength + extraLength + compressedLength + 16;
+    }
   });
 
   it("rejects an invalid JPEG before producing an archive", () => {

@@ -5,6 +5,7 @@ import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.BookArchiveWriter
 import dev.nooir.bridge.ExtendedMetadata
 import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.hubDeflatePayloadDigests
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -58,15 +59,18 @@ fun main() {
         val order = entries.joinToString("\n", postfix = "\n") { it.first }
         val digests = entries.joinToString("\n", postfix = "\n") { (path, bytes) -> "$path\t${bytes.size}\t${sha256(bytes)}" }
         val archiveSize = "${output.size()}\n"
+        val deflateDigests = hubDeflatePayloadDigests(archiveBytes)
         if (System.getProperty("nooir.updateEpubGoldens") == "true") {
             directory.mkdirs()
             File(directory, "entry-order.txt").writeText(order)
             File(directory, "entry-digests.tsv").writeText(digests)
             File(directory, "archive-size.txt").writeText(archiveSize)
+            File(directory, "entry-deflate-sha256.tsv").writeText(deflateDigests)
         } else {
             check(File(directory, "entry-order.txt").readText() == order) { "$name Hub EPUB entry order differs" }
             check(File(directory, "entry-digests.tsv").readText() == digests) { "$name Hub EPUB member bytes differ" }
             check(File(directory, "archive-size.txt").readText() == archiveSize) { "$name Hub EPUB archive size differs" }
+            check(File(directory, "entry-deflate-sha256.tsv").readText() == deflateDigests) { "$name Hub compressed bytes differ" }
         }
         println("$name: ${output.size()} archive bytes")
         total += output.size()

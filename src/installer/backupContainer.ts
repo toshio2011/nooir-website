@@ -100,6 +100,11 @@ export type InspectedBackup = {
   restorable: false;
 };
 
+export type BackupInspectionOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: { completedBytes: number; totalBytes: number; verifiedChunks: number; totalChunks: number }) => void;
+};
+
 export type BackupIdentityComparison = { identityMatch: "yes" | "no" | "unknown"; reasons: string[]; restorable: false };
 
 /** Metadata comparison only; a match never authorizes restoration. */
@@ -407,7 +412,12 @@ export async function createFlashBackupContainer(input: {
 }
 
 /** Verify manifest and chunk digests without exposing payload bytes or performing restoration. */
-export async function inspectBackupContainer(container: Blob, cryptoProvider: Crypto = globalThis.crypto): Promise<InspectedBackup> {
+export async function inspectBackupContainer(
+  container: Blob,
+  cryptoProvider: Crypto = globalThis.crypto,
+  options: BackupInspectionOptions = {},
+): Promise<InspectedBackup> {
+  if (options.signal?.aborted) throw new Error("Backup verification canceled.");
   if (container.size < HEADER_BYTES || container.size > BACKUP_MAX_BYTES) throw new Error("Backup container size is outside the supported range.");
   const header = new Uint8Array(await container.slice(0, HEADER_BYTES).arrayBuffer());
   if (!MAGIC.every((byte, index) => header[index] === byte)) throw new Error("File is not a supported Nooir local backup container.");
@@ -427,14 +437,17 @@ export async function inspectBackupContainer(container: Blob, cryptoProvider: Cr
 
   let payloadOffset = HEADER_BYTES + manifestLength;
   let verifiedBytes = 0;
-  for (const chunk of manifest.chunks) {
+  for (const [index, chunk] of manifest.chunks.entries()) {
+    if (options.signal?.aborted) throw new Error("Backup verification canceled.");
     const bytes = new Uint8Array(await container.slice(payloadOffset, payloadOffset + chunk.length).arrayBuffer());
     if (bytes.byteLength !== chunk.length || await sha256Hex(bytes, cryptoProvider) !== chunk.sha256) {
       throw new Error(`Backup chunk checksum failed for segment '${chunk.segmentId}' at offset ${chunk.segmentOffset}.`);
     }
     payloadOffset += chunk.length;
     verifiedBytes += chunk.length;
+    options.onProgress?.({ completedBytes: verifiedBytes, totalBytes: manifest.payloadBytes, verifiedChunks: index + 1, totalChunks: manifest.chunks.length });
   }
+  if (options.signal?.aborted) throw new Error("Backup verification canceled.");
   return {
     manifest, containerBytes: container.size, payloadBytesVerified: verifiedBytes, verifiedChunks: manifest.chunks.length,
     integrityVerified: true, authenticityVerified: false, restorable: false,

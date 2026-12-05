@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from "fflate";
+import { writeHubZip, type HubZipMember } from "./hubZipWriter";
 
 export type ArchiveCompressionResult = {
   bytes: Uint8Array;
@@ -25,14 +25,14 @@ export function repackArchive(
     }
   }
 
-  const output: Zippable = {};
-  if (epub) output.mimetype = [files.mimetype!, { level: 0 }];
+  const output: HubZipMember[] = [];
+  if (epub) output.push({ name: "mimetype", bytes: files.mimetype!, method: "STORE" });
   for (const [name, bytes] of Object.entries(files)) {
     if (epub && name === "mimetype") continue;
-    output[name] = bytes;
+    output.push({ name, bytes });
   }
 
-  const repacked = zipSync(output, { level: 9, mtime: new Date(2020, 0, 1) });
+  const repacked = writeHubZip(output, 9, new Date(2020, 0, 1));
   // Avoid making an already-compressed archive larger. EPUB output is always
   // rebuilt so its mimetype member is first and stored without compression.
   const reusedOriginal = !epub && repacked.length >= sourceBytes.length;

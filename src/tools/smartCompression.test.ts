@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
+import { deflateRaw } from "pako";
+import { writeHubZip } from "./hubZipWriter";
 import {
   chooseSmartCompression, compareSmartCompressionRows, rawDeflatePayloadSize,
   type SmartCompressionCandidate, type SmartCompressionMode, type SmartCompressionQuality,
@@ -10,7 +12,7 @@ import {
 type Golden = {
   hubCommit: string;
   cases: Array<{ name: string; exact: boolean; psnr: number | "Infinity"; darkRecall: number; worstTileMse: number; alphaMatches: boolean }>;
-  payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number; levels: Array<{ level: number; javaRawDeflateBytes: number; fflateRawDeflateBytes: number }> }>;
+  payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number; levels: Array<{ level: number; javaRawDeflateBytes: number; javaRawDeflateSha256: string; fflateRawDeflateBytes: number }> }>;
   choices: Array<{ name: string; mode: "ORIGINAL" | "HIGH" | "BALANCED" | "SMALL"; selected: string }>;
 };
 type AndroidCandidateGolden = {
@@ -19,7 +21,7 @@ type AndroidCandidateGolden = {
   sha256: string;
   byteLength: number;
   quality: Omit<SmartCompressionQuality, "psnr"> & { psnr: number | "Infinity" };
-  levels: Array<{ level: number; javaRawDeflateBytes: number; fflateRawDeflateBytes: number }>;
+  levels: Array<{ level: number; javaRawDeflateBytes: number; javaRawDeflateSha256: string; fflateRawDeflateBytes: number }>;
 };
 type AndroidGolden = {
   hubCommit: string;
@@ -92,19 +94,24 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       const data = buffers[expected.name]!;
       expect(data.byteLength).toBe(expected.byteLength);
       for (const level of expected.levels) {
-        const archive = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const archive = writeHubZip([{ name: "image.png", bytes: data }], level.level);
         const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
         const eocd = archive.length - 22;
         const central = view.getUint32(eocd + 16, true);
         const actualWriterPayloadSize = view.getUint32(central + 20, true);
         expect(rawDeflatePayloadSize(data, level.level), `${expected.name} level ${level.level}`).toBe(actualWriterPayloadSize);
-        expect(actualWriterPayloadSize, `${expected.name} level ${level.level} fflate golden`).toBe(level.fflateRawDeflateBytes);
-        expect(level.javaRawDeflateBytes, `${expected.name} level ${level.level} Hub golden`).toBeGreaterThan(0);
+        const compressed = deflateRaw(data, { level: level.level });
+        expect(actualWriterPayloadSize, `${expected.name} level ${level.level} Hub size`).toBe(level.javaRawDeflateBytes);
+        expect(createHash("sha256").update(compressed).digest("hex"), `${expected.name} level ${level.level} Hub bytes`).toBe(level.javaRawDeflateSha256);
+        const previousFflate = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const previousView = new DataView(previousFflate.buffer, previousFflate.byteOffset, previousFflate.byteLength);
+        const previousCentral = previousView.getUint32(previousFflate.length - 22 + 16, true);
+        expect(previousView.getUint32(previousCentral + 20, true), `${expected.name} level ${level.level} prior fflate measurement`).toBe(level.fflateRawDeflateBytes);
       }
       expect(expected.levels.find(({ level }) => level === 6)?.javaRawDeflateBytes).toBe(expected.rawDeflateBytes);
     }
     const lossless = golden.payloads.find((entry) => entry.name === "lossless")!;
-    expect(rawDeflatePayloadSize(buffers.lossless!)).toBe(4);
+    expect(rawDeflatePayloadSize(buffers.lossless!)).toBe(5);
     expect(lossless.rawDeflateBytes).toBe(5);
   });
 
@@ -125,12 +132,13 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       expect(data.byteLength, expected.name).toBe(expected.byteLength);
       expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
       for (const level of expected.levels) {
-        const archive = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
-        const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
-        const central = view.getUint32(archive.length - 22 + 16, true);
-        const actualSize = view.getUint32(central + 20, true);
-        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(actualSize);
-        expect(actualSize, `${expected.name} L${level.level} fflate`).toBe(level.fflateRawDeflateBytes);
+        const compressed = deflateRaw(data, { level: level.level });
+        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level} Hub size`).toBe(level.javaRawDeflateBytes);
+        expect(createHash("sha256").update(compressed).digest("hex"), `${expected.name} L${level.level} Hub bytes`).toBe(level.javaRawDeflateSha256);
+        const previous = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const view = new DataView(previous.buffer, previous.byteOffset, previous.byteLength);
+        const central = view.getUint32(previous.length - 22 + 16, true);
+        expect(view.getUint32(central + 20, true), `${expected.name} L${level.level} prior fflate`).toBe(level.fflateRawDeflateBytes);
       }
       const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
       return candidate(expected.name, data, quality, androidGolden.width);
@@ -153,7 +161,15 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       const data = new Uint8Array(readFileSync(new URL(`../../tests/fixtures/hub-smart-compression-alpha-v1/${expected.name}.${extension}`, import.meta.url)));
       expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
       if (expected.imageType === "JPEG") expect(expected.quality.alphaMatches, expected.name).toBe(false);
-      for (const level of expected.levels) expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(level.fflateRawDeflateBytes);
+      for (const level of expected.levels) {
+        const compressed = deflateRaw(data, { level: level.level });
+        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level} Hub size`).toBe(level.javaRawDeflateBytes);
+        expect(createHash("sha256").update(compressed).digest("hex"), `${expected.name} L${level.level} Hub bytes`).toBe(level.javaRawDeflateSha256);
+        const previous = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const view = new DataView(previous.buffer, previous.byteOffset, previous.byteLength);
+        const central = view.getUint32(previous.length - 22 + 16, true);
+        expect(view.getUint32(central + 20, true), `${expected.name} L${level.level} prior fflate`).toBe(level.fflateRawDeflateBytes);
+      }
       const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
       return candidate(expected.name, data, quality, alphaAndroidGolden.width);
     });
@@ -170,7 +186,15 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       const extension = expected.imageType === "PNG" ? "png" : "jpg";
       const data = new Uint8Array(readFileSync(new URL(`../../tests/fixtures/hub-smart-compression-line-art-v1/${expected.name}.${extension}`, import.meta.url)));
       expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
-      for (const level of expected.levels) expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(level.fflateRawDeflateBytes);
+      for (const level of expected.levels) {
+        const compressed = deflateRaw(data, { level: level.level });
+        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level} Hub size`).toBe(level.javaRawDeflateBytes);
+        expect(createHash("sha256").update(compressed).digest("hex"), `${expected.name} L${level.level} Hub bytes`).toBe(level.javaRawDeflateSha256);
+        const previous = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const view = new DataView(previous.buffer, previous.byteOffset, previous.byteLength);
+        const central = view.getUint32(previous.length - 22 + 16, true);
+        expect(view.getUint32(central + 20, true), `${expected.name} L${level.level} prior fflate`).toBe(level.fflateRawDeflateBytes);
+      }
       const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
       return candidate(expected.name, data, quality, lineArtAndroidGolden.width);
     });

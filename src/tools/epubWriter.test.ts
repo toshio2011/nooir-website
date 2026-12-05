@@ -6,18 +6,11 @@ import { createHubNameUuid } from "./hubUuid";
 import { writeHubCompatibleEpub, type HubEpubVersion } from "./epubWriter";
 import { readImagePagesFromEpub } from "./epubImages";
 import type { HubArchiveMetadata, HubCompatibleCbzPage } from "./cbzWriter";
+import { expectHubDeflatePayloads } from "../../tests/helpers/zipArchive";
 
 const fixtures = new URL("../../tests/fixtures/", import.meta.url);
 const input = new URL("hub-smart-compression-android-v1/", fixtures);
 const goldens = new URL("hub-epub-writer-v1/", fixtures);
-const browserArchiveSizes: Record<string, number> = {
-  "epub3-single": 81734, "epub3-by-chapter": 81403, "epub2-single": 81365,
-  "epub2-by-chapter": 81010, "epub2-default-id-single": 81433,
-};
-const browserArchiveSizeDeltas: Record<string, number> = {
-  "epub3-single": -218, "epub3-by-chapter": -201, "epub2-single": -209,
-  "epub2-by-chapter": -193, "epub2-default-id-single": -206,
-};
 const metadata: HubArchiveMetadata = {
   title: "A & B <Test>", author: 'Writer "Two"', artist: "Artist 'A'", description: "A description <&>",
   genres: ["Action", "Fantasy & Sci-Fi"], publisher: "Publisher", language: "ja", series: "Manga Title",
@@ -41,6 +34,7 @@ function firstLocalEntry(bytes: Uint8Array) {
   const nameLength = view.getUint16(26, true), extraLength = view.getUint16(28, true);
   return {
     method: view.getUint16(8, true), extraLength,
+    flags: view.getUint16(6, true),
     name: new TextDecoder().decode(bytes.subarray(30, 30 + nameLength)),
     body: bytes.subarray(30 + nameLength + extraLength, 30 + nameLength + extraLength + view.getUint32(18, true)),
   };
@@ -51,10 +45,10 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
     it(`matches Hub ${item.name} member order and contents`, () => {
       const bytes = writeHubCompatibleEpub(pages, item.metadata ?? metadata, item.version, item.pagesPerXhtml);
       const upstreamArchiveSize = Number(readFileSync(new URL("archive-size.txt", new URL(`${item.name}/`, goldens)), "utf8"));
-      expect(bytes.byteLength).toBe(browserArchiveSizes[item.name]);
-      expect(bytes.byteLength - upstreamArchiveSize).toBe(browserArchiveSizeDeltas[item.name]);
+      expect(bytes.byteLength).toBe(upstreamArchiveSize);
       const first = firstLocalEntry(bytes);
       expect(first).toMatchObject({ name: "mimetype", method: 0, extraLength: 0 });
+      expect(first.flags & 0x0008).toBe(0);
       expect(new TextDecoder().decode(first.body)).toBe("application/epub+zip");
       const archive = unzipSync(bytes);
       const importedPages = readImagePagesFromEpub(archive);
@@ -62,6 +56,7 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
       expect(importedPages.map(([, content]) => createHash("sha256").update(content).digest("hex")))
         .toEqual(pages.map((page) => createHash("sha256").update(page.bytes).digest("hex")));
       const golden = new URL(`${item.name}/`, goldens);
+      expectHubDeflatePayloads(bytes, new URL("entry-deflate-sha256.tsv", golden));
       const order = readFileSync(new URL("entry-order.txt", golden), "utf8").trimEnd().split("\n");
       const digests = readFileSync(new URL("entry-digests.tsv", golden), "utf8").trimEnd().split("\n");
       expect(Object.keys(archive)).toEqual(order);

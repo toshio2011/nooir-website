@@ -4,5 +4,6 @@
 - MangaPoint-MIT.txt — attribution notice retained by MihonNooir for the documented CrossPoint-compatible XTC layout inspiration.
 - crosspoint-tools-MIT.txt — MIT license for the public partition-table references used read-only in installer diagnostics. Reference commit: e8acfab0af37f9a2bbb7976967d6a8c9c80cbea7.
 - esptool-js-APACHE-2.0.txt — Apache License 2.0 for the esptool-js 0.7.1 dependency.
+- pako-MIT.txt and pako-zlib.txt — MIT and zlib notices for pako 2.2.0, used for Hub-compatible ZIP DEFLATE output.
 
 Other npm dependencies retain their package-provided license metadata in node_modules and the public npm registry. No source code from xteink-flasher was copied into this project.

@@ -1,4 +1,4 @@
-import { zipSync, type Zippable } from "fflate";
+import { writeHubZip, type HubZipMember } from "./hubZipWriter";
 
 export type HubCompatibleCbzPage = {
   chapter: string;
@@ -64,7 +64,7 @@ export function writeHubCompatibleCbz(pages: readonly HubCompatibleCbzPage[], me
   if (pages.length === 0) throw new Error("At least one manga page is required");
   if (pages.length >= 65535) throw new Error("Too many pages");
 
-  const files: Zippable = {};
+  const files: HubZipMember[] = [];
   const sections = new Map<string, number[]>();
   let dedicatedCover = false;
   pages.forEach((page, index) => {
@@ -76,7 +76,7 @@ export function writeHubCompatibleCbz(pages: readonly HubCompatibleCbzPage[], me
     }
     const pageNumber = index + 1;
     const extension = page.imageType === "JPEG" ? "jpg" : "png";
-    files[`pages/p${String(pageNumber).padStart(5, "0")}.${extension}`] = page.bytes;
+    files.push({ name: `pages/p${String(pageNumber).padStart(5, "0")}.${extension}`, bytes: page.bytes });
     if (pageNumber === 1 && page.isCover) dedicatedCover = true;
     const sectionPages = sections.get(page.chapter) ?? [];
     sectionPages.push(pageNumber);
@@ -92,13 +92,19 @@ export function writeHubCompatibleCbz(pages: readonly HubCompatibleCbzPage[], me
     if (bookmark !== undefined) attributes.push(`Bookmark="${xml(bookmark)}"`);
     return `<Page ${attributes.join(" ")}/>`;
   }).join("");
-  files["ComicInfo.xml"] = new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Title>${xml(metadata.title)}</Title><Series>${xml(metadata.series ?? metadata.title)}</Series><Writer>${xml(metadata.author ?? "")}</Writer><Penciller>${xml(metadata.artist ?? "")}</Penciller><Publisher>${xml(metadata.publisher ?? "")}</Publisher><Summary>${xml(metadata.description ?? "")}</Summary><Genre>${xml((metadata.genres ?? []).join(", "))}</Genre><LanguageISO>${xml(metadata.language ?? "en")}</LanguageISO><Web>${xml(metadata.sourceUrl ?? "")}</Web><Manga>YesAndRightToLeft</Manga><PageCount>${pages.length}</PageCount><Pages>${pageInfo}</Pages></ComicInfo>`);
+  files.push({
+    name: "ComicInfo.xml",
+    bytes: new TextEncoder().encode(`<?xml version="1.0" encoding="UTF-8"?>\n<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><Title>${xml(metadata.title)}</Title><Series>${xml(metadata.series ?? metadata.title)}</Series><Writer>${xml(metadata.author ?? "")}</Writer><Penciller>${xml(metadata.artist ?? "")}</Penciller><Publisher>${xml(metadata.publisher ?? "")}</Publisher><Summary>${xml(metadata.description ?? "")}</Summary><Genre>${xml((metadata.genres ?? []).join(", "))}</Genre><LanguageISO>${xml(metadata.language ?? "en")}</LanguageISO><Web>${xml(metadata.sourceUrl ?? "")}</Web><Manga>YesAndRightToLeft</Manga><PageCount>${pages.length}</PageCount><Pages>${pageInfo}</Pages></ComicInfo>`),
+  });
 
   const value = (key: keyof HubArchiveMetadata, fallback = "") => metadata[key] as string | undefined ?? fallback;
   const genres = metadata.genres ?? [];
-  files["nooir-metadata.json"] = new TextEncoder().encode(
-    `{"title":${jsonString(value("title"))},"author":${jsonString(value("author"))},"artist":${jsonString(value("artist"))},"description":${jsonString(value("description"))},"genres":[${genres.map(jsonString).join(",")}],"publisher":${jsonString(value("publisher"))},"language":${jsonString(value("language", "en"))},"series":${jsonString(value("series", value("title")))},"identifier":${jsonString(value("identifier"))},"sourceUrl":${jsonString(value("sourceUrl"))},"status":${jsonString(value("status"))},"rights":${jsonString(value("rights"))}}`,
-  );
+  files.push({
+    name: "nooir-metadata.json",
+    bytes: new TextEncoder().encode(
+      `{"title":${jsonString(value("title"))},"author":${jsonString(value("author"))},"artist":${jsonString(value("artist"))},"description":${jsonString(value("description"))},"genres":[${genres.map(jsonString).join(",")}],"publisher":${jsonString(value("publisher"))},"language":${jsonString(value("language", "en"))},"series":${jsonString(value("series", value("title")))},"identifier":${jsonString(value("identifier"))},"sourceUrl":${jsonString(value("sourceUrl"))},"status":${jsonString(value("status"))},"rights":${jsonString(value("rights"))}}`,
+    ),
+  });
 
-  return zipSync(files, { level: 6, mtime: new Date(2020, 0, 1) });
+  return writeHubZip(files, 6, new Date(2020, 0, 1));
 }
