@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { zipSync } from "fflate";
+import {
+  chooseSmartCompression, compareSmartCompressionRows, rawDeflatePayloadSize,
+  type SmartCompressionCandidate, type SmartCompressionQuality,
+} from "./smartCompression";
+
+type Golden = {
+  hubCommit: string;
+  cases: Array<{ name: string; exact: boolean; psnr: number | "Infinity"; darkRecall: number; worstTileMse: number; alphaMatches: boolean }>;
+  payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number }>;
+  choices: Array<{ name: string; mode: "ORIGINAL" | "HIGH" | "BALANCED" | "SMALL"; selected: string }>;
+};
+const golden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url), "utf8")) as Golden;
+const WIDTH = 257;
+const HEIGHT = 129;
+
+function pixelsFor(kind: "source" | "tiny" | "dark-loss" | "alpha" | "right-tile"): Uint32Array {
+  const pixels = new Uint32Array(WIDTH * HEIGHT);
+  for (let index = 0; index < pixels.length; index += 1) {
+    const x = index % WIDTH;
+    const y = Math.floor(index / WIDTH);
+    const lum = x < 128 ? 35 + y % 7 : 224 - y % 9;
+    const alpha = (x + y) % 37 === 0 ? 128 : 255;
+    const source = (((alpha << 24) | (lum << 16) | (Math.min(255, lum + 2) << 8) | Math.max(0, lum - 2)) >>> 0);
+    pixels[index] = kind === "tiny" && index % 113 === 0 ? source ^ 0x00000100
+      : kind === "dark-loss" && x < 128 ? ((source & 0xff000000) | 0x00808080) >>> 0
+        : kind === "alpha" && index % 89 === 0 ? source ^ 0x01000000
+          : kind === "right-tile" && x >= 128 && y < 128 ? ((source & 0xff000000) | 0x003f3f3f) >>> 0
+            : source;
+  }
+  return pixels;
+}
+
+function reader(pixels: Uint32Array) {
+  return (y: number, row: Uint32Array) => row.set(pixels.subarray(y * WIDTH, (y + 1) * WIDTH));
+}
+
+function bytes(length: number, valueAt: (index: number) => number): Uint8Array {
+  return Uint8Array.from({ length }, (_, index) => valueAt(index) & 255);
+}
+
+function candidate(value: string, data: Uint8Array, quality: SmartCompressionQuality, width = WIDTH): SmartCompressionCandidate<string> {
+  return { value, bytes: data, width, height: HEIGHT, quality };
+}
+
+describe("pinned Hub experimental smart-compression selector parity", () => {
+  it("matches Hub Android ARGB quality metrics on shared synthetic rows", () => {
+    expect(golden.hubCommit).toBe("b5edb30235bdf7bb431b03434e708ee856158dbb");
+    const original = pixelsFor("source");
+    for (const expected of golden.cases) {
+      const quality = compareSmartCompressionRows(WIDTH, HEIGHT, reader(original), reader(pixelsFor(expected.name as "source" | "tiny" | "dark-loss" | "alpha" | "right-tile")));
+      expect(quality.exact, expected.name).toBe(expected.exact);
+      if (expected.psnr === "Infinity") expect(quality.psnr, expected.name).toBe(Number.POSITIVE_INFINITY);
+      else expect(quality.psnr, expected.name).toBeCloseTo(expected.psnr, 9);
+      expect(quality.darkRecall, expected.name).toBeCloseTo(expected.darkRecall, 10);
+      expect(quality.worstTileMse, expected.name).toBeCloseTo(expected.worstTileMse, 8);
+      expect(quality.alphaMatches, expected.name).toBe(expected.alphaMatches);
+    }
+  });
+
+  it("measures fflate's level-6 ZIP payload and records its Java Deflater size delta", () => {
+    const buffers: Record<string, Uint8Array> = {
+      source: bytes(128, (index) => (index * 73 + 19) % 251),
+      lossless: bytes(16, () => 0x41),
+      lossy: bytes(24, () => 0x42),
+      smaller: bytes(32, () => 0x43),
+      "noisy-lossless": bytes(128, (index) => (index * 37 + 15) % 251),
+    };
+    for (const expected of golden.payloads) {
+      const data = buffers[expected.name]!;
+      expect(data.byteLength).toBe(expected.byteLength);
+      const archive = zipSync({ "image.png": [data, { level: 6 }] });
+      const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+      const eocd = archive.length - 22;
+      const central = view.getUint32(eocd + 16, true);
+      const actualWriterPayloadSize = view.getUint32(central + 20, true);
+      expect(rawDeflatePayloadSize(data), expected.name).toBe(actualWriterPayloadSize);
+    }
+    const lossless = golden.payloads.find((entry) => entry.name === "lossless")!;
+    expect(rawDeflatePayloadSize(buffers.lossless!)).toBe(4);
+    expect(lossless.rawDeflateBytes).toBe(5);
+  });
+
+  it("matches Hub quality gates, stable size order and lossless fallback choices", () => {
+    const sourceBytes = bytes(128, (index) => (index * 73 + 19) % 251);
+    const originalQuality: SmartCompressionQuality = { exact: true, psnr: Number.POSITIVE_INFINITY, darkRecall: 1, worstTileMse: 0, alphaMatches: true };
+    const lossyQuality: SmartCompressionQuality = { exact: false, psnr: 42, darkRecall: .999, worstTileMse: 100, alphaMatches: true };
+    const original = candidate("original", sourceBytes, originalQuality);
+    const lossy = candidate("lossy", bytes(24, () => 0x42), lossyQuality);
+    const lossless = candidate("lossless", bytes(16, () => 0x41), originalQuality);
+    const smaller = candidate("smaller", bytes(32, () => 0x43), lossyQuality);
+    const noisyLossless = candidate("noisy-lossless", bytes(128, (index) => (index * 37 + 15) % 251), originalQuality);
+    const choices: Record<string, SmartCompressionCandidate<string>> = {
+      "mode-ORIGINAL": chooseSmartCompression(original, [lossy], "ORIGINAL"),
+      "mode-HIGH": chooseSmartCompression(original, [lossy], "HIGH"),
+      "mode-BALANCED": chooseSmartCompression(original, [lossy], "BALANCED"),
+      "mode-SMALL": chooseSmartCompression(original, [lossy], "SMALL"),
+      "high-just-below": chooseSmartCompression(original, [candidate("lossy", lossy.bytes, { ...lossyQuality, psnr: 41.999 })], "HIGH"),
+      "balanced-dark-below": chooseSmartCompression(original, [candidate("lossy", lossy.bytes, { ...lossyQuality, darkRecall: .9949 })], "BALANCED"),
+      "small-tile-above": chooseSmartCompression(original, [candidate("lossy", lossy.bytes, { ...lossyQuality, worstTileMse: 400.001 })], "SMALL"),
+      "alpha-loss": chooseSmartCompression(original, [candidate("lossy", lossy.bytes, { ...lossyQuality, alphaMatches: false })], "SMALL"),
+      "lossless-within-three-percent": chooseSmartCompression(original, [lossy, lossless], "SMALL"),
+      "smaller-lossy": chooseSmartCompression(original, [noisyLossless, smaller], "SMALL"),
+      "wrong-dimensions": chooseSmartCompression(original, [candidate("lossy", lossy.bytes, lossyQuality, WIDTH - 1)], "SMALL"),
+    };
+    for (const expected of golden.choices) expect(choices[expected.name]!.value, expected.name).toBe(expected.selected);
+  });
+
+  it("keeps Original mode from evaluating codecs and rejects invalid dimensions", () => {
+    const quality: SmartCompressionQuality = { exact: true, psnr: Number.POSITIVE_INFINITY, darkRecall: 1, worstTileMse: 0, alphaMatches: true };
+    const original = candidate("original", new Uint8Array([1]), quality);
+    function* forbidden(): Generator<SmartCompressionCandidate<string>> { throw new Error("codec must not run"); }
+    expect(chooseSmartCompression(original, forbidden(), "ORIGINAL")).toBe(original);
+    expect(() => compareSmartCompressionRows(0, 1, () => {}, () => {})).toThrow(/dimensions/);
+  });
+});
