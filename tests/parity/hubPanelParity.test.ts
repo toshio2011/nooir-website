@@ -38,12 +38,12 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
       .toEqual(golden.panelGrid.source480x800Overlap8);
   });
 
-  it("matches Android row-mode source coordinates for the X3 and X4 writer cases", () => {
+  it("matches Android row-mode fallback and recovery coordinates", () => {
     const grid = raster.get("panel-grid")!;
     const plan = runHubRowDetection(grid.grayscale, grid.width, grid.height);
     expect(plan.usedFullPageFallback).toBe(false);
     const sourceFrames = runHubSourceRegions(plan, grid.width, grid.height, grid.width, grid.height, 8).map(tuple);
-    const rowCases = (writerMatrix as { cases: Array<{ id: string; source: string; panelMode?: string; showFullPageBeforeSplits?: boolean; sourceFrames?: number[][]; rowDetectionFallback?: boolean | null }> })
+    const rowCases = (writerMatrix as { cases: Array<{ id: string; source: string; panelMode?: string; showFullPageBeforeSplits?: boolean; sourceFrames?: number[][]; rowDetectionFallback?: boolean | null; outputPages?: unknown[] }> })
       .cases.filter((item) => item.panelMode === "ROW_BY_ROW");
     const gridCases = rowCases.filter((item) => item.source === "hub-panel-grid-v1.png");
     expect(gridCases.map((item) => item.id)).toEqual([
@@ -56,6 +56,10 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
     const textured = rowCases.find((item) => item.id === "row-textured-x4-xtch-rtl-autofit");
     expect(textured?.rowDetectionFallback).toBe(true);
     expect(textured?.sourceFrames).toEqual([[0, 0, 613, 1017]]);
+    const innerRecovery = rowCases.find((item) => item.id === "row-inner-recovery-x4-xtch");
+    expect(innerRecovery?.rowDetectionFallback).toBe(false);
+    expect(innerRecovery?.sourceFrames).toEqual([[0, 0, 1200, 1504], [0, 1327, 1200, 2200]]);
+    expect(innerRecovery?.outputPages).toHaveLength(2);
   });
 
   it("matches Hub's exact vertical and horizontal safe slicing boundaries", () => {

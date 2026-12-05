@@ -367,6 +367,13 @@ class HubAndroidRasterGolden {
                 )),
             WriterParityCase("recovery-x4-xtch-first-page-whole", "hub-inner-recovery-source-v1.png",
                 "x4", "XTCH", 480, 800, recovery.copy(keepChapterFirstPageWhole = true)),
+            WriterParityCase("row-inner-recovery-x4-xtch", "hub-inner-recovery-source-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8, contextPeekPercent = 0,
+                    showFullPageBeforeSplits = false, enlargeOversizedSplits = true,
+                    dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
             WriterParityCase("panel-grid-x3-xtc-rtl-overview-peek", "hub-panel-grid-v1.png",
                 "x3", "XTC", 528, 792, recovery.copy(
                     contextPeekPercent = 4, showFullPageBeforeSplits = true,
