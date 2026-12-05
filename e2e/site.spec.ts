@@ -1490,6 +1490,25 @@ test("cancels and retries a PDF conversion without partial output or starting la
   expect(downloaded).toEqual([]);
 });
 
+test("mobile Activity Queue can save an actual conversion result without switching panes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  await page.locator("#converter-files").setInputFiles({ name: "queue-save.png", mimeType: "image/png", buffer: Buffer.from(png) });
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  const queueBar = page.locator(".mobile-action-bar");
+  await expect(queueBar.getByRole("button", { name: "Process queued jobs" })).toBeVisible();
+  await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+  await expect(queueBar.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+  const downloadWait = page.waitForEvent("download");
+  await queueBar.getByRole("button", { name: "Save converted file" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("queue-save.xtch");
+  const output = new Uint8Array(await readFile((await download.path())!));
+  expect(inspectXtcBook(output, 1)).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
+  await expect(page.locator(".activity-list li").first()).toContainText("Downloaded");
+});
+
 test("imports an image-led EPUB in spine order without remote resource access", async ({ page }) => {
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const epub = zipSync({

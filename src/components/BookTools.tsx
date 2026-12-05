@@ -600,6 +600,12 @@ export default function BookTools() {
             <div className="mobile-progress-label"><span>{queue.find((item) => item.id === activeId)?.file.name || "Processing queue"}</span><strong>{Math.round((queue.find((item) => item.id === activeId)?.progress || 0) * 100)}%</strong></div>
             <progress max="1" value={queue.find((item) => item.id === activeId)?.progress || 0} aria-label="Current queue progress" />
             <button type="button" className="button button-secondary full-width" onClick={cancel}>Cancel conversion</button>
+          </div> : lastExport ? <div className="mobile-export-actions">
+            <p role="status">Converted file is ready. Save it or share it with an installed app.</p>
+            <button type="button" className="button button-primary full-width" onClick={saveLastExport}>Save converted file</button>
+            {shareSupported && <button type="button" className="button button-secondary full-width" onClick={() => void shareLastExport()}>Share file…</button>}
+            <button type="button" className="text-link" onClick={() => { setLastExport(null); setShareMessage("Export released from temporary memory."); }}>Discard temporary export</button>
+            {shareMessage && <small role="status">{shareMessage}</small>}
           </div> : <>
             <div className="mobile-action-caption"><span>Activity Queue</span><strong>{queuedCount ? `${queuedCount} ready to convert` : "No queued items"}</strong></div>
             <button type="button" className="button button-primary full-width" disabled={queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>
