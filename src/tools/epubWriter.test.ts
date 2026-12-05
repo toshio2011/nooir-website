@@ -73,6 +73,7 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
       expect(pageDocuments.length).toBe(item.pagesPerXhtml === 1 ? 3 : 2);
       for (const document of pageDocuments) {
         const xhtml = new TextDecoder().decode(archive[document]);
+        if (item.version === "EPUB3" && item.pagesPerXhtml === 1) expect(xhtml).toContain('<meta name="viewport"');
         for (const [, reference] of xhtml.matchAll(/(?:src|href)="(\.\.\/images\/[^\"]+)"/g)) {
           const imagePath = `OEBPS/${reference!.replace("../", "")}`;
           expect(archive[imagePath], `${document} → ${imagePath}`).toBeTruthy();
