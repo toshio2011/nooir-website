@@ -107,12 +107,18 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
   for (const group of candidateGroups) {
     const source = group.fixtures.find(({ name }) => name === "original")!;
     const result = await page.evaluate(async ({ sourceBase64, width, height }) => {
-      const { compareSmartCompressionRows, chooseSmartCompression } = await import("/src/tools/smartCompression.ts") as typeof Compression;
-      const { repackPngLosslessly } = await import("/src/tools/pngLosslessRepack.ts");
-      const { writeHubCompatibleCbz } = await import("/src/tools/cbzWriter.ts");
-      const { writeHubCompatibleEpub } = await import("/src/tools/epubWriter.ts");
+      const loadModule = new Function("path", "return import(path)") as (path: string) => Promise<unknown>;
+      const { compareSmartCompressionRows, chooseSmartCompression } = await loadModule("/src/tools/smartCompression.ts") as typeof Compression;
+      const { repackPngLosslessly } = await loadModule("/src/tools/pngLosslessRepack.ts") as typeof import("../src/tools/pngLosslessRepack");
+      const { writeHubCompatibleCbz } = await loadModule("/src/tools/cbzWriter.ts") as typeof import("../src/tools/cbzWriter");
+      const { writeHubCompatibleEpub } = await loadModule("/src/tools/epubWriter.ts") as typeof import("../src/tools/epubWriter");
+      const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+        const copy = new Uint8Array(bytes.byteLength);
+        copy.set(bytes);
+        return copy.buffer as ArrayBuffer;
+      };
       const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
-      const sourceBitmap = await createImageBitmap(new Blob([sourceBytes]));
+      const sourceBitmap = await createImageBitmap(new Blob([toArrayBuffer(sourceBytes)]));
       const sourceCanvas = new OffscreenCanvas(width, height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
       if (!sourceContext) throw new Error("Browser canvas is unavailable");
@@ -134,7 +140,7 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
       const candidateImages: Array<{ name: string; imageType: "PNG" | "JPEG"; byteLength: number; sha256: string; exact: boolean }> = [];
       const toBase64 = (bytes: Uint8Array) => { let binary = ""; for (const byte of bytes) binary += String.fromCharCode(byte); return btoa(binary); };
       const add = async (name: string, bytes: Uint8Array) => {
-        const bitmap = await createImageBitmap(new Blob([bytes]));
+        const bitmap = await createImageBitmap(new Blob([toArrayBuffer(bytes)]));
         const canvas = new OffscreenCanvas(width, height);
         const context = canvas.getContext("2d", { willReadFrequently: true });
         if (!context) throw new Error("Browser candidate canvas is unavailable");
@@ -144,7 +150,7 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
         const quality = compareSmartCompressionRows(width, height, rowReader(sourcePixels), rowReader(pixels));
         const imageType = name.startsWith("jpeg-") ? "JPEG" : "PNG";
         candidates.push({ value: name, bytes, imageType, width, height, quality });
-        const digest = await crypto.subtle.digest("SHA-256", bytes);
+        const digest = await crypto.subtle.digest("SHA-256", toArrayBuffer(bytes));
         const sha256 = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
         candidateImages.push({ name, imageType, byteLength: bytes.byteLength, sha256, exact: quality.exact });
         if (name.startsWith("jpeg-")) {
@@ -165,13 +171,14 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
       const archives: Array<{ mode: string; format: string; byteLength: number; base64: string; selected: string; imageType: "PNG" | "JPEG" }> = [];
       for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
         const selected = chooseSmartCompression(candidates[0]!, candidates.slice(1), mode);
-        const page = { chapter: "Synthetic chapter", bytes: selected.bytes, width, height, imageType: selected.imageType };
+        const imageType = candidateImages.find(({ name }) => name === selected.value)!.imageType;
+        const page = { chapter: "Synthetic chapter", bytes: selected.bytes, width, height, imageType };
         const outputs = [
           { format: "CBZ", bytes: writeHubCompatibleCbz([page], metadata) },
           { format: "EPUB2", bytes: writeHubCompatibleEpub([page], metadata, "EPUB2") },
           { format: "EPUB", bytes: writeHubCompatibleEpub([page], metadata, "EPUB3") },
         ];
-        for (const output of outputs) archives.push({ mode, format: output.format, byteLength: output.bytes.byteLength, base64: toBase64(output.bytes), selected: selected.value, imageType: selected.imageType });
+        for (const output of outputs) archives.push({ mode, format: output.format, byteLength: output.bytes.byteLength, base64: toBase64(output.bytes), selected: selected.value, imageType });
       }
       return {
         generatedJpegs,

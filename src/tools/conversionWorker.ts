@@ -109,6 +109,12 @@ function hubThumbnailSize(width: number, height: number): { width: number; heigh
   return { width: Math.max(1, Math.trunc(width * scale)), height: Math.max(1, Math.trunc(height * scale)) };
 }
 
+function releaseCanvas(canvas: OffscreenCanvas | undefined): void {
+  if (!canvas) return;
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
 function drawFrame(
   bitmap: ImageBitmap,
   size: { width: number; height: number },
@@ -128,24 +134,32 @@ function drawFrame(
   const left = Math.floor((viewWidth - drawWidth) / 2), top = Math.floor((viewHeight - drawHeight) / 2);
   const canvas = new OffscreenCanvas(size.width, size.height);
   const context = canvas.getContext("2d", { willReadFrequently: true });
-  if (!context) throw new Error("Browser image canvas could not be created.");
-  context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
-  context.imageSmoothingEnabled = true;
-  context.imageSmoothingQuality = "low";
-  if (needsRotation) {
-    context.save();
-    if (settings.landscapeClockwise) {
-      context.translate(size.width, 0);
-      context.rotate(Math.PI / 2);
-    } else {
-      context.translate(0, size.height);
-      context.rotate(-Math.PI / 2);
-    }
+  if (!context) {
+    releaseCanvas(canvas);
+    throw new Error("Browser image canvas could not be created.");
   }
-  context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
-    left, top, drawWidth, drawHeight);
-  if (needsRotation) context.restore();
-  return { canvas, context };
+  try {
+    context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
+    context.imageSmoothingEnabled = true;
+    context.imageSmoothingQuality = "low";
+    if (needsRotation) {
+      context.save();
+      if (settings.landscapeClockwise) {
+        context.translate(size.width, 0);
+        context.rotate(Math.PI / 2);
+      } else {
+        context.translate(0, size.height);
+        context.rotate(-Math.PI / 2);
+      }
+    }
+    context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
+      left, top, drawWidth, drawHeight);
+    if (needsRotation) context.restore();
+    return { canvas, context };
+  } catch (error) {
+    releaseCanvas(canvas);
+    throw error;
+  }
 }
 
 async function* rasterFrames(
@@ -165,19 +179,23 @@ async function* rasterFrames(
     const needGray = options.panelMode !== "OFF" || options.cropWhiteMargins;
     const sourceGray = needGray ? (() => {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height), sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
-      if (!sourceContext) throw new Error("Browser source canvas could not be created.");
-      sourceContext.drawImage(bitmap, 0, 0);
-      return grayWithWhiteAlpha(sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data);
+      try {
+        if (!sourceContext) throw new Error("Browser source canvas could not be created.");
+        sourceContext.drawImage(bitmap, 0, 0);
+        return grayWithWhiteAlpha(sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data);
+      } finally { releaseCanvas(sourceCanvas); }
     })() : new Uint8Array();
     const thumbSize = hubThumbnailSize(bitmap.width, bitmap.height);
     let thumbnailGray = sourceGray, thumbnailWidth = bitmap.width, thumbnailHeight = bitmap.height;
     if (options.panelMode !== "OFF" && (thumbSize.width !== bitmap.width || thumbSize.height !== bitmap.height)) {
       const thumbnailCanvas = new OffscreenCanvas(thumbSize.width, thumbSize.height), thumbContext = thumbnailCanvas.getContext("2d", { willReadFrequently: true });
-      if (!thumbContext) throw new Error("Panel-analysis thumbnail could not be created.");
-      thumbContext.imageSmoothingEnabled = true; thumbContext.imageSmoothingQuality = "low";
-      thumbContext.drawImage(bitmap, 0, 0, thumbSize.width, thumbSize.height);
-      thumbnailGray = grayWithWhiteAlpha(thumbContext.getImageData(0, 0, thumbSize.width, thumbSize.height).data);
-      thumbnailWidth = thumbSize.width; thumbnailHeight = thumbSize.height;
+      try {
+        if (!thumbContext) throw new Error("Panel-analysis thumbnail could not be created.");
+        thumbContext.imageSmoothingEnabled = true; thumbContext.imageSmoothingQuality = "low";
+        thumbContext.drawImage(bitmap, 0, 0, thumbSize.width, thumbSize.height);
+        thumbnailGray = grayWithWhiteAlpha(thumbContext.getImageData(0, 0, thumbSize.width, thumbSize.height).data);
+        thumbnailWidth = thumbSize.width; thumbnailHeight = thumbSize.height;
+      } finally { releaseCanvas(thumbnailCanvas); }
     }
     let recoveryCanvas: OffscreenCanvas | undefined;
     const recoverInnerPanels = (row: { left: number; top: number; right: number; bottom: number }) => {
@@ -186,8 +204,14 @@ async function* rasterFrames(
       recoveryCanvas = recovery.thumbnail.canvas;
       return recovery.sourceRegions;
     };
-    const frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
-      thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options, recoverInnerPanels);
+    let frames: HubOutputFrame[];
+    try {
+      frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
+        thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options, recoverInnerPanels);
+    } finally {
+      releaseCanvas(recoveryCanvas);
+      recoveryCanvas = undefined;
+    }
     for (let frameIndex = 0; frameIndex < frames.length; frameIndex++) {
       const plannedFrame = frames[frameIndex]!;
       const frame = plannedFrame.trimMode === "none" ? plannedFrame : {
@@ -197,28 +221,35 @@ async function* rasterFrames(
           : trimHubLegacyPageMargins(sourceGray, bitmap.width, plannedFrame.region),
       };
       const rendered = drawFrame(bitmap, size, frame, options);
-      const gray = grayFromRgba(rendered.context.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height).data, options.contrast);
-      const page = quantizeGray(size.width, size.height, gray, format === "XTC" ? 1 : 2, renderAlgorithm, dither);
-      // Rebuild the PNG from the actual quantized result consumed by the XTC writer.
-      const depth = format === "XTC" ? 1 : 2, max = depth === 1 ? 1 : 3;
-      let png: Uint8Array | undefined;
-      if (includeArchivePage) {
-        const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
-        if (!pngContext) throw new Error("Browser archive canvas could not be created.");
-        const output = new Uint8ClampedArray(page.levels.length * 4);
-        for (let i = 0; i < page.levels.length; i++) {
-          const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
-          output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+      let rasterPage: RasterPage;
+      try {
+        const gray = grayFromRgba(rendered.context.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height).data, options.contrast);
+        const page = quantizeGray(size.width, size.height, gray, format === "XTC" ? 1 : 2, renderAlgorithm, dither);
+        // Rebuild the PNG from the actual quantized result consumed by the XTC writer.
+        const depth = format === "XTC" ? 1 : 2, max = depth === 1 ? 1 : 3;
+        let png: Uint8Array | undefined;
+        if (includeArchivePage) {
+          const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
+          try {
+            if (!pngContext) throw new Error("Browser archive canvas could not be created.");
+            const output = new Uint8ClampedArray(page.levels.length * 4);
+            for (let i = 0; i < page.levels.length; i++) {
+              const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
+              output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+            }
+            pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
+            png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
+          } finally { releaseCanvas(pngCanvas); }
         }
-        pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
-        png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-      }
-      let originalPreview: Uint8Array | undefined;
-      if (includeOriginalPreview && frameIndex === 0) {
-        const original = drawFrame(bitmap, size, { region: { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, landscape: false, overview: true, trimMode: "none" }, options);
-        originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-      }
-      yield { page, png, originalPreview, frameIndex, frameCount: frames.length };
+        let originalPreview: Uint8Array | undefined;
+        if (includeOriginalPreview && frameIndex === 0) {
+          const original = drawFrame(bitmap, size, { region: { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, landscape: false, overview: true, trimMode: "none" }, options);
+          try { originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer()); }
+          finally { releaseCanvas(original.canvas); }
+        }
+        rasterPage = { page, png, originalPreview, frameIndex, frameCount: frames.length };
+      } finally { releaseCanvas(rendered.canvas); }
+      yield rasterPage;
     }
   } finally { bitmap.close(); }
 }
