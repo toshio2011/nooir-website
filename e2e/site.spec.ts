@@ -873,15 +873,36 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await page.setViewportSize({ width: 844, height: 390 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => {
+    const panel = document.querySelector('[aria-label="Simulated bookshelf"]');
+    document.documentElement.style.scrollBehavior = "auto";
+    if (panel) window.scrollTo(0, window.scrollY + panel.getBoundingClientRect().top - 88);
+  });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-bookshelf-mobile.png", import.meta.url).pathname, animations: "disabled" });
+  await shelf.getByLabel("Select A Field Note for bulk editing").check();
+  await shelf.getByLabel(/Select .* for bulk editing/).nth(1).check();
+  const bulk = shelf.locator(".bookshelf-bulk-form");
+  await bulk.getByLabel("Status").selectOption("On Hold");
+  await bulk.getByLabel("Favorite").selectOption("yes");
+  await bulk.getByLabel("Set tags").fill("batch, reviewed");
+  await bulk.getByRole("button", { name: "Apply bulk edit" }).click();
+  await expect(shelf.getByRole("status")).toContainText("Updated 2 selected books");
   await shelf.getByRole("button", { name: "Next", exact: true }).click();
   await expect(shelf.getByText("Page 2 of 5 · 40 loaded")).toBeVisible();
   await shelf.getByRole("button", { name: "Previous" }).click();
-  await shelf.screenshot({ path: new URL("../docs/screenshots/nooir-bookshelf-mobile.png", import.meta.url).pathname, animations: "disabled" });
   await shelf.getByRole("button", { name: /A Field Note/ }).click();
   await shelf.getByLabel("Title").fill("Updated synthetic title");
   await shelf.getByLabel("Author").fill("Local test author");
   await shelf.getByRole("button", { name: "Save reader metadata" }).click();
   await expect(shelf.getByRole("status")).toContainText("The book file was not changed");
+  await shelf.getByLabel("Choose local cover image").setInputFiles({
+    name: "synthetic-cover.png", mimeType: "image/png",
+    buffer: await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)),
+  });
+  await expect(shelf.getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toBeVisible();
+  await expect(shelf.getByRole("status")).toContainText("No device or server was contacted");
+  await shelf.getByRole("button", { name: "Remove local cover" }).click();
+  await expect(shelf.getByRole("img", { name: "Local cover preview for Updated synthetic title" })).toHaveCount(0);
 
   const readingForm = shelf.locator(".book-editor-form").nth(1);
   await readingForm.locator("select").first().selectOption("On Hold");
@@ -893,10 +914,10 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await expect(shelf.getByText("Position: page 48 of 72")).toBeVisible();
 
   await shelf.getByLabel("Rating").selectOption("5");
-  await shelf.getByLabel("Favorite").check();
+  await shelf.getByLabel("Favorite", { exact: true }).check();
   await shelf.getByLabel("Tags").fill("local, fixture");
   await shelf.getByLabel("Collections").fill("Browser test");
-  await shelf.getByLabel("Review").fill("Synthetic local review");
+  await shelf.getByRole("textbox", { name: "Review" }).fill("Synthetic local review");
   await shelf.getByRole("button", { name: "Save personal details" }).click();
   await expect(shelf.getByRole("status")).toContainText("this browser only");
 
@@ -909,8 +930,27 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await journal.getByRole("button", { name: "Export journal JSON" }).click();
   expect((await journalDownload).suggestedFilename()).toBe("nooir-demo-journal.json");
 
+  const noteRow = journal.locator(".journal-note-list li").first();
+  await noteRow.getByRole("button", { name: "Edit" }).click();
+  await noteRow.getByLabel("Highlight").fill("Edited synthetic highlight");
+  await noteRow.getByRole("button", { name: "Save note" }).click();
+  await expect(journal.getByRole("status")).toContainText("Updated the local highlight");
+  const todo = journal.locator(".journal-todo-list");
+  await todo.getByRole("button", { name: "Remove priority for Read the next chapter" }).click();
+  await todo.getByRole("button", { name: "Move Read the next chapter down" }).click();
+  const firstTodo = todo.locator("li").first();
+  await firstTodo.getByRole("button", { name: "Edit" }).click();
+  await firstTodo.getByLabel("Edit task").fill("Review the next chapter");
+  await firstTodo.getByRole("button", { name: "Save task" }).click();
+  await expect(todo).toContainText("Review the next chapter");
+  await journal.getByRole("button", { name: "Clear completed" }).click();
+  await expect(todo).not.toContainText("Review saved highlights");
+
   await page.getByRole("tab", { name: "Settings" }).click();
   const settings = page.getByRole("region", { name: "Simulated reader settings" });
+  await expect(settings.getByLabel("Font size")).toHaveValue("1");
+  await expect(settings.getByLabel("Font family").locator("option").nth(1)).toBeDisabled();
+  await expect(settings.getByLabel("Sleep-screen mode").locator("option")).toHaveCount(7);
   await settings.getByLabel("Font size").selectOption("3");
   await settings.getByLabel("Interface theme").selectOption("4");
   await settings.getByRole("button", { name: "Save settings locally" }).click();

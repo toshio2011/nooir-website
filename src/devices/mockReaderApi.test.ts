@@ -36,11 +36,30 @@ describe("local mock reader API", () => {
     expect(api.listBooks({ page: 99, pageSize: 40 }).books).toHaveLength(0);
   });
 
+  it("keeps large synthetic libraries paginated and bulk edits bounded", () => {
+    const api = new MockReaderApi(undefined, 16, 5000);
+    expect(api.listBooks({ page: 0, pageSize: 100 }).total).toBe(5000);
+    expect(api.listBooks({ page: 49, pageSize: 100 })).toMatchObject({ total: 5000, page: 49, pageSize: 100 });
+    expect(api.listBooks({ query: "Synthetic volume 4992" }).books).toHaveLength(1);
+    const firstHundred = api.listBooks({ page: 0, pageSize: 100 }).books.map((book) => book.path);
+    expect(api.bulkUpdateBooks(firstHundred, { favorite: true })).toBe(100);
+    expect(() => api.bulkUpdateBooks([...firstHundred, "/Books/another book.epub"], { favorite: false })).toThrow("one and 100");
+  });
+
   it("keeps device date keys timezone-free and validates leap days", () => {
     expect(deviceDateKeyFromInput("2024-02-29")).toBe(20240229);
     expect(inputDateFromDeviceKey(20241205)).toBe("2024-12-05");
     expect(inputDateFromDeviceKey(0)).toBe("");
     expect(() => deviceDateKeyFromInput("2023-02-29")).toThrow("valid calendar date");
+  });
+
+  it("matches audited Folio settings defaults and rejects unknown or protected settings", () => {
+    const api = new MockReaderApi();
+    expect(api.getSettings()).toMatchObject({ uiTheme: 4, fontFamily: 0, fontSize: 1, sleepScreen: 0, statusBarBattery: true, statusBarBookProgressPercentage: true, statusBarClock: 0, lineSpacing: 100, screenMargin: 5 });
+    expect(api.updateSettings({ sleepScreen: 6, lineSpacing: 200, screenMargin: 40 })).toMatchObject({ sleepScreen: 6, lineSpacing: 200, screenMargin: 40 });
+    expect(() => api.updateSettings({ sleepScreen: 8 })).toThrow("available reader setting");
+    expect(() => api.updateSettings({ koPassword: "never-store-this" } as never)).toThrow("available reader setting");
+    expect(api.getSettings()).not.toHaveProperty("koPassword");
   });
 
   it("updates reading state while retaining page position, counters and daily history", () => {
@@ -65,6 +84,37 @@ describe("local mock reader API", () => {
     expect(restored).toMatchObject({ rating: 5, favorite: false, tags: ["local"], collections: ["Personal"], review: "Only in this browser." });
   });
 
+  it("stores bounded cover previews locally and caps them to twenty books", () => {
+    const api = new MockReaderApi();
+    const preview = `data:image/jpeg;base64,${"A".repeat(40)}`;
+    const paths = api.listBooks({ pageSize: 40 }).books.map((book) => book.path);
+    for (const path of paths.slice(0, 20)) api.updateLocalBookCover(path, preview);
+    expect(api.getBook(paths[0]!)?.coverDataUrl).toBe(preview);
+    expect(() => api.updateLocalBookCover(paths[20]!, preview)).toThrow("at most 20 local cover previews");
+    expect(() => api.updateLocalBookCover(paths[0]!, `data:image/jpeg;base64,${"A".repeat(80_000)}`)).toThrow("smaller than 60 KiB");
+    api.removeLocalBookCover(paths[0]!);
+    expect(api.getBook(paths[0]!)?.coverDataUrl).toBeUndefined();
+    api.updateLocalBookCover(paths[20]!, preview);
+  });
+
+  it("applies bulk edits atomically to a bounded selection and preserves reading details", () => {
+    const api = new MockReaderApi();
+    const paths = ["/Books/Synthetic Sample.epub", "/Books/Large sample collection/Synthetic book 00001.epub"];
+    const before = paths.map((path) => api.getBook(path)!);
+    expect(api.bulkUpdateBooks(paths, { status: "On Hold", favorite: true, tags: ["curated"] })).toBe(2);
+    const after = paths.map((path) => api.getBook(path)!);
+    expect(after.map((book) => book.status)).toEqual(["On Hold", "Finished"]);
+    expect(after.map((book) => book.favorite)).toEqual([true, true]);
+    expect(after[0]).toMatchObject({ currentPage: before[0]!.currentPage, startDate: before[0]!.startDate, finishDate: before[0]!.finishDate, sessions: before[0]!.sessions });
+    expect(() => api.bulkUpdateBooks(paths, { tags: Array.from({ length: 21 }, (_, index) => `tag-${index}`) })).toThrow("at most 20 items");
+    expect(api.getBook(paths[0]!)?.tags).toEqual(["curated"]);
+    expect(() => api.bulkUpdateBooks(Array.from({ length: 101 }, (_, index) => `/missing/${index}`), { favorite: false })).toThrow("one and 100");
+    const failingStorage = { getItem: () => null, setItem: () => { throw new Error("Storage full"); }, removeItem: () => undefined };
+    const storageApi = new MockReaderApi(failingStorage);
+    expect(() => storageApi.bulkUpdateBooks([paths[0]!], { favorite: false })).toThrow("could not save this mock reader data locally");
+    expect(storageApi.getBook(paths[0]!)?.favorite).toBe(true);
+  });
+
   it("resets one book only after explicit UI confirmation and leaves aggregate history intact", () => {
     const api = new MockReaderApi();
     const path = "/Books/Synthetic Sample.epub";
@@ -87,9 +137,20 @@ describe("local mock reader API", () => {
     const api = new MockReaderApi();
     const clip = api.addPersonalNote({ bookPath: "/Books/Synthetic Sample.epub", quote: "Generated note", note: "Personal note", page: 12 });
     expect(api.clips()).toContainEqual(clip);
+    expect(api.updatePersonalNote(clip.id, { quote: "Edited highlight", note: "Edited note" })).toMatchObject({ quote: "Edited highlight", note: "Edited note", page: 12 });
     const task = api.addTodo("Test a guide");
+    api.toggleTodoPriority(task.id);
+    expect(api.todos().find((item) => item.id === task.id)?.priority).toBe(1);
+    api.updateTodo(task.id, "Review the guide");
+    api.moveTodo(task.id, -1);
+    api.moveTodo(task.id, -1);
+    expect(api.todos()[0]).toMatchObject({ id: task.id, title: "Review the guide" });
     api.toggleTodo(task.id);
     expect(api.todos().find((item) => item.id === task.id)?.done).toBe(true);
+    expect(api.clearCompletedTodos()).toBe(2);
+    expect(api.todos().some((item) => item.id === task.id)).toBe(false);
+    api.deletePersonalNote(clip.id);
+    expect(api.clips().some((item) => item.id === clip.id)).toBe(false);
     expect(api.updateSettings({ fontSize: 3, uiTheme: 4 })).toMatchObject({ fontSize: 3, uiTheme: 4 });
     expect(() => api.updateSettings({ fontSize: 8 })).toThrow("available reader setting");
   });

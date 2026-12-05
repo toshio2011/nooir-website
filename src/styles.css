@@ -611,7 +611,7 @@ select:disabled { color: var(--ink-muted); }
 .companion-tabs { display: flex; gap: 6px; overflow-x: auto; margin: 18px 0 12px; border-bottom: 1px solid var(--line); padding-bottom: 7px; scrollbar-width: thin; }
 .companion-tabs button, .journal-period button, .library-view-toggle button { min-height: 42px; flex: 0 0 auto; border: 1px solid transparent; border-radius: 12px; padding: 8px 13px; background: transparent; color: var(--ink-muted); font: inherit; font-size: 11px; cursor: pointer; }
 .companion-tabs button[aria-selected="true"], .journal-period button[aria-pressed="true"], .library-view-toggle button[aria-pressed="true"] { border-color: var(--line); background: var(--paper); color: var(--ink); }
-.reader-panel { display: grid; gap: 14px; margin-top: 12px; border: 1px solid var(--line); border-radius: 17px; padding: 18px; background: var(--paper); }
+.reader-panel { display: grid; gap: 14px; margin-top: 12px; border: 1px solid var(--line); border-radius: 17px; padding: 18px; background: var(--paper); scroll-margin-top: 88px; }
 .reader-panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .reader-panel-heading .eyebrow { margin: 0 0 4px; }
 .reader-panel-heading h3, .reader-panel-heading h4 { margin: 0; font-size: 21px; font-weight: 580; letter-spacing: -.025em; }
@@ -629,9 +629,30 @@ select:disabled { color: var(--ink-muted); }
 .bookshelf-pages .button { min-height: 42px; }
 .bookshelf-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .bookshelf-list { grid-template-columns: 1fr; }
+.book-card-entry { display: grid; min-width: 0; gap: 5px; }
+.book-selection-control { display: flex; min-height: 32px; align-items: center; gap: 7px; color: var(--ink-muted); font-size: 10px; }
+.book-selection-control input, .favorite-filter input { width: 18px; height: 18px; accent-color: var(--moss-deep); }
+.bookshelf-selection-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; color: var(--ink-muted); font-size: 10px; }
+.bookshelf-selection-tools > span { margin-right: auto; }
+.bookshelf-selection-tools .button { min-height: 42px; }
+.bookshelf-bulk-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: end; gap: 9px; border: 1px solid var(--line); border-radius: 13px; padding: 12px; background: var(--paper-light); }
+.bookshelf-bulk-form > strong, .bookshelf-bulk-form > .quiet { grid-column: 1 / -1; }
+.bookshelf-bulk-form > strong { font-size: 13px; }
+.bookshelf-bulk-form > .quiet { margin: 0; color: var(--ink-muted); font-size: 10px; }
+.bookshelf-bulk-form label { display: grid; min-width: 0; gap: 5px; color: var(--ink-muted); font-size: 10px; }
+.bookshelf-bulk-form input, .bookshelf-bulk-form select { min-height: 42px; min-width: 0; border: 1px solid var(--line-strong); border-radius: 10px; padding: 7px 10px; background: var(--paper); color: var(--ink); font: inherit; font-size: 12px; }
+.bookshelf-bulk-form > .button { min-height: 44px; justify-self: start; }
+.favorite-filter { display: flex !important; min-height: 42px; align-items: center; gap: 7px !important; }
 .book-card { display: grid; min-width: 0; grid-template-columns: 1fr; gap: 8px; border: 1px solid var(--line); border-radius: 13px; padding: 10px; background: var(--paper-light); color: var(--ink); text-align: left; cursor: pointer; }
 .book-card.is-selected { outline: 2px solid var(--moss-deep); }
 .synthetic-cover { display: grid; min-height: 150px; align-content: space-between; gap: 10px; border: 1px solid rgb(0 0 0 / 10%); border-radius: 8px; padding: 12px; color: #29302b; background: #d9d7c8; }
+.local-book-cover { display: block; width: 100%; height: 150px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper-deep); object-fit: contain; }
+.book-cover-editor { display: grid; gap: 9px; border: 1px solid var(--line); border-radius: 13px; padding: 13px; }
+.book-cover-editor h5 { margin: 0; font-size: 13px; }
+.book-cover-editor label { display: grid; gap: 7px; color: var(--ink-muted); font-size: 10px; }
+.book-cover-editor input { min-height: 44px; width: 100%; border: 1px solid var(--line-strong); border-radius: 10px; padding: 8px; background: var(--paper-light); color: var(--ink); font: inherit; }
+.book-cover-editor .editor-cover-preview { width: 128px; height: 192px; }
+.book-cover-editor .quiet { margin: 0; color: var(--ink-muted); font-size: 10px; line-height: 1.5; }
 .tone-2 .synthetic-cover { background: #d4c5b4; }.tone-3 .synthetic-cover { background: #c9d0c8; }.tone-4 .synthetic-cover { background: #ddd0cf; }
 .synthetic-cover small { font: 8px var(--mono); letter-spacing: .08em; }
 .synthetic-cover strong { font: 17px Georgia, serif; line-height: 1.2; }
@@ -669,10 +690,16 @@ select:disabled { color: var(--ink-muted); }
 .journal-note-list, .journal-todo-list, .mock-transfer-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .journal-note-list li, .journal-todo-list li, .mock-transfer-list li { display: grid; gap: 5px; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .journal-note-list blockquote { margin: 0; font: 13px Georgia, serif; line-height: 1.5; }.journal-note-list small, .mock-transfer-list small { color: var(--ink-muted); font-size: 9px; line-height: 1.5; }.journal-note-list p { margin: 0; font-size: 11px; }
-.journal-todo-list li { grid-template-columns: 1fr auto; align-items: center; }.journal-todo-list label { display: flex; align-items: center; gap: 8px; font-size: 11px; }.journal-todo-list input { width: 18px; height: 18px; }.journal-todo-list .is-done { color: var(--ink-muted); text-decoration: line-through; }
+.journal-todo-list li { grid-template-columns: 1fr; align-items: center; }.journal-todo-list label { display: flex; align-items: center; gap: 8px; font-size: 11px; }.journal-todo-list input { width: 18px; height: 18px; }.journal-todo-list .is-done { color: var(--ink-muted); text-decoration: line-through; }
+.todo-toolbar, .todo-actions, .journal-note-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.todo-toolbar { justify-content: space-between; color: var(--ink-muted); font-size: 10px; }
+.todo-actions button:not(.text-link) { min-width: 40px; min-height: 40px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper-light); color: var(--ink); font: inherit; cursor: pointer; }
+.todo-actions button:disabled { opacity: .45; cursor: default; }
+.journal-note-actions .text-link { min-height: 38px; }
 .journal-inline-form { display: grid; gap: 8px; }.journal-inline-form .button { justify-self: start; min-height: 40px; }.journal-export-actions { display: flex; flex-wrap: wrap; gap: 8px; }.journal-export-actions .button { min-height: 42px; }
 .reader-settings-form { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 10px; }
 .reader-settings-form fieldset { display: grid; align-content: start; gap: 10px; min-width: 0; border: 1px solid var(--line); border-radius: 13px; padding: 13px; }
+.reader-settings-form input[type="range"] { width: 100%; min-height: 34px; accent-color: var(--moss-deep); }
 .reader-settings-form legend { padding: 0 5px; font-size: 12px; font-weight: 600; }.reader-settings-form p { margin: 0; color: var(--ink-muted); font-size: 10px; line-height: 1.5; }
 .reader-setting-toggle { display: flex !important; min-height: 40px; align-items: center; gap: 8px !important; }.reader-setting-toggle input { width: 18px; height: 18px; }
 .reader-settings-form > .button { grid-column: 1 / -1; justify-self: start; min-height: 46px; }
@@ -708,6 +735,9 @@ select:disabled { color: var(--ink-muted); }
   .companion-tabs button { min-height: 46px; padding-inline: 11px; }
   .library-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .library-controls label:first-child { grid-column: 1 / -1; }
+  .bookshelf-bulk-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bookshelf-selection-tools > span { flex-basis: 100%; }
+  .bookshelf-selection-tools > button { flex: 1; }
   .library-view-toggle { grid-column: 1 / -1; }
   .library-view-toggle button { flex: 1; }
   .bookshelf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -716,6 +746,8 @@ select:disabled { color: var(--ink-muted); }
   .book-editor-form > * { grid-column: 1 / -1; }
   .journal-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .journal-section-grid, .reader-settings-form { grid-template-columns: 1fr; }
+  .todo-actions { gap: 4px; }
+  .todo-actions .text-link { min-height: 40px; }
 }
 
 @media (max-width: 380px) {

@@ -32,11 +32,13 @@ export type MockBook = {
   pagesTurned: number;
   lastOpenedDate: DeviceDateKey;
   coverTone: number;
+  coverDataUrl?: string;
 };
 
 export type BookMetadataPatch = Partial<Pick<MockBook, "title" | "author" | "synopsis">>;
 export type ReadingStatePatch = Partial<Pick<MockBook, "status" | "progress" | "startDate" | "finishDate">>;
 export type PersonalBookPatch = Partial<Pick<MockBook, "rating" | "favorite" | "tags" | "collections" | "review">>;
+export type BulkBookPatch = BookMetadataPatch & ReadingStatePatch & PersonalBookPatch;
 
 export type ReadingDay = { date: DeviceDateKey; seconds: number; sessions: number; pages: number };
 export type ReadingClip = { id: string; bookPath: string; quote: string; note: string; date: DeviceDateKey; page: number };
@@ -50,6 +52,14 @@ export type MockReaderSettings = {
   statusBarBattery: boolean;
   statusBarBookProgressPercentage: boolean;
   statusBarClock: number;
+  statusBarProgressBar: number;
+  statusBarTitle: number;
+  readerDarkMode: boolean;
+  hyphenationEnabled: boolean;
+  embeddedStyle: boolean;
+  lineSpacing: number;
+  screenMargin: number;
+  paragraphAlignment: number;
 };
 
 export type TransferState = "Queued" | "Transferring" | "Complete" | "Cancelled" | "Interrupted" | "Error";
@@ -83,12 +93,15 @@ export const MOCK_READER_STORAGE_KEY = "nooir-reader-companion-demo-v2";
 export const MOCK_READER_TODAY = 20261205;
 export const MAX_BOOK_PAGE_SIZE = 100;
 export const MOCK_BOOKSHELF_PAGE_SIZE = 40;
-const MAX_MOCK_BOOKS = 500;
+const MAX_MOCK_BOOKS = 5000;
+export const MAX_LOCAL_COVERS = 20;
+export const MAX_LOCAL_COVER_DATA_URL_LENGTH = 80_000;
+const MAX_LOCAL_COVER_STORAGE_LENGTH = 1_400_000;
 const datePattern = /^(\d{4})(\d{2})(\d{2})$/;
 type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
 type PersistedDemoState = {
-  version: 2;
+  version: 3;
   books: MockBook[];
   days: ReadingDay[];
   clips: ReadingClip[];
@@ -166,14 +179,56 @@ const defaultTodos: MockTodo[] = [
 ];
 
 const defaultSettings: MockReaderSettings = {
-  uiTheme: 4, fontFamily: 0, fontSize: 2, sleepScreen: 8,
-  statusBarBattery: true, statusBarBookProgressPercentage: true, statusBarClock: 1,
+  uiTheme: 4, fontFamily: 0, fontSize: 1, sleepScreen: 0,
+  statusBarBattery: true, statusBarBookProgressPercentage: true, statusBarClock: 0,
+  statusBarProgressBar: 2, statusBarTitle: 1,
+  readerDarkMode: false, hyphenationEnabled: false, embeddedStyle: true,
+  lineSpacing: 100, screenMargin: 5, paragraphAlignment: 0,
 };
+
+const settingKeys = Object.keys(defaultSettings) as (keyof MockReaderSettings)[];
+function isValidSettingValue(key: keyof MockReaderSettings, value: unknown): boolean {
+  if (["statusBarBattery", "statusBarBookProgressPercentage", "readerDarkMode", "hyphenationEnabled", "embeddedStyle"].includes(key)) return typeof value === "boolean";
+  if (typeof value !== "number" || !Number.isInteger(value)) return false;
+  switch (key) {
+    case "uiTheme": return value >= 0 && value <= 5;
+    case "fontFamily": return value >= 0 && value <= 1;
+    case "fontSize": return value >= 0 && value <= 3;
+    case "sleepScreen": return value >= 0 && value <= 6;
+    case "statusBarClock": case "statusBarProgressBar": case "statusBarTitle": return value >= 0 && value <= 2;
+    case "lineSpacing": return value >= 70 && value <= 200;
+    case "screenMargin": return value >= 5 && value <= 40 && value % 5 === 0;
+    case "paragraphAlignment": return value >= 0 && value <= 4;
+    default: return false;
+  }
+}
 
 function copy<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
 
-function seedState(): PersistedDemoState {
-  return { version: 2, books: copy(defaultBooks), days: copy(defaultDays), clips: copy(defaultClips), todos: copy(defaultTodos), settings: { ...defaultSettings } };
+function makeSyntheticVolume(sequence: number): MockBook {
+  const status = (sequence % 9 === 0 ? "Finished" : sequence % 7 === 0 ? "On Hold" : sequence % 4 === 0 ? "New" : "Reading") as ReadingStatus;
+  const progress = status === "Finished" ? 100 : status === "New" ? 0 : sequence % 88;
+  return {
+    path: `/Books/Generated shelf/Synthetic volume ${String(sequence).padStart(4, "0")}.epub`,
+    title: `Synthetic volume ${String(sequence).padStart(4, "0")}`,
+    author: `Sample author ${String(sequence % 37 + 1).padStart(2, "0")}`,
+    synopsis: "Generated metadata only. No book text or cover is included.", status, progress,
+    startDate: status === "New" ? 0 : 20261201 + sequence % 4,
+    finishDate: status === "Finished" ? 20261201 + sequence % 4 : 0,
+    rating: sequence % 5 === 0 ? sequence % 5 + 1 : null, favorite: sequence % 13 === 0,
+    tags: ["synthetic"], collections: ["Generated Shelf"], review: "",
+    currentPage: progress === 0 ? 0 : Math.floor(progress * 1.2), totalPages: 120,
+    readingSeconds: sequence % 6 === 0 ? sequence * 60 : 0, sessions: sequence % 6 === 0 ? 1 : 0,
+    pagesTurned: progress === 0 ? 0 : Math.floor(progress * 1.2), lastOpenedDate: status === "New" ? 0 : 20261205,
+    coverTone: (sequence % 4) + 1,
+  };
+}
+
+function seedState(bookCount = defaultBooks.length): PersistedDemoState {
+  const books = bookCount <= defaultBooks.length
+    ? copy(defaultBooks.slice(0, bookCount))
+    : [...copy(defaultBooks), ...Array.from({ length: bookCount - defaultBooks.length }, (_, index) => makeSyntheticVolume(index + 193))];
+  return { version: 3, books, days: copy(defaultDays), clips: copy(defaultClips), todos: copy(defaultTodos), settings: { ...defaultSettings } };
 }
 
 function validDateKey(value: number): boolean {
@@ -218,8 +273,11 @@ export class MockReaderApi {
   private revision = 0;
   private transferJobs: MockTransfer[] = [];
   private activeTransferId: string | null = null;
+  private readonly syntheticLibraryCount: number;
 
-  constructor(storage?: StorageLike, syntheticBookCount = 5000) {
+  constructor(storage?: StorageLike, syntheticBookCount = 5000, syntheticLibraryCount = 200) {
+    if (!Number.isInteger(syntheticLibraryCount) || syntheticLibraryCount < 1 || syntheticLibraryCount > MAX_MOCK_BOOKS) throw new Error(`The synthetic library is limited to ${MAX_MOCK_BOOKS} books.`);
+    this.syntheticLibraryCount = syntheticLibraryCount;
     this.storage = storage;
     this.files = new MockFileSystem(syntheticBookCount);
     this.state = this.loadState();
@@ -241,7 +299,7 @@ export class MockReaderApi {
 
   async listFiles(path: string) { return this.files.list(path).entries; }
 
-  listBooks(options: { page?: number; pageSize?: number; query?: string; status?: ReadingStatus | "all"; collection?: string; sort?: BookSort } = {}): BookPage {
+  listBooks(options: { page?: number; pageSize?: number; query?: string; status?: ReadingStatus | "all"; collection?: string; favoriteOnly?: boolean; tag?: string; sort?: BookSort } = {}): BookPage {
     this.require("library.recent.read");
     const pageSize = Math.max(1, Math.min(MAX_BOOK_PAGE_SIZE, Math.floor(options.pageSize ?? 50)));
     const page = Math.max(0, Math.floor(options.page ?? 0));
@@ -249,7 +307,9 @@ export class MockReaderApi {
     const books = this.state.books.filter((book) => {
       if (options.status && options.status !== "all" && book.status !== options.status) return false;
       if (options.collection && options.collection !== "all" && !book.collections.includes(options.collection)) return false;
-      return !query || `${book.title} ${book.author} ${book.tags.join(" ")}`.toLocaleLowerCase().includes(query);
+      if (options.favoriteOnly && !book.favorite) return false;
+      if (options.tag && !book.tags.includes(options.tag)) return false;
+      return !query || `${book.title} ${book.author} ${book.synopsis} ${book.tags.join(" ")} ${book.collections.join(" ")}`.toLocaleLowerCase().includes(query);
     }).sort((left, right) => {
       const order = options.sort ?? "title";
       let compared = order === "progress" ? left.progress - right.progress
@@ -301,6 +361,88 @@ export class MockReaderApi {
     if (patch.review !== undefined) book.review = this.text(patch.review, 2000, "Review", true);
     this.persistAndNotify();
     return copy(book);
+  }
+
+  updateLocalBookCover(path: string, dataUrl: string): void {
+    this.require("library.recent.read");
+    const book = this.requireBook(path);
+    if (typeof dataUrl !== "string" || dataUrl.length > MAX_LOCAL_COVER_DATA_URL_LENGTH || !/^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(dataUrl)) {
+      throw new Error("Use a browser-generated JPEG cover preview smaller than 60 KiB.");
+    }
+    const covers = this.state.books.reduce((count, item) => count + Number(Boolean(item.coverDataUrl)), 0);
+    if (!book.coverDataUrl && covers >= MAX_LOCAL_COVERS) throw new Error(`This browser stores at most ${MAX_LOCAL_COVERS} local cover previews.`);
+    const storedChars = this.state.books.reduce((count, item) => count + (item.coverDataUrl?.length ?? 0), 0);
+    if (storedChars - (book.coverDataUrl?.length ?? 0) + dataUrl.length > MAX_LOCAL_COVER_STORAGE_LENGTH) throw new Error("Local cover previews reached the browser storage budget. Remove an existing cover before adding another.");
+    const previousBooks = this.state.books;
+    this.state.books = previousBooks.map((item) => item.path === path ? { ...item, coverDataUrl: dataUrl } : item);
+    try { this.persistAndNotify(); }
+    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+  }
+
+  removeLocalBookCover(path: string): void {
+    this.require("library.recent.read");
+    const book = this.requireBook(path);
+    if (!book.coverDataUrl) throw new Error("That book has no local cover preview.");
+    const previousBooks = this.state.books;
+    this.state.books = previousBooks.map((item) => {
+      if (item.path !== path) return item;
+      const updated = { ...item };
+      delete updated.coverDataUrl;
+      return updated;
+    });
+    try { this.persistAndNotify(); }
+    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+  }
+
+  bulkUpdateBooks(paths: readonly string[], patch: BulkBookPatch): number {
+    this.require("book.metadata.override");
+    if (paths.length === 0 || paths.length > 100) throw new Error("Select between one and 100 books for a bulk edit.");
+    const uniquePaths = [...new Set(paths)];
+    if (uniquePaths.length !== paths.length) throw new Error("The bulk selection contains duplicate books.");
+    for (const path of uniquePaths) this.requireBook(path);
+
+    // Validate and normalize the complete patch before touching any book so failed bulk edits are atomic.
+    const normalized: BulkBookPatch = {};
+    if (patch.title !== undefined) normalized.title = this.text(patch.title, 160, "Title");
+    if (patch.author !== undefined) normalized.author = this.text(patch.author, 120, "Author", true);
+    if (patch.synopsis !== undefined) normalized.synopsis = this.text(patch.synopsis, 2000, "Synopsis", true);
+    if (patch.status !== undefined) {
+      if (!["New", "Reading", "On Hold", "Finished"].includes(patch.status)) throw new Error("Choose a supported reading status.");
+      normalized.status = patch.status;
+    }
+    if (patch.progress !== undefined) {
+      if (!Number.isInteger(patch.progress) || patch.progress < 0 || patch.progress > 100) throw new Error("Progress must be from 0 to 100.");
+      normalized.progress = patch.progress;
+    }
+    if (patch.startDate !== undefined) {
+      if (patch.startDate !== 0 && !validDateKey(patch.startDate)) throw new Error("Start date is invalid.");
+      normalized.startDate = patch.startDate;
+    }
+    if (patch.finishDate !== undefined) {
+      if (patch.finishDate !== 0 && !validDateKey(patch.finishDate)) throw new Error("Finish date is invalid.");
+      normalized.finishDate = patch.finishDate;
+    }
+    if (patch.rating !== undefined) {
+      if (patch.rating !== null && (!Number.isInteger(patch.rating) || patch.rating < 1 || patch.rating > 5)) throw new Error("Rating must be between one and five stars.");
+      normalized.rating = patch.rating;
+    }
+    if (patch.favorite !== undefined) normalized.favorite = Boolean(patch.favorite);
+    if (patch.tags !== undefined) normalized.tags = this.listText(patch.tags, 20, 40, "Tags");
+    if (patch.collections !== undefined) normalized.collections = this.listText(patch.collections, 20, 80, "Collections");
+    if (patch.review !== undefined) normalized.review = this.text(patch.review, 2000, "Review", true);
+    if (Object.keys(normalized).length === 0) throw new Error("Choose at least one bulk field to change.");
+
+    const previousBooks = this.state.books;
+    const selected = new Set(uniquePaths);
+    this.state.books = previousBooks.map((book) => {
+      if (!selected.has(book.path)) return book;
+      const updated = { ...book, ...copy(normalized) };
+      if (updated.progress >= 100 || updated.status === "Finished") { updated.progress = 100; updated.status = "Finished"; }
+      return updated;
+    });
+    try { this.persistAndNotify(); }
+    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+    return uniquePaths.length;
   }
 
   resetReadingProgress(path: string): MockBook {
@@ -381,6 +523,25 @@ export class MockReaderApi {
     return copy(entry);
   }
 
+  updatePersonalNote(id: string, patch: Pick<ReadingClip, "quote" | "note">): ReadingClip {
+    this.require("reading.stats.read");
+    const entry = this.state.clips.find((item) => item.id === id);
+    if (!entry) throw new Error("That note is no longer available.");
+    const quote = this.text(patch.quote, 500, "Highlight");
+    const note = this.text(patch.note, 1000, "Note", true);
+    entry.quote = quote; entry.note = note;
+    this.persistAndNotify();
+    return copy(entry);
+  }
+
+  deletePersonalNote(id: string): void {
+    this.require("reading.stats.read");
+    const previous = this.state.clips.length;
+    this.state.clips = this.state.clips.filter((item) => item.id !== id);
+    if (this.state.clips.length === previous) throw new Error("That note is no longer available.");
+    this.persistAndNotify();
+  }
+
   todos(): MockTodo[] { this.require("todo.read"); return copy(this.state.todos); }
   addTodo(title: string): MockTodo {
     this.require("todo.write");
@@ -389,14 +550,43 @@ export class MockReaderApi {
     this.persistAndNotify();
     return copy(task);
   }
+  updateTodo(id: string, title: string): MockTodo {
+    this.require("todo.write");
+    const item = this.state.todos.find((todo) => todo.id === id);
+    if (!item) throw new Error("Task is no longer available.");
+    item.title = this.text(title, 256, "Task");
+    this.persistAndNotify();
+    return copy(item);
+  }
   toggleTodo(id: string): void { this.require("todo.write"); const item = this.state.todos.find((todo) => todo.id === id); if (!item) throw new Error("Task is no longer available."); item.done = !item.done; this.persistAndNotify(); }
+  toggleTodoPriority(id: string): void { this.require("todo.write"); const item = this.state.todos.find((todo) => todo.id === id); if (!item) throw new Error("Task is no longer available."); item.priority = item.priority ? 0 : 1; this.persistAndNotify(); }
+  moveTodo(id: string, direction: -1 | 1): void {
+    this.require("todo.write");
+    const index = this.state.todos.findIndex((todo) => todo.id === id);
+    if (index < 0) throw new Error("Task is no longer available.");
+    if (direction !== -1 && direction !== 1) throw new Error("Choose a supported task order direction.");
+    const target = index + direction;
+    if (target < 0 || target >= this.state.todos.length) return;
+    [this.state.todos[index], this.state.todos[target]] = [this.state.todos[target]!, this.state.todos[index]!];
+    this.persistAndNotify();
+  }
   deleteTodo(id: string): void { this.require("todo.write"); this.state.todos = this.state.todos.filter((todo) => todo.id !== id); this.persistAndNotify(); }
+  clearCompletedTodos(): number {
+    this.require("todo.write");
+    const before = this.state.todos.length;
+    this.state.todos = this.state.todos.filter((todo) => !todo.done);
+    const removed = before - this.state.todos.length;
+    if (removed) this.persistAndNotify();
+    return removed;
+  }
 
   getSettings(): MockReaderSettings { this.require("settings.read"); return { ...this.state.settings }; }
   updateSettings(patch: Partial<MockReaderSettings>): MockReaderSettings {
     this.require("settings.write");
+    for (const [key, value] of Object.entries(patch)) {
+      if (!settingKeys.includes(key as keyof MockReaderSettings) || !isValidSettingValue(key as keyof MockReaderSettings, value)) throw new Error("Choose an available reader setting value.");
+    }
     const next = { ...this.state.settings, ...patch };
-    if (!Number.isInteger(next.uiTheme) || next.uiTheme < 0 || next.uiTheme > 5 || !Number.isInteger(next.fontFamily) || next.fontFamily < 0 || next.fontFamily > 1 || !Number.isInteger(next.fontSize) || next.fontSize < 0 || next.fontSize > 3 || !Number.isInteger(next.sleepScreen) || next.sleepScreen < 0 || next.sleepScreen > 11 || !Number.isInteger(next.statusBarClock) || next.statusBarClock < 0 || next.statusBarClock > 2) throw new Error("Choose an available reader setting value.");
     this.state.settings = next;
     this.persistAndNotify();
     return { ...next };
@@ -472,7 +662,7 @@ export class MockReaderApi {
   }
 
   clearLocalData(): void {
-    this.state = seedState();
+    this.state = seedState(this.syntheticLibraryCount);
     this.transferJobs = [];
     this.activeTransferId = null;
     try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); } catch { /* Storage can be unavailable in private mode. */ }
@@ -480,15 +670,19 @@ export class MockReaderApi {
   }
 
   private loadState(): PersistedDemoState {
-    if (!this.storage) return seedState();
+    if (!this.storage) return seedState(this.syntheticLibraryCount);
     try {
       const parsed: unknown = JSON.parse(this.storage.getItem(MOCK_READER_STORAGE_KEY) ?? "null");
-      if (!parsed || typeof parsed !== "object" || (parsed as PersistedDemoState).version !== 2) return seedState();
+      if (!parsed || typeof parsed !== "object" || ![2, 3].includes((parsed as PersistedDemoState).version)) return seedState(this.syntheticLibraryCount);
       const candidate = parsed as Partial<PersistedDemoState>;
-      if (!Array.isArray(candidate.books) || candidate.books.length > MAX_MOCK_BOOKS || !Array.isArray(candidate.days) || candidate.days.length > 730 || !Array.isArray(candidate.clips) || candidate.clips.length > 500 || !Array.isArray(candidate.todos) || candidate.todos.length > 100 || !candidate.settings) return seedState();
-      const seed = seedState();
-      return { version: 2, books: copy(candidate.books), days: copy(candidate.days), clips: copy(candidate.clips), todos: copy(candidate.todos), settings: { ...seed.settings, ...candidate.settings } };
-    } catch { return seedState(); }
+      if (!Array.isArray(candidate.books) || candidate.books.length > MAX_MOCK_BOOKS || !Array.isArray(candidate.days) || candidate.days.length > 730 || !Array.isArray(candidate.clips) || candidate.clips.length > 500 || !Array.isArray(candidate.todos) || candidate.todos.length > 100 || !candidate.settings || typeof candidate.settings !== "object") return seedState(this.syntheticLibraryCount);
+      const seed = seedState(this.syntheticLibraryCount);
+      const settings = { ...seed.settings };
+      for (const [key, value] of Object.entries(candidate.settings)) {
+        if (settingKeys.includes(key as keyof MockReaderSettings) && isValidSettingValue(key as keyof MockReaderSettings, value)) Object.assign(settings, { [key]: value });
+      }
+      return { version: 3, books: copy(candidate.books), days: copy(candidate.days), clips: copy(candidate.clips), todos: copy(candidate.todos), settings };
+    } catch { return seedState(this.syntheticLibraryCount); }
   }
 
   private persistAndNotify(): void {
@@ -522,6 +716,7 @@ export function resetDemoReaderApiForTest(): void { demoApi = null; }
 
 export const deviceStatusLabels: readonly ReadingStatus[] = ["New", "Reading", "On Hold", "Finished"];
 export const deviceThemeOptions = ["Classic", "Lyra", "Lyra Extended", "Rounded Raff", "Folio Nooir", "Carousel"] as const;
-export const deviceFontOptions = ["Noto Serif", "Noto Sans"] as const;
+export const deviceFontOptions = ["Noto Serif", "Noto Sans · legacy, resolves to Serif"] as const;
 export const deviceFontSizeOptions = ["12 pt", "14 pt", "16 pt", "18 pt"] as const;
-export const deviceSleepScreenOptions = ["Dark", "Light", "Custom image", "Book cover", "None", "Quick resume", "Page overlay", "Cover overlay", "Reading stats", "Minimal stats", "Clipping cover", "To-Do list"] as const;
+export const deviceSleepScreenOptions = ["Dark", "Light", "Custom image", "Book cover", "None", "Quick resume", "Page overlay"] as const;
+export const deviceParagraphAlignmentOptions = ["Justified", "Left", "Center", "Right", "Book style"] as const;

@@ -1,6 +1,6 @@
 # Device Communication Contract Proposal
 
-**Status:** website proposal for C3 and master integration review. This is not an accepted firmware API contract. The website still makes no live reader API calls or writes.
+**Status:** website proposal submitted for C3/master review in [Nooir Website integration queue issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7434308933). This is not an accepted firmware API contract. The website still makes no live reader API calls or writes.
 
 **Updated:** 2026-12-05
 
