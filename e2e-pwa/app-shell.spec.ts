@@ -43,11 +43,11 @@ test("updates the local app shell and reopens offline without caching user conte
   expect(offlineResponse?.status()).toBe(200);
   expect(offlineResponse?.fromServiceWorker()).toBe(true);
   await expect(page.getByRole("link", { name: "Open book tools" })).toBeVisible();
-  const menuButton = page.getByRole("button", { name: "Open navigation" });
+  const menuButton = page.locator(".menu-toggle");
   const resourcesLink = page.getByRole("link", { name: "Resources" });
   if (await menuButton.isVisible()) {
     await menuButton.click();
-    await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("button", { name: "Close navigation" })).toHaveAttribute("aria-expanded", "true");
   }
   await expect(resourcesLink).toBeVisible();
   await resourcesLink.click();
@@ -56,18 +56,24 @@ test("updates the local app shell and reopens offline without caching user conte
   await expect(page.locator("#tools")).toBeAttached();
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();
+  const convertAndSave = async () => {
+    const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
+    const mobileActionBar = page.locator(".mobile-action-bar");
+    if (await mobileActionBar.isVisible()) {
+      await mobileActionBar.getByRole("button", { name: "Convert next item" }).click();
+      await expect(mobileActionBar.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+      await mobileActionBar.getByRole("button", { name: "Save converted file" }).click();
+    } else {
+      await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    }
+    return (await downloadWait).suggestedFilename();
+  };
   const png = await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url));
   await page.locator("#converter-files").setInputFiles({ name: "offline-page.png", mimeType: "image/png", buffer: png });
-  const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
-  const download = await downloadWait;
-  expect(download.suggestedFilename()).toBe("offline-page.xtch");
+  expect(await convertAndSave()).toBe("offline-page.xtch");
   const pdf = await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url));
   await page.locator("#converter-files").setInputFiles({ name: "offline-pages.pdf", mimeType: "application/pdf", buffer: pdf });
-  const pdfDownloadWait = page.waitForEvent("download", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
-  const pdfDownload = await pdfDownloadWait;
-  expect(pdfDownload.suggestedFilename()).toBe("offline-pages.xtch");
+  expect(await convertAndSave()).toBe("offline-pages.xtch");
   const cachedPathsAfterConversion = await page.evaluate(async () => {
     const cache = await caches.open("nooir-shell-v3");
     return (await cache.keys()).map((request) => new URL(request.url).pathname);

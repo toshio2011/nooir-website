@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 
 const systemChromium = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
 const webkitMobile = process.env.PWA_BROWSER === "webkit";
+const mobilePwa = webkitMobile || process.env.PWA_DEVICE === "mobile";
 const pwaBasePath = process.env.PWA_BASE_PATH ?? "/";
 const viteBasePrefix = pwaBasePath === "/" ? "" : `VITE_BASE_PATH=${pwaBasePath} `;
 const previewCommand = pwaBasePath === "/"
@@ -17,14 +18,15 @@ export default defineConfig({
   use: {
     baseURL: `http://127.0.0.1:4174${pwaBasePath}`,
     browserName: webkitMobile ? "webkit" : "chromium",
-    ...(webkitMobile ? {
+    ...(mobilePwa ? {
       viewport: { width: 390, height: 844 },
       deviceScaleFactor: 2,
       isMobile: true,
       hasTouch: true,
-    } : {
+    } : {}),
+    ...(!webkitMobile ? {
       launchOptions: { ...(existsSync(systemChromium) ? { executablePath: systemChromium } : {}), args: ["--no-sandbox"] },
-    }),
+    } : {}),
   },
   webServer: {
     command: `${viteBasePrefix}npm run build && ${previewCommand}`,

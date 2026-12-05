@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 20:16 UTC
+**Updated:** 2026-12-05 20:23 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** correcting offline PWA mobile-navigation test and awaiting WebKit validation; continuing converter parity; Device Toolkit remains read-only
+**Phase:** validating offline PWA navigation and conversion in mobile browsers; continuing converter parity; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** verify the offline PWA's collapsed mobile navigation and accessible Resources path in WebKit CI.
+- **Current task:** verify the offline PWA's collapsed mobile navigation, conversion/save flow, and latest WebKit run.
 - **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)); WebKit PWA failure annotations ([cbcb293](https://github.com/toshio2011/nooir-website/commit/cbcb293)).
-- **Unpublished changes:** update the offline PWA test to open the collapsed mobile menu before locating Resources, while retaining a desktop navigation path.
-- **Validation:** GitHub annotations from [47564062579](https://github.com/toshio2011/nooir-website/actions/runs/47564062579) pinpointed a test-only hidden-link assumption after offline reload. The updated PWA Chromium test passes **1/1** on Chromium **156.0.8078.79**; WebKit validation for the correction is pending. The published CI reporter change is `cbcb293`.
-- **Blockers and environment:** physical iPhone remains unvalidated and no local Playwright browser installation is available; GitHub CI is the WebKit runner. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
+- **Unpublished changes:** PWA test opens the mobile menu and follows Resources; conversion helper uses mobile Convert → Save controls when present; `test:pwa:mobile` adds a 390×844 Chromium PWA run.
+- **Validation:** GitHub annotations from [47564062579](https://github.com/toshio2011/nooir-website/actions/runs/47564062579) identified the hidden-link test assumption. The updated desktop and mobile Chromium PWA tests pass **1/1 each** on Chromium **156.0.8078.79**, including offline PNG/PDF conversions and explicit mobile Save. WebKit CI on the intermediate `7b6e275` revision failed before the final selector/save changes; the current run will verify those changes. `cbcb293` publishes the GitHub reporter.
+- **Blockers and environment:** no local Playwright browser installation is available; GitHub CI is the WebKit runner. Physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** publish the PWA test correction and confirm GitHub's WebKit PWA/mobile checks. If they pass, continue converter parity and interrupted-workflow coverage; device communication and physical acceptance remain separate gates.
+- **Next steps:** publish the PWA test and mobile viewport additions; confirm GitHub's WebKit PWA/mobile checks, then continue converter parity and interrupted-workflow coverage. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -57,7 +57,7 @@
 
 ## Unpublished changes and blockers
 
-- Memory measurement is published in `206d427`; the CI annotation reporter is published in `cbcb293`. The hidden-link PWA test correction is unpublished. Across 36 compression cases, member order/non-image contents, selected JPEG bytes and lossless PNG pixels match Android, while whole archive lengths differ by **41–1,176 bytes**. Keep compression disabled until encoder/container differences are resolved or accepted. WebKit run `47564062579` confirmed the hidden-link locator caused the offline-PWA failure; the corrected test is awaiting CI. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
+- Memory measurement is published in `206d427`; the CI annotation reporter is published in `cbcb293`. Mobile PWA test and viewport additions are unpublished; desktop and mobile Chromium PWA suites pass locally. The `7b6e275` WebKit run failed on an intermediate aria-name selector before the final fix; current WebKit confirmation is pending. Across 36 compression cases, archive sizes differ by **41–1,176 bytes**, so smart compression remains disabled. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -69,7 +69,7 @@
 
 1. Continue mobile interrupted-workflow and memory-pressure validation; preserve explicit Clear queue behavior for releasing source and preview references.
 2. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
-3. Validate the navigation test correction in WebKit CI and record physical-iPhone status separately.
+3. Confirm offline PWA/mobile behavior in the current WebKit run and record physical-iPhone status separately.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
