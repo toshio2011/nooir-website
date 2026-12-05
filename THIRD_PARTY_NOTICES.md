@@ -1,8 +1,8 @@
 # Third-party notices
 
-## Mihon-Nooir smart archive compression policy
+## Mihon-Nooir smart compression primitives
 
-The experimental browser-side smart compression selector is a TypeScript port informed by Mihon-Nooir's `SmartArchiveCompression.kt` at commit `b5edb30235bdf7bb431b03434e708ee856158dbb` (`overlay/app/src/main/java/dev/nooir/bridge/SmartArchiveCompression.kt`). The Android encoder and image codecs have not been ported or enabled. The Kotlin golden generator compiles the pinned upstream source directly.
+The experimental browser-side smart compression selector is a TypeScript port informed by Mihon-Nooir's `SmartArchiveCompression.kt`, and the isolated PNG repacker is a port of `PngLosslessRepack.kt`, both at commit `b5edb30235bdf7bb431b03434e708ee856158dbb`. The source files are under `overlay/app/src/main/java/dev/nooir/bridge/`. The Android encoder and image codecs have not been ported or enabled. Kotlin golden generators compile the pinned upstream sources directly.
 
 Copyright (c) 2026 Mihon-Nooir integration contributors
 
