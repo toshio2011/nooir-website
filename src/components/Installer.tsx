@@ -4,6 +4,7 @@ import { findManifestArtifact, findManualFirmwareAsset, findReleaseChecksumAsset
 import { sha256Hex } from "../installer/manifest";
 import { readOnlyDiagnostic } from "../installer/serialDiagnostics";
 import type { DeviceDiagnostic } from "../installer/partition";
+import SerialConsole from "./SerialConsole";
 
 function saveBytes(bytes: Uint8Array, name: string) {
     const safeBytes = new Uint8Array(bytes.length); safeBytes.set(bytes);
@@ -192,6 +193,7 @@ export default function Installer() {
             {diagnostic.warnings.map((warning) => <span className="warning-line" key={warning}>{warning}</span>)}
           </div>}
           <div className="protection-note"><span aria-hidden="true">✳</span><p>First-install offsets, recovery requirements and protected partitions still need device-owner acceptance. Unknown layouts stay locked.</p></div>
+          <SerialConsole />
         </div>
       </aside>
     </div>

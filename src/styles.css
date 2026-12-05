@@ -254,6 +254,21 @@ select:disabled { color: var(--ink-muted); }
 .protection-note { display: flex; gap: 10px; margin-top: 19px; border-top: 1px solid var(--line); padding-top: 15px; color: var(--ink-muted); }
 .protection-note > span { color: var(--terra); }
 .protection-note p { margin: 0; font-size: 10px; line-height: 1.65; }
+.serial-console-card { margin-top: 1.25rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--paper-light); }
+.serial-console-card summary { display: flex; min-height: 3.25rem; align-items: center; justify-content: space-between; gap: .75rem; padding: .75rem 1rem; cursor: pointer; font-size: .95rem; font-weight: 650; }
+.serial-console-card summary span { color: var(--ink-muted); font-size: .75rem; font-weight: 500; text-align: right; }
+.serial-console-card summary:focus-visible { outline: 3px solid var(--sage); outline-offset: 3px; border-radius: 1rem; }
+.serial-console-body { padding: 0 1rem 1rem; }
+.serial-console-body > p { margin: .25rem 0 .8rem; color: var(--ink-muted); font-size: .82rem; line-height: 1.5; }
+.serial-console-body > .serial-console-note { padding: .65rem .75rem; border-radius: .65rem; background: var(--paper); }
+.serial-console-controls { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.serial-console-controls > label { display: flex; min-width: 8.5rem; flex-direction: column; gap: .3rem; color: var(--ink-muted); font-size: .75rem; }
+.serial-console-controls input, .serial-console-controls select { min-height: 2.75rem; max-width: 100%; border: 1px solid var(--line); border-radius: .65rem; background: var(--paper-light); padding: .55rem .7rem; color: var(--ink); }
+.serial-console-controls .button { min-height: 2.75rem; padding: .55rem .8rem; font-size: .78rem; }
+.serial-console-filter { flex: 1 1 11rem; }
+.serial-console-status { margin: .65rem 0 !important; overflow-wrap: anywhere; }
+.serial-console-log { max-height: min(44vh, 22rem); min-height: 8rem; overflow: auto; margin: .65rem 0 0; border-radius: .75rem; background: #191a18; padding: .8rem; color: #f6f4ec; font: .75rem/1.5 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.serial-console-limit { margin-top: .55rem !important; font-size: .72rem !important; }
 
 .tools-section { padding-top: 25px; }
 .book-tools-shell { overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--paper-light); }

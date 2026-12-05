@@ -1,4 +1,5 @@
 import { zipSync, unzipSync, type Zippable } from "fflate";
+import { repackArchive } from "./archiveCompression";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
@@ -248,7 +249,6 @@ async function convert(req: ConvertRequest): Promise<void> {
   const imageInput = isImage(req.file.name);
   const epubInput = /\.epub$/i.test(req.file.name);
   const pdfInput = /\.pdf$/i.test(req.file.name);
-  if (epubInput && !["XTC", "XTCH"].includes(req.format)) throw new Error("Hub-compatible EPUB import currently exports XTC or XTCH only.");
   if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");
   let files: Record<string, Uint8Array> = {};
   let entries: Array<[string, Uint8Array]> | undefined;
@@ -257,7 +257,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   else if (epubInput) {
     assertZipBounds(input);
     files = unzipSync(input);
-    entries = readImagePagesFromEpub(files);
+    if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files);
   }
   else if (pdfInput) {
     if (req.format === "CBZ" || req.format === "COMPRESS") {
@@ -273,9 +273,9 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   const title = req.title.trim() || req.file.name.replace(/\.[^.]+$/, "");
   if (req.format === "COMPRESS") {
-    const out = zipSync(files, { level: 9 });
-    const buffer = copyArrayBuffer(out);
-    send({ id: req.id, type: "result", name: safeName(title) + "_compressed.zip", mime: "application/zip", bytes: buffer, details: { compressionOnly: true } }, [buffer]);
+    const result = repackArchive(input, files, req.file.name, title);
+    const buffer = copyArrayBuffer(result.bytes);
+    send({ id: req.id, type: "result", name: result.name, mime: result.mime, bytes: buffer, details: result.details }, [buffer]);
     return;
   }
   entries ??= sortedImages(files);

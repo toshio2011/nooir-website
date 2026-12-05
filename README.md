@@ -1,6 +1,6 @@
 # Nooir — Your reading ecosystem
 
-This repository contains the official Nooir website and the early Nooir Tools Web Edition. The site is a static React + TypeScript + Vite app intended for GitHub Pages.
+This repository contains the official Nooir website, Nooir Tools Web Edition and the synthetic Device Companion workspaces. The site is a static React + TypeScript + Vite app intended for GitHub Pages.
 
 ## Develop
 
@@ -22,13 +22,15 @@ The compiled site is written to dist/. No GitHub Pages publishing workflow is en
 ## Current scope
 
 - Responsive home, installation guide, Nooir Hub links, device catalogue, release notes, guides, and the honest Web Emulator “Coming soon” state.
-- Read-only Web Serial ESP chip and partition-table diagnostics.
+- Read-only Web Serial ESP chip/partition diagnostics and a receive-only serial console with baud selection, pause/filter controls and bounded, sanitized log export.
 - Read-only Web Serial diagnostics and a gated esptool-js adapter. Manual BIN downloads are available independently with a local exact-size/SHA-256 comparison against GitHub release metadata. Authenticated flashing remains locked because the common signed manifest, trusted key, and accepted device-specific install/recovery plans have not been supplied.
 - Local raster images and CBZ/ZIP archives, image-only EPUB imports, and raster PDF pages in the local converter. Output options include XTC, XTCH, EPUB 2/3, CBZ and ZIP compression-only. A session Activity Queue supports progress and cancellation; finished XTC/XTCH files can be inspected locally.
 - A Nooir Resources section with an empty versioned metadata catalog and planned same-origin HTTPS routes. C3 must approve the package format, compatibility, authenticity and install contracts before the site publishes resources.
 - Public CORS-enabled article or manually pasted novel chapter URLs to reflowable EPUB 2/3. Fetches omit credentials and remain in the browser.
 
-The browser edition is an initial slice. Implemented conversion paths have not yet passed shared Hub/browser golden-output comparisons, so they are prototypes rather than parity-complete features. Text EPUB rendering, Hub PDF behavior, automatic web chapter discovery, image extraction from web pages, manga panel detection/splitting, Panel Auto Fit, Context Peek, full-page overview, and the remaining Hub settings are incomplete. See [Nooir Tools Web Edition](docs/NOOIR_TOOLS_WEB_EDITION.md) for the evidence gates.
+The verified conversion subset has Android/Chromium golden parity on synthetic raster and panel fixtures. Broader EPUB and CBZ writer compatibility, text-based EPUB conversion, PDF parity and Hub smart image-page compression remain incomplete. Compression-only preserves archive member bytes and valid EPUB packaging; it does not claim Hub smart-compression parity. See [Nooir Tools Web Edition](docs/NOOIR_TOOLS_WEB_EDITION.md) and [validation evidence](docs/TESTING.md).
+
+Companion Bookshelf, journal, metadata and settings are synthetic or browser-local. The upstream device API/transport proposal is still awaiting master/C3 review. USB diagnostics are read-only, flash and recovery writes remain locked, and the private phone preview requires an HTTP preview portal that this environment does not currently expose. See the [device communication proposal](docs/DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md), [Device Toolkit roadmap](docs/DEVICE_TOOLKIT_ROADMAP.md), and [upstream toolkit audit](docs/DEVICE_TOOLKIT_UPSTREAM_AUDIT.md).
 
 ## Safety and privacy
 

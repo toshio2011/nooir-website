@@ -862,6 +862,49 @@ test("mobile navigation opens and reaches the converter", async ({ page }) => {
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
 });
 
+test("USB serial console bounds, filters, pauses and downloads sanitized mock logs", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
+    Object.defineProperty(navigator, "serial", {
+      configurable: true,
+      value: { requestPort: async () => ({
+        open: async () => undefined,
+        close: async () => undefined,
+        readable: new ReadableStream<Uint8Array>({ start(value) { controller = value; } }),
+      }) },
+    });
+    Object.defineProperty(window, "__pushSerialMock", {
+      value: (text: string) => controller?.enqueue(new TextEncoder().encode(text)),
+    });
+  });
+  await openInstaller(page);
+  await page.getByText("Read-only USB serial console").click();
+  await page.getByRole("button", { name: "Connect receive-only" }).click();
+  const log = page.getByRole("log", { name: "Sanitized serial output" });
+  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("BOOT start\nSSID: private network\n"));
+  await expect(log).toContainText("[redacted device detail]");
+  await page.getByLabel("Filter serial log").fill("BOOT");
+  await expect(log).toContainText("BOOT start");
+  await expect(log).not.toContainText("redacted");
+  await page.getByRole("button", { name: "Pause capture" }).click();
+  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("discarded while paused\n"));
+  await page.waitForTimeout(30);
+  await expect(log).not.toContainText("discarded while paused");
+  await page.getByRole("button", { name: "Resume capture" }).click();
+  await page.getByLabel("Filter serial log").fill("ERROR");
+  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("ERROR after resume\n"));
+  await expect(log).toContainText("ERROR after resume");
+  await page.locator(".serial-console-card").screenshot({ path: "docs/screenshots/device-toolkit-serial-console-mobile.png" });
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download sanitized log" }).click();
+  const download = await downloadWait;
+  const content = await readFile(await download.path()!, "utf8");
+  expect(content).toContain("[redacted device detail]");
+  expect(content).not.toContain("private network");
+  expect(content).not.toContain("discarded while paused");
+});
+
 test("mock bookshelf, journal and settings preserve device-shaped state locally", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
@@ -1224,6 +1267,32 @@ test("compression-only preserves archive members byte-for-byte", async ({ page }
   const path = await download.path();
   const expanded = unzipSync(new Uint8Array(await readFile(path!)));
   expect([...expanded["assets/readme.bin"]!]).toEqual([...original]);
+});
+
+test("compression-only keeps a text EPUB valid and preserves every member", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("COMPRESS");
+  const encoder = new TextEncoder();
+  const members = {
+    mimetype: encoder.encode("application/epub+zip"),
+    "META-INF/container.xml": encoder.encode("container metadata"),
+    "OPS/book.opf": encoder.encode("package metadata ".repeat(200)),
+    "OPS/chapter.xhtml": encoder.encode("A text-only EPUB chapter. ".repeat(300)),
+  };
+  const archive = zipSync({ mimetype: [members.mimetype, { level: 0 }], ...Object.fromEntries(Object.entries(members).filter(([name]) => name !== "mimetype")) }, { level: 0 });
+  await page.locator("#converter-files").setInputFiles({ name: "text-book.epub", mimeType: "application/epub+zip", buffer: Buffer.from(archive) });
+  const waitDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await waitDownload;
+  expect(download.suggestedFilename()).toBe("text-book_compressed.epub");
+  const bytes = new Uint8Array(await readFile(await download.path()!));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  expect(view.getUint32(0, true)).toBe(0x04034b50);
+  expect(new TextDecoder().decode(bytes.subarray(30, 30 + view.getUint16(26, true)))).toBe("mimetype");
+  expect(view.getUint16(8, true)).toBe(0);
+  const expanded = unzipSync(bytes);
+  expect(Object.keys(expanded)).toEqual(Object.keys(members));
+  for (const [name, member] of Object.entries(members)) expect([...expanded[name]!]).toEqual([...member]);
 });
 
 test("extracts manually supplied public CORS pages into a local EPUB", async ({ page }) => {
