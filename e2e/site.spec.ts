@@ -630,54 +630,66 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
 });
 
-test("mobile row-by-row settings export Android-matched X4 XTCH pages", async ({ page }) => {
+test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }) => {
   test.setTimeout(60_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
     cases: Array<{
-      id: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
+      id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
       dither: boolean; renderAlgorithm: string;
       outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
       normalizedBookSha256: string;
     }>;
   };
-  const golden = matrix.cases.find((item) => item.id === "row-grid-x4-xtch-rtl-autofit")!;
-  const png = await readFile(new URL("../tests/fixtures/hub-panel-grid-v1.png", import.meta.url));
-  await page.setViewportSize({ width: 390, height: 844 });
-  await openTools(page);
-  await page.locator("button.mobile-settings-launch").click();
-  const settings = page.getByRole("dialog", { name: "Conversion settings" });
-  await settings.locator("summary").click();
-  await settings.getByLabel("Panel mode").selectOption("ROW_BY_ROW");
-  await expect(settings.getByLabel("Context Peek")).toBeDisabled();
-  await settings.getByLabel("Keep chapter opening page whole").uncheck();
+  const goldens = ["row-grid-x4-xtch-rtl-autofit", "row-inner-recovery-x4-xtch", "row-textured-x4-xtch-rtl-autofit"]
+    .map((id) => matrix.cases.find((item) => item.id === id)!);
   const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
   await mkdir(screenshotDirectory, { recursive: true });
-  await page.screenshot({ path: new URL("nooir-tools-mobile-row-settings.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
-  await settings.getByRole("button", { name: "Done" }).click();
-  await page.locator("#converter-title").fill(golden.id);
-  await page.locator("#converter-files").setInputFiles({ name: "hub-panel-grid-v1.png", mimeType: "image/png", buffer: png });
-  const toolsShell = page.locator(".book-tools-shell");
-  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
-  await expect(toolsShell).toBeInViewport();
-  await expect(page.locator(".mobile-action-bar")).toBeVisible();
-  await page.getByRole("button", { name: "Convert next item" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
-  const downloadWait = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Save converted file" }).click();
-  const download = await downloadWait;
-  expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
-  const path = await download.path();
-  const book = new Uint8Array(await readFile(path!));
-  expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });
-  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
-  const table = Number(view.getBigUint64(24, true));
-  const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, index) => {
-    const at = table + index * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
-    return { index, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
-  });
-  expect(pageHashes).toEqual(golden.outputPages);
-  const canonical = book.slice(); canonical.fill(0, 296, 300);
-  expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
+  for (const [index, golden] of goldens.entries()) {
+    const png = await readFile(new URL(`../tests/fixtures/${golden.source}`, import.meta.url));
+    if (index > 0) await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openTools(page);
+    await page.locator("button.mobile-settings-launch").click();
+    const settings = page.getByRole("dialog", { name: "Conversion settings" });
+    const advanced = settings.locator("details").first();
+    if (!(await advanced.evaluate((element) => (element as HTMLDetailsElement).open))) {
+      await advanced.locator("summary").click();
+    }
+    await settings.getByLabel("Panel mode").selectOption("ROW_BY_ROW");
+    await expect(settings.getByLabel("Context Peek")).toBeDisabled();
+    await settings.getByLabel("Keep chapter opening page whole").uncheck();
+    if (index === 0) {
+      await page.screenshot({ path: new URL("nooir-tools-mobile-row-settings.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
+    }
+    await settings.getByRole("button", { name: "Done" }).click();
+    await page.locator("#converter-title").fill(golden.id);
+    await page.locator("#converter-files").setInputFiles({ name: golden.source, mimeType: "image/png", buffer: png });
+    const toolsShell = page.locator(".book-tools-shell");
+    await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+    await expect(toolsShell).toBeInViewport();
+    await expect(page.locator(".mobile-action-bar")).toBeVisible();
+    await page.getByRole("button", { name: "Convert next item" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
+    if (golden.id === "row-inner-recovery-x4-xtch") {
+      await page.locator(".conversion-preview").screenshot({ path: new URL("nooir-tools-mobile-row-recovery-preview.png", screenshotDirectory).pathname, animations: "disabled" });
+    }
+    const downloadWait = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Save converted file" }).click();
+    const download = await downloadWait;
+    expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
+    const path = await download.path();
+    const book = new Uint8Array(await readFile(path!));
+    expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });
+    const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+    const table = Number(view.getBigUint64(24, true));
+    const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, pageIndex) => {
+      const at = table + pageIndex * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+      return { index: pageIndex, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
+    });
+    expect(pageHashes).toEqual(golden.outputPages);
+    const canonical = book.slice(); canonical.fill(0, 296, 300);
+    expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
+  }
 });
 
 test("matches Android inner-row recovery pixels, coordinates, order and XTCH pages", async ({ page }) => {
