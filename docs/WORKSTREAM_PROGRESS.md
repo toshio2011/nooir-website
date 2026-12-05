@@ -1,7 +1,7 @@
 # Nooir Website Workstream Progress
 
-**Updated:** 2026-12-05 UTC  
-**Branch:** `codex/nooir-tools-parity`  
+**Updated:** 2026-12-05 06:45 UTC
+**Branch:** `codex/nooir-tools-parity`
 **Phase:** local-only e-reader companion expansion and secure transport proposal
 
 ## Current task and development phase
@@ -32,10 +32,11 @@ Continue the official website roadmap independently of firmware implementation. 
 - Full Chromium run still measures exact Android Bitmap/Canvas output parity: **0 / 384,000** page pixels differ. The pinned Hub desktop Java2D comparison remains platform-specific at **99,102 / 384,000** differing pixels (maximum shade difference 85); it is recorded separately and not described as Android parity.
 - Screenshots contain only generated data: [mobile Bookshelf](screenshots/nooir-bookshelf-mobile.png), [mobile Reading Journal](screenshots/nooir-reading-journal-mobile.png), [mobile device manager](screenshots/nooir-device-manager-mobile.png), [Nooir Tools portrait](screenshots/nooir-tools-mobile-portrait.png), and [Nooir Tools landscape](screenshots/nooir-tools-mobile-landscape.png). Existing Hub/Android raster and inner-panel recovery screenshots remain in the same directory.
 - Local `npm run test:webkit` could not launch because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is missing. The earlier WebKit CI emulation run [47480664139](https://github.com/toshio2011/nooir-website/actions/runs/47480664139) passed before this companion checkpoint; it is not evidence for the latest code or a physical iPhone. A current supported-browser CI run is still needed.
+- GitHub Actions validation for commit `539d75f` is running at [47490442608](https://github.com/toshio2011/nooir-website/actions/runs/47490442608); it is not counted as passed until completion.
 
 ## Unpublished changes
 
-At report time, this checkpoint is in the local worktree and has not yet been pushed. It includes the companion API/screens, Nooir Tools simulated handoff, contract proposal, updated test evidence and screenshots. No private archive, credential, real firmware image or copyrighted test book was added.
+Implementation and evidence are published to `codex/nooir-tools-parity` at [`539d75f`](https://github.com/toshio2011/nooir-website/commit/539d75f8847c29819fa325014fdde172c5a7745f). There are no unpublished source changes in this checkpoint. No private archive, credential, real firmware image or copyrighted test book was added.
 
 ## Remaining roadmap items and blockers
 
