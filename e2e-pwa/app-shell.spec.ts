@@ -43,7 +43,16 @@ test("updates the local app shell and reopens offline without caching user conte
   expect(offlineResponse?.status()).toBe(200);
   expect(offlineResponse?.fromServiceWorker()).toBe(true);
   await expect(page.getByRole("link", { name: "Open book tools" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Resources" })).toBeAttached();
+  const menuButton = page.getByRole("button", { name: "Open navigation" });
+  const resourcesLink = page.getByRole("link", { name: "Resources" });
+  if (await menuButton.isVisible()) {
+    await menuButton.click();
+    await expect(menuButton).toHaveAttribute("aria-expanded", "true");
+  }
+  await expect(resourcesLink).toBeVisible();
+  await resourcesLink.click();
+  await expect(page).toHaveURL(/#resources$/);
+  await expect(page.locator("#resources")).toBeAttached();
   await expect(page.locator("#tools")).toBeAttached();
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();

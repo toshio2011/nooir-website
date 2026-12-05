@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 20:11 UTC
+**Updated:** 2026-12-05 20:16 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** diagnosing WebKit offline-PWA failure; continuing mobile reliability and converter parity; Device Toolkit remains read-only
+**Phase:** correcting offline PWA mobile-navigation test and awaiting WebKit validation; continuing converter parity; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** surface the failing WebKit offline-PWA assertion, then fix and revalidate it while continuing mobile reliability and Hub parity.
-- **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)).
-- **Unpublished changes:** add Playwright's GitHub reporter to expose assertion details from the WebKit PWA CI step.
-- **Validation:** three memory runs on Chromium **156.0.8078.79** used a deterministic 100-page PDF. Desktop produced a verified **28.51 MB** EPUB with 100 images; post-URL-expiry heap was **57.4 MiB** from **19.2 MiB** baseline, then fell to **17.5 MiB** after Clear queue and forced GC. Mobile Discard reduced heap from **50.8 MiB** peak to **18.9 MiB** after GC (baseline **20.1 MiB**). Production build, syntax check and diff check passed on `206d427`.
-- **Blockers and environment:** WebKit CI [47563497170](https://github.com/toshio2011/nooir-website/actions/runs/47563497170) passed its mobile layout step and failed the offline PWA step, but check annotations contain only a generic exit-code failure and the diagnostics artifact returns HTTP 403. No local Playwright browser installation is available in this environment; physical iPhone is unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
+- **Current task:** verify the offline PWA's collapsed mobile navigation and accessible Resources path in WebKit CI.
+- **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)); WebKit PWA failure annotations ([cbcb293](https://github.com/toshio2011/nooir-website/commit/cbcb293)).
+- **Unpublished changes:** update the offline PWA test to open the collapsed mobile menu before locating Resources, while retaining a desktop navigation path.
+- **Validation:** GitHub annotations from [47564062579](https://github.com/toshio2011/nooir-website/actions/runs/47564062579) pinpointed a test-only hidden-link assumption after offline reload. The updated PWA Chromium test passes **1/1** on Chromium **156.0.8078.79**; WebKit validation for the correction is pending. The published CI reporter change is `cbcb293`.
+- **Blockers and environment:** physical iPhone remains unvalidated and no local Playwright browser installation is available; GitHub CI is the WebKit runner. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** read the next WebKit PWA check annotations, fix the first failing offline assertion, rerun WebKit PWA/mobile checks, then continue converter parity. Device communication and physical acceptance remain separate gates.
+- **Next steps:** publish the PWA test correction and confirm GitHub's WebKit PWA/mobile checks. If they pass, continue converter parity and interrupted-workflow coverage; device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -57,7 +57,7 @@
 
 ## Unpublished changes and blockers
 
-- Memory measurement is published in `206d427`; Clear queue returns post-GC document heap near baseline after desktop download URL expiry. The PWA reporter change is unpublished. Across 36 compression cases, member order/non-image contents, selected JPEG bytes and lossless PNG pixels match Android, while whole archive lengths differ by **41–1,176 bytes**. Keep compression disabled until encoder/container differences are resolved or accepted. WebKit PWA also failed in `47563497170`; test-level cause remains unavailable because logs/artifact return HTTP 403. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
+- Memory measurement is published in `206d427`; the CI annotation reporter is published in `cbcb293`. The hidden-link PWA test correction is unpublished. Across 36 compression cases, member order/non-image contents, selected JPEG bytes and lossless PNG pixels match Android, while whole archive lengths differ by **41–1,176 bytes**. Keep compression disabled until encoder/container differences are resolved or accepted. WebKit run `47564062579` confirmed the hidden-link locator caused the offline-PWA failure; the corrected test is awaiting CI. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -69,7 +69,7 @@
 
 1. Continue mobile interrupted-workflow and memory-pressure validation; preserve explicit Clear queue behavior for releasing source and preview references.
 2. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
-3. Diagnose and resolve the WebKit PWA failure through GitHub check annotations.
+3. Validate the navigation test correction in WebKit CI and record physical-iPhone status separately.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
