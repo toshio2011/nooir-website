@@ -41,6 +41,11 @@ describe("local checksummed backup container foundation", () => {
     expect(inspected.manifest.device.modelId).toBe("x4");
   });
 
+  it("records when a capture used expiring browser temporary storage", async () => {
+    const container = await createBackupContainer({ ...input("personal-data", [dataSegment()]), temporaryStorageUsed: true });
+    await expect(inspectBackupContainer(container)).resolves.toMatchObject({ manifest: { privacy: { browserStorageWritten: true } } });
+  });
+
   it("requires exact detected bounds and table-matching partition backup ranges", async () => {
     const bytes = new Uint8Array(partition.size);
     const exactPartition: BackupSegmentSource = {

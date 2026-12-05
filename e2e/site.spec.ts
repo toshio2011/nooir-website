@@ -1456,3 +1456,88 @@ test("mobile book workflow supports portrait, landscape, preview gestures, save 
   await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-landscape.png", import.meta.url).pathname, animations: "disabled" });
   await context.close();
 });
+
+test("temporary backup chunks resume only in the same tab and diagnostic scope, then expire", async ({ page }) => {
+  await page.goto("/");
+  const created = await page.evaluate(async () => {
+    const loadSourceModule = (specifier: string) => import(specifier);
+    const { createBackupResumeVault } = await loadSourceModule("/src/installer/backupResumeVault.ts");
+    const { referenceLayouts } = await loadSourceModule("/src/installer/partition.ts") as {
+      referenceLayouts: Array<{ id: string; entries: Array<{ type: number; subtype: number; offset: number; size: number; label: string }> }>;
+    };
+    const profile = referenceLayouts.find((entry) => entry.id === "x4-crosspoint")!;
+    const device = {
+      modelId: "x4", identitySource: "read-only-diagnostic", chipName: "ESP32-C3", selectedModelMatchesLayout: true,
+      boardRevision: "x4-rev-fixture", firmwareIdentity: "folio-nooir-fixture", flashSizeBytes: 0x1000000,
+      layoutId: "x4-crosspoint", partitionTableSha256: "a".repeat(64),
+      partitions: profile.entries.map((entry) => ({ ...entry, flags: 0 })),
+    } as const;
+    const scope = { kind: "firmware-partition" as const, range: { flashOffset: 0x9000, partitionLabel: "nvs" }, byteLength: 0x5000 };
+    const context = { sessionStorage, device, deviceIdentityToken: "b".repeat(64), scope, acceptTemporaryLocalStorage: true, ttlMs: 60_000 };
+    const databaseName = `nooir-resume-e2e-${crypto.randomUUID()}`;
+    const vault = createBackupResumeVault({ databaseName, now: () => 1_800_000_000_000 });
+    const blocked = await vault.create({ ...context, acceptTemporaryLocalStorage: false }).then(() => false, () => true);
+    const session = await vault.create(context);
+    const state = await session.append(new Uint8Array([11, 22, 33, 44, 55]));
+    const open = indexedDB.open(databaseName);
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    const rawChunk = await new Promise<{ ciphertext: number[]; keyExtractable: boolean }>((resolve, reject) => {
+      const transaction = database.transaction(["chunks", "sessions"], "readonly");
+      const chunkRequest = transaction.objectStore("chunks").get([session.id, 0]);
+      const sessionRequest = transaction.objectStore("sessions").get(session.id);
+      transaction.oncomplete = () => resolve({ ciphertext: [...new Uint8Array(chunkRequest.result.ciphertext)], keyExtractable: sessionRequest.result.key.extractable });
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+    await vault.close();
+    return { id: session.id, databaseName, state, blocked, tabSessionId: sessionStorage.getItem("nooir.backup.resume.tab-session.v1"), rawChunk };
+  });
+
+  expect(created.blocked).toBe(true);
+  expect(created.state.completedBytes).toBe(5);
+  expect(created.rawChunk.ciphertext).not.toEqual([11, 22, 33, 44, 55]);
+  expect(created.rawChunk.keyExtractable).toBe(false);
+  expect(created.tabSessionId).toMatch(/^[a-f0-9]{32}$/);
+
+  await page.reload();
+  const resumed = await page.evaluate(async ({ id, databaseName, tabSessionId }) => {
+    const loadSourceModule = (specifier: string) => import(specifier);
+    const { createBackupResumeVault } = await loadSourceModule("/src/installer/backupResumeVault.ts");
+    const { referenceLayouts } = await loadSourceModule("/src/installer/partition.ts") as {
+      referenceLayouts: Array<{ id: string; entries: Array<{ type: number; subtype: number; offset: number; size: number; label: string }> }>;
+    };
+    const profile = referenceLayouts.find((entry) => entry.id === "x4-crosspoint")!;
+    const device = {
+      modelId: "x4", identitySource: "read-only-diagnostic", chipName: "ESP32-C3", selectedModelMatchesLayout: true,
+      boardRevision: "x4-rev-fixture", firmwareIdentity: "folio-nooir-fixture", flashSizeBytes: 0x1000000,
+      layoutId: "x4-crosspoint", partitionTableSha256: "a".repeat(64),
+      partitions: profile.entries.map((entry) => ({ ...entry, flags: 0 })),
+    } as const;
+    const scope = { kind: "firmware-partition" as const, range: { flashOffset: 0x9000, partitionLabel: "nvs" }, byteLength: 0x5000 };
+    const context = { sessionStorage, device, deviceIdentityToken: "b".repeat(64), scope, acceptTemporaryLocalStorage: true, ttlMs: 60_000 };
+    let now = 1_800_000_000_000;
+    const vault = createBackupResumeVault({ databaseName, now: () => now });
+    const session = await vault.resume(id, context);
+    const state = await session.state();
+    const bytes = [...await session.readChunk(0)];
+    const wrongDeviceRejected = await vault.resume(id, { ...context, deviceIdentityToken: "c".repeat(64) }).then(() => false, () => true);
+    sessionStorage.setItem("nooir.backup.resume.tab-session.v1", "d".repeat(32));
+    const wrongTabRejected = await vault.resume(id, context).then(() => false, () => true);
+    sessionStorage.setItem("nooir.backup.resume.tab-session.v1", tabSessionId);
+    now += 60_001;
+    const expiredCount = await vault.clearExpired();
+    const expiredRejected = await vault.resume(id, context).then(() => false, () => true);
+    await vault.close();
+    return { state, bytes, wrongDeviceRejected, wrongTabRejected, expiredCount, expiredRejected };
+  }, { id: created.id, databaseName: created.databaseName, tabSessionId: created.tabSessionId! });
+
+  expect(resumed.state.completedBytes).toBe(5);
+  expect(resumed.bytes).toEqual([11, 22, 33, 44, 55]);
+  expect(resumed.wrongDeviceRejected).toBe(true);
+  expect(resumed.wrongTabRejected).toBe(true);
+  expect(resumed.expiredCount).toBe(1);
+  expect(resumed.expiredRejected).toBe(true);
+});

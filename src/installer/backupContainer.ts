@@ -55,6 +55,8 @@ export type BackupCaptureInput = {
   toolVersion: string;
   device: BackupDeviceIdentity;
   segments: BackupSegmentSource[];
+  /** True when this capture passed through encrypted, expiring browser temporary storage. */
+  temporaryStorageUsed?: boolean;
   signal?: AbortSignal;
   onProgress?: (progress: { segmentId: string; completedBytes: number; totalBytes: number }) => void;
 };
@@ -82,7 +84,7 @@ export type BackupManifest = {
   kind: BackupKind;
   device: BackupDeviceIdentity;
   integrity: { algorithm: "SHA-256"; scope: "manifest-and-each-payload-chunk"; authenticity: "none"; restorable: false };
-  privacy: { browserStorageWritten: false; networkUpload: false; mayContainCredentials: true; reviewBeforeSharing: true };
+  privacy: { browserStorageWritten: boolean; networkUpload: false; mayContainCredentials: true; reviewBeforeSharing: true };
   segments: BackupSegmentDescriptor[];
   chunks: BackupChunkDescriptor[];
   payloadBytes: number;
@@ -221,6 +223,18 @@ function validateCaptureScope(kind: BackupKind, device: BackupDeviceIdentity, se
   }
 }
 
+/** Reuse the container's exact range and profile checks before creating a resumable read journal. */
+export function validateFirmwareBackupRange(
+  kind: "firmware-full" | "firmware-partition",
+  device: BackupDeviceIdentity,
+  range: BackupRange,
+  byteLength: number,
+): void {
+  validateCaptureScope(kind, device, [{
+    id: "resume-range", name: "resumable firmware range", contentType: "application/octet-stream", byteLength, range,
+  }]);
+}
+
 function preflightPayload(segments: BackupSegmentDescriptor[]): void {
   let total = 0;
   let chunkCount = 0;
@@ -240,7 +254,7 @@ function manifestFromUnknown(value: unknown): BackupManifest {
   if (!isRecord(value.integrity) || value.integrity.algorithm !== "SHA-256" || value.integrity.scope !== "manifest-and-each-payload-chunk" || value.integrity.authenticity !== "none" || value.integrity.restorable !== false) {
     throw new Error("Backup integrity declaration is invalid.");
   }
-  if (!isRecord(value.privacy) || value.privacy.browserStorageWritten !== false || value.privacy.networkUpload !== false ||
+  if (!isRecord(value.privacy) || typeof value.privacy.browserStorageWritten !== "boolean" || value.privacy.networkUpload !== false ||
     value.privacy.mayContainCredentials !== true || value.privacy.reviewBeforeSharing !== true) throw new Error("Backup privacy declaration is invalid.");
   if (!isRecord(value.device) || !Array.isArray(value.segments) || !Array.isArray(value.chunks) || !isInteger(value.payloadBytes)) throw new Error("Backup manifest fields are incomplete.");
   const kind = value.kind;
@@ -278,7 +292,7 @@ function manifestFromUnknown(value: unknown): BackupManifest {
   return {
     format: "nooir-local-backup", formatVersion: 1, createdAt: value.createdAt, toolVersion: value.toolVersion,
     kind, device, integrity: { algorithm: "SHA-256", scope: "manifest-and-each-payload-chunk", authenticity: "none", restorable: false },
-    privacy: { browserStorageWritten: false, networkUpload: false, mayContainCredentials: true, reviewBeforeSharing: true },
+    privacy: { browserStorageWritten: value.privacy.browserStorageWritten, networkUpload: false, mayContainCredentials: true, reviewBeforeSharing: true },
     segments, chunks, payloadBytes,
   };
 }
@@ -327,7 +341,7 @@ export async function createBackupContainer(input: BackupCaptureInput, cryptoPro
     format: "nooir-local-backup", formatVersion: 1, createdAt, toolVersion: input.toolVersion, kind: input.kind,
     device,
     integrity: { algorithm: "SHA-256", scope: "manifest-and-each-payload-chunk", authenticity: "none", restorable: false },
-    privacy: { browserStorageWritten: false, networkUpload: false, mayContainCredentials: true, reviewBeforeSharing: true },
+    privacy: { browserStorageWritten: input.temporaryStorageUsed === true, networkUpload: false, mayContainCredentials: true, reviewBeforeSharing: true },
     segments: descriptors, chunks, payloadBytes,
   };
   const manifestBytes = new TextEncoder().encode(canonicalManifestPayload(manifest));
