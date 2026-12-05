@@ -1,8 +1,19 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 17:29 UTC
+**Updated:** 2026-12-05 17:44 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** EPUB/CBZ format bounds and archive parity; Device Toolkit remains read-only
+**Phase:** EPUB/CBZ worker parity and mobile browser validation; Device Toolkit remains read-only
+
+## Latest checkpoint
+
+- **Current task:** extend conversion parity coverage across multi-spine EPUB import, irregular raster dimensions, long-strip slicing, and actual exported CBZ pages.
+- **Completed locally:** shared synthetic fixture proves manifest order is ignored in favor of EPUB spine order; browser decode preserves source dimensions; Hub splits the tall page into three frames; exported 480 × 800 page pixels preserve the ordered gray values.
+- **Unpublished changes:** the Chromium end-to-end and WebKit worker tests now share this fixture. No converter or production UI code changed.
+- **Validation:** Chromium E2E **40/40**, including the new test; `npm run build` passed; targeted new Chromium test passed **1/1**. The full run refreshed tracked synthetic screenshots; local logs/traces are still not separately archived. GitHub WebKit run [47548242564](https://github.com/toshio2011/nooir-website/actions/runs/47548242564) passed the previous **5-test** set with bounds tests. The added sixth WebKit case is parsed by Playwright but awaits CI execution.
+- **Blockers and environment:** Cloud has no WebKit binary (local browser downloads return HTTP 403), no HTTP preview portal, and no physical iPhone. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches the Android reference exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
+- **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
+- **Next steps:** publish this test checkpoint, review its WebKit CI result, then validate chapter-bookmark mapping, cancellation/background interruption and larger inputs without changing Hub algorithms.
+- **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
 

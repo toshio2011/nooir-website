@@ -6,6 +6,8 @@ import { zipSync, unzipSync } from "fflate";
 import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
+import { readImagePagesFromEpub } from "../src/tools/epubImages";
+import { makeMultiSpineIrregularEpub, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
 
 type HubGolden = {
   hubCommit: string;
@@ -1423,6 +1425,53 @@ test("converts an image-led EPUB into a profile-sized Hub EPUB 3", async ({ page
   const view = new DataView(image.buffer, image.byteOffset, image.byteLength);
   expect([view.getUint32(16), view.getUint32(20)]).toEqual([480, 800]);
   expect(new TextDecoder().decode(archive["OEBPS/text/p00001.xhtml"])).toContain("../images/p00001.png");
+});
+
+test("converts multi-spine EPUB pages with irregular source dimensions in spine order", async ({ page }) => {
+  const epub = makeMultiSpineIrregularEpub();
+  const sourcePages = readImagePagesFromEpub(unzipSync(new Uint8Array(epub)));
+  expect(sourcePages.map(([name]) => name)).toEqual(multiSpineSourcePages.map((page) => page.name));
+  await page.addInitScript(() => {
+    localStorage.setItem("nooir-render-settings-v1", JSON.stringify({ dither: false, renderAlgorithm: "LEGACY" }));
+  });
+  await openTools(page);
+  const decodedSourceSizes = await page.evaluate(async (pages) => Promise.all(pages.map(async ({ name, base64 }) => {
+    const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/bmp" }));
+    const result = { name, width: bitmap.width, height: bitmap.height };
+    bitmap.close();
+    return result;
+  })), sourcePages.map(([name, bytes]) => ({ name, base64: Buffer.from(bytes).toString("base64") })));
+  expect(decodedSourceSizes).toEqual(multiSpineSourcePages);
+  await page.getByLabel("Output format").selectOption("CBZ");
+  await page.locator("#converter-files").setInputFiles({ name: "multi-spine-irregular.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
+  const downloadPromise = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("multi-spine-irregular.cbz");
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const pageNames = Object.keys(archive).filter((name) => name.startsWith("pages/"));
+  // Hub keeps the first source page whole, then splits this 2 × 7 long strip into three safe vertical slices.
+  expect(pageNames).toEqual([
+    "pages/p00001.png", "pages/p00002.png", "pages/p00003.png",
+    "pages/p00004.png", "pages/p00005.png", "pages/p00006.png",
+  ]);
+  const encoded = pageNames.map((name) => Buffer.from(archive[name]!).toString("base64"));
+  const pages = await page.evaluate(async (pngPages) => Promise.all(pngPages.map(async (base64) => {
+    const binary = atob(base64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not inspect the exported page.");
+    context.drawImage(bitmap, 0, 0);
+    const [red, green, blue] = context.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data;
+    const dimensions = [bitmap.width, bitmap.height];
+    bitmap.close();
+    return { dimensions, pixel: [red, green, blue] };
+  })), encoded);
+  expect(pages.map((item) => item.dimensions)).toEqual(Array.from({ length: pageNames.length }, () => [480, 800]));
+  expect(pages.map((item) => item.pixel)).toEqual(multiSpineOutputGray.map((gray) => [gray, gray, gray]));
 });
 
 test("converts an image-led EPUB into Hub CBZ with local images only", async ({ page }) => {
