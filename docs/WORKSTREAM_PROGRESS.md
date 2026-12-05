@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 12:45 UTC
+**Updated:** 2026-12-05 12:46 UTC
 
 **Branch:** `codex/nooir-tools-parity`
 
@@ -40,13 +40,13 @@
 
 - Test results and measured mock-capture timing are recorded in [TESTING.md](TESTING.md); the serial screenshot is tracked and synthetic. Detailed local test logs/traces are not archived separately.
 - Cloud Environment remains restricted and exposes SSH port 22 only; no HTTP portal is configured for the pending private phone preview.
-- Latest published source checkpoint: `9f43148127bf5d9cfb38c8c098fc8d72902a70b6` on `codex/nooir-tools-parity`; the progress report is at `a8c616c`. The archive-preflight changes and evidence above are currently uncommitted. Device safety evidence was sent to [Master issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7438082342). Detailed test logs/traces remain unarchived. No public deployment, production resource distribution, physical backup, flash write or recovery was performed.
+- Latest source checkpoint: `e414d8b3073a8726b69a772527f7dc863df9e861` on `codex/nooir-tools-parity`; archive-preflight code, tests and roadmap evidence are published. Device safety evidence was sent to [Master issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7438082342). Detailed test logs/traces remain unarchived. No uncommitted or unpublished changes remain in the worktree. No public deployment, production resource distribution, physical backup, flash write or recovery was performed.
 
 ## Next actions
 
 1. Continue large-archive resource measurements and Hub EPUB/CBZ writer and smart-compression parity with synthetic inputs.
 2. Integrate temporary chunks with a reviewed read-only capture source only after Master/C3 accept a unique device identity signal and exact read/reset contract.
 3. Keep mobile PWA and companion reliability work moving without introducing unauthenticated device APIs; no new screenshot was needed for these parser/storage-only changes.
-4. Publish this validated archive-preflight checkpoint on the assigned branch; no new device-contract response is requested by this converter change.
+4. Continue the next converter parity item after publishing this checkpoint; no new device-contract response is requested by this converter change.
 
 No approval is needed for local containers, fixtures or simulated browser tests. Owner-reviewed model contracts and physical acceptance remain prerequisites for live backup or any write/recovery action.
