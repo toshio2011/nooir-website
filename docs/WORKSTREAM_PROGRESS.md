@@ -1,6 +1,6 @@
 # Nooir Website Workstream Progress
 
-**Updated:** 2026-12-05 06:45 UTC
+**Updated:** 2026-12-05 06:46 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** local-only e-reader companion expansion and secure transport proposal
 
@@ -31,8 +31,8 @@ Continue the official website roadmap independently of firmware implementation. 
 - `VITE_BASE_PATH=/nooir-website/ npm run build`: passed for GitHub Pages path output.
 - Full Chromium run still measures exact Android Bitmap/Canvas output parity: **0 / 384,000** page pixels differ. The pinned Hub desktop Java2D comparison remains platform-specific at **99,102 / 384,000** differing pixels (maximum shade difference 85); it is recorded separately and not described as Android parity.
 - Screenshots contain only generated data: [mobile Bookshelf](screenshots/nooir-bookshelf-mobile.png), [mobile Reading Journal](screenshots/nooir-reading-journal-mobile.png), [mobile device manager](screenshots/nooir-device-manager-mobile.png), [Nooir Tools portrait](screenshots/nooir-tools-mobile-portrait.png), and [Nooir Tools landscape](screenshots/nooir-tools-mobile-landscape.png). Existing Hub/Android raster and inner-panel recovery screenshots remain in the same directory.
-- Local `npm run test:webkit` could not launch because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is missing. The earlier WebKit CI emulation run [47480664139](https://github.com/toshio2011/nooir-website/actions/runs/47480664139) passed before this companion checkpoint; it is not evidence for the latest code or a physical iPhone. A current supported-browser CI run is still needed.
-- GitHub Actions validation for commit `539d75f` is running at [47490442608](https://github.com/toshio2011/nooir-website/actions/runs/47490442608); it is not counted as passed until completion.
+- Local `npm run test:webkit` could not launch because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is missing. Current-code WebKit emulation passed in GitHub Actions run [47490442608](https://github.com/toshio2011/nooir-website/actions/runs/47490442608), including supported browser installation and mobile settings-sheet checks. It does not establish physical iPhone Safari acceptance.
+- GitHub Actions emitted a non-blocking Node.js 20 deprecation annotation for `actions/checkout@v4`, `actions/setup-node@v4` and `actions/upload-artifact@v4`, which were forced to Node.js 24 on the runner.
 
 ## Unpublished changes
 
@@ -50,7 +50,7 @@ Implementation and evidence are published to `codex/nooir-tools-parity` at [`539
 
 ## Blockers and workspace issues
 
-- Local WebKit browser download is unavailable in this workspace; the Playwright binary path above is absent. Earlier attempt to fetch the browser returned HTTP 403. The WebKit config now bypasses Vite's stale lock check, but local execution remains blocked by the absent binary.
+- Local WebKit browser download is unavailable in this workspace; the Playwright binary path above is absent. Earlier attempt to fetch the browser returned HTTP 403. The WebKit config now bypasses Vite's stale lock check, but local execution remains blocked by the absent binary. Current WebKit browser validation completed on GitHub Actions; physical iPhone validation is unavailable.
 - The browser-based development run displays GitHub releases as unavailable (`Failed to fetch`) in this environment. Release discovery fails closed and manual BIN download remains independently gated by verified metadata.
 - No physical reader or iPhone Safari is available. Chromium/Robolectric validation does not establish physical-device acceptance.
 - Environment versions: Node 24 LTS, npm 11, Python 3.12 and Git. Dependency lockfile remains `package-lock.json`.
