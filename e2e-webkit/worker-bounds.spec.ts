@@ -19,7 +19,7 @@ function archive(pageCount: number): number[] {
 
 async function workerError(page: Page, fileBytes: number[], fileName: string): Promise<string> {
   await page.goto("/");
-  return page.evaluate(async ({ zipBytes, name }) => {
+  return page.evaluate(async ({ zipBytes, name, manga }) => {
     const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
     try {
       return await new Promise<string>((resolve, reject) => {
@@ -33,14 +33,11 @@ async function workerError(page: Page, fileBytes: number[], fileName: string): P
           id: "webkit-bounds", action: "convert",
           file: new File([Uint8Array.from(zipBytes)], name, { type: "application/zip" }),
           device: "x4", format: "EPUB3", title: name, dither: false, renderAlgorithm: "THRESHOLD",
-          manga: {
-            ...mangaOptions,
-            layout: "PAGED", orientation: "PORTRAIT", panelMode: "OFF",
-          },
+          manga,
         });
       });
     } finally { worker.terminate(); }
-  }, { zipBytes: fileBytes, name: fileName });
+  }, { zipBytes: fileBytes, name: fileName, manga: mangaOptions });
 }
 
 test("WebKit rejects a 301-page archive before rasterization", async ({ page }) => {
