@@ -234,6 +234,9 @@ async function convert(req: ConvertRequest): Promise<void> {
   assertInputSize(req.file.size);
   if (!profiles[req.device]) throw new Error("Choose a Nooir Hub device profile.");
   if (!["XTC", "XTCH", "CBZ", "EPUB2", "EPUB3", "COMPRESS"].includes(req.format)) throw new Error("This output format is not available.");
+  if (req.format === "COMPRESS" && !/\.(epub|cbz|zip)$/i.test(req.file.name)) {
+    throw new Error("Compression only accepts ZIP, CBZ or EPUB archives; loose images and PDFs cannot be repacked.");
+  }
   const input = new Uint8Array(await req.file.arrayBuffer());
   const imageInput = isImage(req.file.name);
   const epubInput = /\.epub$/i.test(req.file.name);

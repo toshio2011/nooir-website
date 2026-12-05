@@ -1610,6 +1610,19 @@ test("compression-only preserves archive members byte-for-byte", async ({ page }
   expect([...expanded["assets/readme.bin"]!]).toEqual([...original]);
 });
 
+test("compression-only rejects a loose image instead of wrapping it in a ZIP", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("COMPRESS");
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  await page.locator("#converter-files").setInputFiles({ name: "loose-page.png", mimeType: "image/png", buffer: Buffer.from(png) });
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li small")).toContainText(/Compression only accepts ZIP, CBZ or EPUB archives/i);
+  expect(downloads).toEqual([]);
+});
+
 test("compression-only keeps a text EPUB valid and preserves every member", async ({ page }) => {
   await openTools(page);
   await page.getByLabel("Output format").selectOption("COMPRESS");
