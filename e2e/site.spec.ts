@@ -1328,6 +1328,34 @@ test("rejects a mismatched ZIP local header before archive expansion", async ({ 
   expect(downloaded).toEqual([]);
 });
 
+test("rejects a 301-page archive before raster conversion", async ({ page }) => {
+  await openTools(page);
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const entries = Object.fromEntries(Array.from({ length: 301 }, (_, index) => [`pages/${String(index + 1).padStart(4, "0")}.png`, png]));
+  const archive = zipSync(entries);
+  await page.locator("#converter-files").setInputFiles({ name: "too-many-pages.zip", mimeType: "application/zip", buffer: Buffer.from(archive) });
+  const downloaded: string[] = [];
+  page.on("download", (item) => downloaded.push(item.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li small")).toContainText(/more than 300 pages/i, { timeout: 15_000 });
+  expect(downloaded).toEqual([]);
+});
+
+test("stops an image archive before exceeding the 40-megapixel output budget", async ({ page }) => {
+  await openTools(page);
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const entries = Object.fromEntries(Array.from({ length: 105 }, (_, index) => [`pages/${String(index + 1).padStart(4, "0")}.png`, png]));
+  const archive = zipSync(entries);
+  await page.locator("#converter-files").setInputFiles({ name: "pixel-budget.zip", mimeType: "application/zip", buffer: Buffer.from(archive) });
+  const downloaded: string[] = [];
+  page.on("download", (item) => downloaded.push(item.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li small")).toContainText(/40 megapixel memory limit/i, { timeout: 45_000 });
+  expect(downloaded).toEqual([]);
+});
+
 test("cancels a PDF conversion without partial output or starting later queue items", async ({ page }) => {
   await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
