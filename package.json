@@ -11,6 +11,7 @@
     "test:watch": "vitest",
     "test:e2e": "playwright test",
     "test:pwa": "playwright test --config=pwa.playwright.config.ts",
+    "test:pwa:pages": "PWA_BASE_PATH=/nooir-website/ playwright test --config=pwa.playwright.config.ts",
     "test:pwa:webkit": "PWA_BROWSER=webkit playwright test --config=pwa.playwright.config.ts",
     "test:webkit": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit.playwright.config.ts",
     "test:webkit-smart-compression": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit-smart-compression.playwright.config.ts",

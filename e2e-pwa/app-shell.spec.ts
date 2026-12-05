@@ -5,7 +5,7 @@ test("updates the local app shell and reopens offline without caching user conte
   // Seed the previous release's shell namespace before the new worker installs.
   // Blocking the app bundle keeps the page on the same origin without registering it.
   await page.route("**/assets/*.js", (route) => route.abort());
-  await page.goto("/");
+  await page.goto("./");
   await page.evaluate(async () => {
     const previous = await caches.open("nooir-shell-v1");
     await previous.put(new URL("index.html", location.href), new Response("previous shell"));
@@ -13,7 +13,7 @@ test("updates the local app shell and reopens offline without caching user conte
   await page.unroute("**/assets/*.js");
 
   await page.route("https://api.github.com/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
-  await page.goto("/");
+  await page.goto("./");
   await expect(page).toHaveTitle(/Nooir/);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
@@ -39,7 +39,7 @@ test("updates the local app shell and reopens offline without caching user conte
 
   await page.unroute("https://api.github.com/**");
   await context.setOffline(true);
-  const offlineResponse = await page.goto("/");
+  const offlineResponse = await page.goto("./");
   expect(offlineResponse?.status()).toBe(200);
   expect(offlineResponse?.fromServiceWorker()).toBe(true);
   await expect(page.getByRole("link", { name: "Open book tools" })).toBeVisible();

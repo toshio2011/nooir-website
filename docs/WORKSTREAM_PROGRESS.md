@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 18:25 UTC
+**Updated:** 2026-12-05 18:34 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** first-install offline PWA and local conversion; Device Toolkit remains read-only
+**Phase:** PWA offline validation across root and GitHub Pages base paths; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** make the first offline PWA session load the application and perform local conversion without an online reload.
-- **Completed and published:** pinned Hub archive chapter behavior (`cabe1c0`), CBZ-to-EPUB3 chapter navigation (`ab8fe92`), compression-only input validation (`181c892`), and retry from the Activity Queue for canceled/failed conversions (`37aa7c4`).
-- **Unpublished changes:** build-time Vite manifest generation now precaches versioned app JS/CSS/worker assets; the service worker matches root-path assets and ignores irrelevant `Vary` headers for its cache-first path. The PWA regression opens offline immediately, loads Nooir Tools and converts synthetic PNG and PDF files; it confirms no book/archive/firmware content entered the cache. CI now also runs this PWA test in WebKit on the supported GitHub runner.
-- **Validation:** PWA Chromium test passed **1/1** and its production build passed. WebKit run [47552416497](https://github.com/toshio2011/nooir-website/actions/runs/47552416497) succeeded for the preceding `37aa7c4` checkpoint; the new PWA WebKit step has not run yet. The selected Cloud machine still blocks local WebKit downloads with HTTP 403. Local logs/traces are not separately archived; Actions retains test artifacts.
-- **Blockers and environment:** Cloud has no local WebKit binary (browser downloads return HTTP 403), no HTTP preview portal, and no physical iPhone. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches the Android reference exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
+- **Current task:** validate first-install offline processing at both the root and GitHub Pages' `/nooir-website/` base path, then isolate the WebKit PWA CI failure.
+- **Completed and published:** pinned Hub archive chapter behavior (`cabe1c0`), CBZ-to-EPUB3 chapter navigation (`ab8fe92`), compression-only input validation (`181c892`), Activity Queue retry (`37aa7c4`), and root-hosted offline PWA precaching (`ad20611`).
+- **Unpublished changes:** a base-path preview server and Chromium PWA test for `/nooir-website/`; it checks worker scope and asset URLs, offline app startup, and synthetic PNG/PDF conversion without caching user files.
+- **Validation:** root PWA Chromium **1/1** and `/nooir-website/` PWA Chromium **1/1** passed; both runs built the production app. The precache is **35** JS/CSS/worker files totaling **2.75 MiB**. In WebKit run [47553715564](https://github.com/toshio2011/nooir-website/actions/runs/47553715564), the regular mobile WebKit tests passed, but the offline PWA step failed. Its artifact is uploaded; download from `productionresultssa14.blob.core.windows.net` returns HTTP 403 here, as do local Playwright WebKit browser downloads, so the failing assertion is unresolved.
+- **Blockers and environment:** WebKit PWA CI failure needs its unavailable uploaded trace/log to identify the failing step; Cloud cannot install WebKit because downloads return HTTP 403. No physical iPhone or HTTP preview portal is available. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches Android exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** publish the PWA precache fix and Chromium evidence, then review the supported WebKit PWA run. Continue mobile background/interruption and bounded-memory work independently. Device communication and physical acceptance remain separate gates.
+- **Next steps:** publish the `/nooir-website/` PWA harness and local evidence; diagnose the WebKit PWA failure when CI logs are accessible. Continue mobile background/interruption and bounded-memory work independently. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -54,7 +54,7 @@
 
 ## Unpublished changes and blockers
 
-- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Hub's ZIP chapter/cover mapping and current-code WebKit run passed (`cabe1c0`), EPUB navigation parity is published (`ab8fe92`), compression input validation (`181c892`), and queue retry (`37aa7c4`). The v3 PWA precache/offline conversion work remains unpublished pending Chromium/WebKit verification. Hub's grouped EPUB 3 mode needs upstream viewport review before web exposure; measured mobile heap usage, stock-reader behavior and larger inputs remain unverified.
+- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Hub's ZIP chapter/cover mapping (`cabe1c0`), EPUB navigation parity (`ab8fe92`), compression input validation (`181c892`), queue retry (`37aa7c4`), and root PWA precache (`ad20611`) are published. GitHub Pages subpath tests pass locally in Chromium; WebKit PWA failed in CI and its artifact cannot be retrieved from this environment. Hub's grouped EPUB 3 mode needs upstream viewport review before web exposure; measured mobile heap usage, stock-reader behavior and larger inputs remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -64,8 +64,8 @@
 
 ## Next steps
 
-1. Publish the PWA v3 precache and first-offline conversion checkpoint.
-2. Review GitHub WebKit PWA validation and address browser-specific differences.
+1. Publish the GitHub Pages base-path PWA harness and Chromium evidence.
+2. Diagnose and resolve the WebKit PWA failure when CI logs are accessible.
 3. Continue mobile background/interruption and mobile-sized memory validation using synthetic inputs.
 4. Extend archive chapter coverage across formats while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 5. Keep smart compression disabled until Android/browser candidate choices and complete book sizes match.

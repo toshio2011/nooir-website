@@ -3,6 +3,11 @@ import { existsSync } from "node:fs";
 
 const systemChromium = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
 const webkitMobile = process.env.PWA_BROWSER === "webkit";
+const pwaBasePath = process.env.PWA_BASE_PATH ?? "/";
+const viteBasePrefix = pwaBasePath === "/" ? "" : `VITE_BASE_PATH=${pwaBasePath} `;
+const previewCommand = pwaBasePath === "/"
+  ? "npm run preview -- --host 0.0.0.0 --port 4174 --strictPort --bypass-lock"
+  : "node scripts/preview-pwa-pages.mjs";
 
 export default defineConfig({
   testDir: "./e2e-pwa",
@@ -10,7 +15,7 @@ export default defineConfig({
   reporter: "list",
   timeout: 45_000,
   use: {
-    baseURL: "http://127.0.0.1:4174",
+    baseURL: `http://127.0.0.1:4174${pwaBasePath}`,
     browserName: webkitMobile ? "webkit" : "chromium",
     ...(webkitMobile ? {
       viewport: { width: 390, height: 844 },
@@ -22,8 +27,9 @@ export default defineConfig({
     }),
   },
   webServer: {
-    command: "npm run build && npm run preview -- --host 0.0.0.0 --port 4174 --strictPort --bypass-lock",
-    url: "http://127.0.0.1:4174",
+    command: `${viteBasePrefix}npm run build && ${previewCommand}`,
+    ...(pwaBasePath === "/" ? {} : { env: { PWA_BASE_PATH: pwaBasePath } }),
+    url: `http://127.0.0.1:4174${pwaBasePath}`,
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },
