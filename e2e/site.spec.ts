@@ -418,6 +418,47 @@ test("CBZ conversion preserves Hub archive chapter bookmarks and the root cover"
   expect(centerGrays).toEqual([255, 0, 85, 85, 170]);
 });
 
+test("EPUB output carries Hub archive chapter boundaries into navigation", async ({ page }) => {
+  const source = makeChapteredCbzArchive();
+  await page.goto("/");
+  const result = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<{ bytes: number[]; pageCount: number }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("EPUB chapter worker timed out.")), 20_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "epub-chapter-parity") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") {
+            clearTimeout(timeout);
+            resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), pageCount: event.data.details.pageCount });
+          }
+        });
+        worker.postMessage({
+          id: "epub-chapter-parity", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "reader-source.cbz", { type: "application/vnd.comicbook+zip" }),
+          device: "x4", format: "EPUB3", title: "Custom output title", dither: false, renderAlgorithm: "LEGACY",
+          manga: {
+            layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
+            orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF",
+            showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: true,
+            minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true,
+          },
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(source) });
+  expect(result.pageCount).toBe(5);
+  const archive = unzipSync(Uint8Array.from(result.bytes));
+  const nav = new TextDecoder().decode(archive["OEBPS/nav.xhtml"]);
+  expect(nav).toContain('<li><a href="text/p00001.xhtml">Cover</a></li>');
+  expect(nav).toContain('<li><a href="text/p00002.xhtml">reader-source</a></li>');
+  expect(nav).toContain('<li><a href="text/p00003.xhtml">chapter-a</a></li>');
+  expect(nav).toContain('<li><a href="text/p00005.xhtml">chapter-b</a></li>');
+  expect(nav).not.toContain("custom output title</li>");
+  expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain('page-progression-direction="rtl"');
+});
+
 test("matches Android Hub writer output across profile, format, order and settings combinations", async ({ page }) => {
   test.setTimeout(90_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
