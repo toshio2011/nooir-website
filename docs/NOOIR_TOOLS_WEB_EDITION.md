@@ -46,6 +46,7 @@ The source and output profiles are listed in [DEVICE-CATALOG.md](DEVICE-CATALOG.
 
 - Single input file: 128 MiB.
 - ZIP/CBZ declared expansion: 256 MiB and at most 1,200 entries.
+- Before `fflate` expands ZIP/CBZ/EPUB, preflight verifies the EOCD comment boundary, central-directory count/length, unique bounded names, supported single-disk/non-encrypted entries, local-header agreement, compressed-data and optional data-descriptor bounds, and non-overlapping member ranges. Self-extracting prefixes and ordinary streaming-writer descriptors are accepted; ZIP64 and split-disk archives are rejected. This only hardens archive parsing and does not change Hub conversion algorithms.
 - Raster book: at most 300 pages, at most 16 megapixels per decoded input image, and at most 40 megapixels of selected output canvases in total.
 - XTC/XTCH output: at most 256 MiB.
 - PDF: rendered page PNG buffers share the 256 MiB temporary-data bound.

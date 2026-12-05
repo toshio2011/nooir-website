@@ -1211,6 +1211,22 @@ test("reports a malformed local PDF without emitting output", async ({ page }) =
   expect(downloaded).toEqual([]);
 });
 
+test("rejects a mismatched ZIP local header before archive expansion", async ({ page }) => {
+  await openTools(page);
+  const archive = zipSync({ "001.png": new Uint8Array([1, 2, 3]) });
+  archive[30] ^= 0x01;
+  await page.locator("#converter-files").setInputFiles({
+    name: "broken.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(archive),
+  });
+  const downloaded: string[] = [];
+  page.on("download", (item) => downloaded.push(item.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li")).toContainText("Error", { timeout: 15_000 });
+  await expect(page.locator(".activity-list li small")).toContainText(/local header disagrees/i);
+  expect(downloaded).toEqual([]);
+});
+
 test("cancels a PDF conversion without partial output or starting later queue items", async ({ page }) => {
   await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
