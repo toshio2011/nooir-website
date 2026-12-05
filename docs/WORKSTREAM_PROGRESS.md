@@ -1,14 +1,14 @@
 # Nooir Website Workstream Progress
 
-**Updated:** 2026-12-05 08:21 UTC
+**Updated:** 2026-12-05 08:22 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** companion feature expansion, local-only workflows and secure transport review
 
 ## Current task and development phase
 
-Continue the companion roadmap and Nooir Hub converter parity independently. Live device operations, public deployment, resource distribution and firmware flashing remain disabled. This report records the unpublished delta after branch checkpoint `174afa7`.
+Continue the companion roadmap and Nooir Hub converter parity independently. Live device operations, public deployment, resource distribution and firmware flashing remain disabled. This checkpoint is published at [`5420c7e`](https://github.com/toshio2011/nooir-website/commit/5420c7e), succeeding branch checkpoint `174afa7`.
 
-## Unpublished changes
+## Newly published changes
 
 - Audited Folio Nooir at `ecdcecc6cb1e0ba13879494039ae4e7558a49900`. The report now distinguishes its actual read-only Library cover route, per-book Stats fields, exact To-Do actions and typed SettingsList from website-only data.
 - Added bounded, atomic bookshelf bulk editing for author, status, progress, rating, favorites, tags and collections. Selection persists across pages and is limited to 100 books; failed validation or browser storage writes roll the whole edit back.
@@ -39,7 +39,7 @@ Continue the companion roadmap and Nooir Hub converter parity independently. Liv
 
 ## Unarchived evidence and local environment issues
 
-- This checkpoint is not committed yet. Generated screenshots are modified in the working tree and will be committed with the implementation.
+- No current screenshot evidence is unarchived. Generated mobile screenshots are committed with this checkpoint; no private archive assets or copyrighted book fixtures were added.
 - Local WebKit Playwright download remains unavailable (`/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` absent; prior browser download returned HTTP 403). Current Chromium and prior CI WebKit evidence remain distinct.
 - The browser-based Vite run cannot fetch GitHub release metadata in this restricted environment; installer release discovery fails closed and manual firmware downloads remain separate from flashing.
 - Runtime: Node 24.22.3, npm 11.19.1, Python 3.12; dependency lockfile is preserved.
