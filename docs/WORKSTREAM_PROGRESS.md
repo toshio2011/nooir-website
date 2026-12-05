@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 17:21 UTC
+**Updated:** 2026-12-05 17:26 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** EPUB/CBZ archive-size parity; Device Toolkit remains read-only
+**Phase:** EPUB/CBZ format bounds and archive parity; Device Toolkit remains read-only
 
 ## Current work
 
@@ -17,6 +17,7 @@
 - A writer-to-import round trip found that the image-led EPUB parser incorrectly treated image alternative text as visible prose. It now keeps the page image and ignores `alt` as non-visible metadata while continuing to reject actual body prose. All five Hub-writer goldens round-trip through OPF spine order with page bytes unchanged.
 - Official EPUBCheck 5.4.0 accepts the website's default per-page EPUB 3 output and both EPUB 2 outputs (single-page and grouped) with no warnings. It reports missing viewport metadata in two XHTML pages for the Hub writer's non-default grouped EPUB 3 mode; the byte-matched mode is not exposed by the website.
 - A pinned ZIP-size baseline records Java and fflate archive lengths separately from member hashes. The browser output is 129 bytes smaller for CBZ and 193–218 bytes smaller across EPUB 2/3 cases. ZIP inspection explains the difference: Hub writes 8–10 16-byte data descriptors while fflate writes sizes into local headers; fflate's compressed members also total 57–65 bytes less. These effects reconcile each total delta exactly; no compression-level change has been made.
+- Added writer/import boundary tests for Hub's 65,535-page writer cap, EPUB 2's 512 KiB OPF limit and rejection of a 301-page image-led EPUB before conversion.
 - Fflate level-6 measurement is consistent with the website EPUB/CBZ writer setting; a repeated-byte fixture is 4 bytes in fflate versus 5 in Java `Deflater`. Compression-only repack uses level 9 and remains a separate unmeasured workflow. Smart compression remains unverified and disabled.
 - Published ZIP preflight (`e414d8b`) and the expiring encrypted backup journal (`9f43148`) remain in the assigned branch. The journal is not connected to live device reads or backup export.
 
@@ -30,6 +31,7 @@
 - `npm run test:hub-cbz-writer-parity`: pinned Hub `BookArchiveWriter.kt` passed with a **4-member** golden (49,756 bytes total). TypeScript CBZ writer parity tests passed **2/2**; Chromium worker CBZ test and selectable-format CBZ test passed **1/1 each**. Full Vitest passed **120/120 across 20 files** and production build passed.
 - `npm run test:hub-epub-writer-parity`: both pinned Hub writers generated five synthetic goldens totaling **407,972 bytes**; the browser matched entry order and every member size/SHA-256. EPUB writer unit tests passed **7/7**, including chapter grouping, page links, ZIP first-entry storage, malformed input and the Java-derived default identifier.
 - `npm run test:hub-cbz-writer-parity` and `npm run test:hub-epub-writer-parity` verify checked-in upstream archive-size files. Full Vitest passed **128/128 across 21 files** and production build passed; focused CBZ/EPUB writer checks passed **9/9**. A Python `zipfile` comparison accounted for all archive-size deltas using compressed-member sizes and Java data-descriptor flags.
+- The latest full Vitest passed **130/130 across 21 files**, production build passed and the focused writer/import boundary tests passed **16/16**. Tests cover archive limits before packaging and image-led EPUB page bounds.
 - Full Vitest passed **128/128 across 21 files**, production build passed, and targeted Chromium EPUB export/import checks passed **2/2**. EPUB 2/3 writer/import tests pass **12/12**. The PDF and image-led EPUB → EPUB3/CBZ source matrix passed **4/4** Chromium tests, checking profile dimensions, page order and writer metadata.
 - Official W3C EPUBCheck **5.4.0** was downloaded from its GitHub release and matched the published SHA-256 `33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c`. Default EPUB 3, EPUB 2 single-page and EPUB 2 grouped synthetic files passed with **0 errors / 0 warnings**. Grouped EPUB 3 produced two `HTM-046` errors because pinned Hub XHTML omits the required viewport meta; this is an upstream parity constraint, not fixed locally.
 - WebKit run [47545854025](https://github.com/toshio2011/nooir-website/actions/runs/47545854025) for `10f4903` passed mobile WebKit and Android candidate jobs, including EPUB worker coverage. CI emulation is not physical iPhone validation.
@@ -38,7 +40,7 @@
 
 ## Unpublished changes and blockers
 
-- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Current unpublished changes add measured archive-size baselines and optional ZIP dumps from the pinned Hub writers. Hub's grouped EPUB 3 mode needs upstream viewport review before any web exposure; stock-reader behavior and larger worker inputs remain unverified.
+- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Current unpublished changes add writer archive limits, an image-led EPUB page cap test, and optional ZIP dumps from the pinned Hub writers. Hub's grouped EPUB 3 mode needs upstream viewport review before any web exposure; stock-reader behavior and larger worker inputs remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -48,8 +50,8 @@
 
 ## Next steps
 
-1. Expand writer coverage to multi-chapter CBZ/EPUB fixtures, irregular page dimensions and remaining source/input combinations.
-2. Add malformed/maximum-page archive cases and verify bounds and cancellation on mobile-sized browser contexts; keep grouped EPUB 3 gated until Hub approves the viewport fix.
+1. Expand worker coverage to multi-chapter CBZ/EPUB fixtures and irregular page dimensions; measure peak memory and cancellation with mobile-sized browser contexts.
+2. Add interrupted/import recovery checks and preserve the grouped EPUB 3 gate until Hub approves the viewport fix.
 4. Continue bounded-memory and mobile/PWA work. Keep smart compression disabled until complete Android/browser candidate choices and full-book sizes match.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 

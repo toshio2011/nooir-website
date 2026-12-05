@@ -40,6 +40,20 @@ describe("image-led EPUB import", () => {
       .toThrow(/no usable local raster image/i);
   });
 
+  it("stops at the 301st page in an image-led chapter", () => {
+    const count = 301;
+    const manifest = Array.from({ length: count }, (_, index) => `<item id='image${index}' href='images/${index}.png' media-type='image/png'/>`).join("");
+    const images = Array.from({ length: count }, (_, index) => `<img src='../images/${index}.png' alt='Page ${index + 1}'/>`).join("");
+    const files: Record<string, Uint8Array> = {
+      mimetype: text("application/epub+zip"),
+      "META-INF/container.xml": text("<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"),
+      "OPS/book.opf": text(`<package xmlns='http://www.idpf.org/2007/opf'><manifest><item id='chapter' href='text/chapter.xhtml' media-type='application/xhtml+xml'/>${manifest}</manifest><spine><itemref idref='chapter'/></spine></package>`),
+      "OPS/text/chapter.xhtml": text(`<html xmlns='http://www.w3.org/1999/xhtml'><body>${images}</body></html>`),
+    };
+    for (let index = 0; index < count; index++) files[`OPS/images/${index}.png`] = new Uint8Array([1]);
+    expect(() => readImagePagesFromEpub(files)).toThrow(/more than 300 pages/);
+  });
+
   it("rejects DTD/entity declarations and invalid package metadata", () => {
     const epub = fixture("<!DOCTYPE html [<!ENTITY x 'bad'>]><html><body><img src='../images/one.png'/></body></html>");
     expect(() => readImagePagesFromEpub(unzipSync(epub)))

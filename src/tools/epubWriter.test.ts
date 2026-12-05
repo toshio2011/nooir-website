@@ -102,11 +102,15 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
       .toContain(`<dc:identifier id="bookid">urn:uuid:${identifier}</dc:identifier>`);
   });
 
-  it("rejects empty books, invalid JPEGs and invalid page-group settings", () => {
+  it("rejects empty books, invalid JPEGs, invalid grouping, excess pages and oversized EPUB 2 metadata", () => {
     expect(() => writeHubCompatibleEpub([], metadata, "EPUB3")).toThrow(/At least one/);
     expect(() => writeHubCompatibleEpub([
       { chapter: "Broken", bytes: new Uint8Array([1, 2, 3]), width: 1, height: 1, imageType: "JPEG" },
     ], metadata, "EPUB2")).toThrow(/JPEG page signature/);
     expect(() => writeHubCompatibleEpub(pages, metadata, "EPUB3", -1)).toThrow(/between 0 and 999/);
+    expect(() => writeHubCompatibleEpub(Array.from({ length: 65_535 }, () => pages[0]!), metadata, "EPUB3"))
+      .toThrow(/page count exceeds 65535/);
+    expect(() => writeHubCompatibleEpub(pages.slice(0, 1), { ...metadata, genres: ["x".repeat(512 * 1024)] }, "EPUB2"))
+      .toThrow(/OPF exceeds 512 KiB/);
   });
 });

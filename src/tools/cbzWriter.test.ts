@@ -43,4 +43,10 @@ describe("pinned MihonNooir CBZ writer parity", () => {
       { chapter: "Page", bytes: new Uint8Array([1, 2, 3]), width: 1, height: 1, imageType: "JPEG" },
     ], { title: "Bad input" })).toThrow(/JPEG page signature/);
   });
+
+  it("rejects Hub's 65,535-page limit before packaging", () => {
+    const page = { chapter: "Page", bytes: new Uint8Array([1]), width: 1, height: 1, imageType: "PNG" as const };
+    expect(() => writeHubCompatibleCbz(Array.from({ length: 65_535 }, () => page), { title: "Too many" }))
+      .toThrow(/Too many pages/);
+  });
 });
