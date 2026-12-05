@@ -22,7 +22,7 @@ The implementation and evidence in this checkpoint are for the development branc
 - `npm run test:android-parity`: passed — 5/5 Robolectric Android golden tests, including recovery and the seven-case XTC/XTCH writer matrix.
 - `VITE_BASE_PATH=/nooir-website/ npm run build`: passed for GitHub Pages base-path output.
 - Raster reference: Android Bitmap/Canvas output matches Chromium on the checked synthetic fixtures, including the inner-recovery output; the separate Hub Java2D comparison remains 99,102/384,000 pixels different on its X4 fixture and is documented as a platform-specific renderer difference.
-- Updated WebKit test is **not yet validated**. Local `npm run test:webkit` cannot launch because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is absent; the earlier browser download returned HTTP 403. The branch workflow should run the revised test after this checkpoint is pushed. Its previous green Actions run predates these assertions.
+- WebKit mobile emulation: updated GitHub Actions run [47480664139](https://github.com/toshio2011/nooir-website/actions/runs/47480664139) passed in 1m44s. It checks lazy-mounted tools, viewport fit in portrait/landscape and enabled golden-backed panel settings in the mobile sheet. Local WebKit remains unavailable because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is absent and the earlier browser download returned HTTP 403.
 
 ## Blockers and acceptance gates
 
@@ -35,5 +35,5 @@ The implementation and evidence in this checkpoint are for the development branc
 ## Dependencies and next steps
 
 - **Dependencies:** pinned MihonNooir source at `b5edb30235bdf7bb431b03434e708ee856158dbb`; C3's device-aware OTA contract checkpoint `f3003eb9acda7989ea0ed58388a0a69155474937`; C3's resource `AssetCatalog` contract checkpoint `198e4f7a31742481584e4f0c8cdf2850325e514a`; master integration coordination `40c627b93a5b9da4056b15c3af9bbfd85290d82d`.
-- **Next:** inspect the WebKit Actions result for this branch update; fix any browser-specific failures; add more Android inner-panel recovery fixtures and profile/settings combinations; continue EPUB/PDF/CBZ and compression parity; reconcile the website adapter with the accepted C3 manifest/catalog contracts while keeping production data empty.
+- **Next:** add more Android inner-panel recovery fixtures and profile/settings combinations; continue EPUB/PDF/CBZ and compression parity; reconcile the website adapter with the accepted C3 manifest/catalog contracts while keeping production data empty.
 - **Approval needed:** separate approval before public deployment or any physical firmware write. Cross-workstream owners must accept signing/trust, device identity, provenance, and each device's installation/recovery plan before production firmware/resource distribution is enabled.
