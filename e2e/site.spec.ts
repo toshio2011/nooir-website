@@ -2191,3 +2191,16 @@ test("mobile backup inspection cancellation accepts no partial verification resu
   await expect(page.locator(".backup-verification-status")).toHaveText("Verification canceled; no result was accepted.");
   await expect(page.getByLabel("Verified backup details")).toHaveCount(0);
 });
+
+test("backup inspector reports an unsupported local file without accepting details", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") posts.push(request.url()); });
+  await openInstaller(page);
+  await page.locator("#backup-container").setInputFiles({
+    name: "not-a-backup.nooirbk", mimeType: "application/octet-stream", buffer: Buffer.alloc(64, 0x5a),
+  });
+  await expect(page.locator(".backup-verification-status")).toHaveText("File is not a supported Nooir local backup container.");
+  await expect(page.getByLabel("Verified backup details")).toHaveCount(0);
+  expect(posts).toEqual([]);
+});
