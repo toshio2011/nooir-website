@@ -33,7 +33,7 @@ MihonNooir's Android Send to Device preflights `/api/status`, validates profile,
 - The reader's own HTTP page is a top-level navigation and uses same-origin requests internally. Opening its File Manager/Settings/Bookshelf is therefore the safe fallback; the website does not read its response or claim a connection.
 - Service-worker offline mode does not grant LAN access. iOS Safari/WebKit and Android Chromium require separate validation for any future local-network permission behavior. This workspace has no physical iPhone or reader acceptance.
 
-The website's new shared profile registry, local address book, firmware-page links and synthetic `DeviceAdapter` are deliberately not live transport implementations. The mock returns generated status and file rows only. Saved address/label/profile records stay in local storage; no book, password, or device API response is saved.
+The website's shared profile registry, local address book, firmware-page links and synthetic `DeviceAdapter` are deliberately not live transport implementations. The mock returns generated status/file examples, and a separate in-memory model supports a 5,000-entry paginated file-management fixture. It never makes a device request and it stores no uploaded files. Saved address/label/profile records stay in local storage; no book, password, or device API response is saved.
 
 ## C3 / master integration needed before live browser management
 
@@ -48,7 +48,7 @@ No C3 firmware patch is included in this website checkpoint. Until the owner acc
 
 ## Next implementation gates
 
-1. Exercise the shared adapter contract with larger synthetic directory and status fixtures; keep connection loss, stale data and capability mismatch fail-closed.
-2. Reuse the profile adapter for the website's local Nooir Tools → save-and-handoff path; direct upload is gated on C3 acceptance.
+1. Add mocked transfer progress/cancel/retry events, stale listings, connection loss and capability mismatch; preserve fail-closed behavior.
+2. Reuse the profile adapter for the website's local Nooir Tools → simulated destination workflow; direct upload is gated on C3 acceptance.
 3. When the API contract is approved, add a bounded paginated file client, read-only Bookshelf/Journal views, then partial metadata updates that preserve all non-edited device state.
-4. Add write operations, transfer retry/overwrite and settings only against mocked APIs first, and then against an approved firmware API emulator. Require device/firmware identity and per-operation confirmation for destructive actions.
+4. Add live file writes, transfer retry/overwrite and settings only against an approved firmware API emulator. Require verified device/firmware identity and per-operation confirmation for destructive actions.

@@ -97,10 +97,41 @@ test("device workspace remembers local addresses and uses its synthetic adapter 
   await expect(page.getByText("SIMULATION ONLY · no real reader is connected")).toBeVisible();
   await expect(page.getByText("73% · synthetic")).toBeVisible();
   await expect(page.getByText("Synthetic Sample.epub")).toBeVisible();
+  const manager = page.getByRole("region", { name: "Synthetic file manager" });
+  await page.setViewportSize({ width: 390, height: 1100 });
+  await manager.scrollIntoViewIfNeeded();
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await manager.screenshot({ path: new URL("../docs/screenshots/nooir-device-manager-mobile.png", import.meta.url).pathname, animations: "disabled" });
+
+  await manager.getByRole("button", { name: "Large sample collection" }).click();
+  await expect(manager.getByText("5,000 entries · page 1 of 100")).toBeVisible();
+  await expect(manager.locator(".mock-file-list li")).toHaveCount(50);
+  await manager.getByRole("button", { name: "Next page" }).click();
+  await expect(manager.getByText("5,000 entries · page 2 of 100")).toBeVisible();
+  await manager.getByLabel("Search simulated files").fill("book 04200");
+  await expect(manager.getByText("1 entry · page 1 of 1")).toBeVisible();
+  await expect(manager.getByText("Synthetic book 04200.epub")).toBeVisible();
+  await manager.getByLabel("Search simulated files").fill("");
+  await manager.getByRole("button", { name: "Up one folder" }).click();
+
+  await manager.getByLabel("New folder").fill("Current reads");
+  await manager.getByRole("button", { name: "Create folder" }).click();
+  await expect(manager.getByRole("status").filter({ hasText: "Created Current reads" })).toBeVisible();
+  await manager.getByLabel("Select Synthetic Sample.epub").check();
+  await manager.getByLabel("Rename selected").fill("Renamed sample.epub");
+  await manager.getByRole("button", { name: "Rename", exact: true }).click();
+  await manager.getByLabel("Select Renamed sample.epub").check();
+  await manager.getByLabel("Move selected to folder").selectOption("/Downloads");
+  await manager.getByRole("button", { name: "Move selected" }).click();
+  await manager.getByRole("button", { name: "Up one folder" }).click();
+  await manager.getByRole("button", { name: "Downloads" }).click();
+  await expect(manager.getByText("Renamed sample.epub")).toBeVisible();
+  await manager.getByLabel("Select Renamed sample.epub").check();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await manager.getByRole("button", { name: "Delete selected" }).click();
+  await expect(manager.getByText("Renamed sample.epub")).not.toBeVisible();
   expect(requests.some((url) => /192\.168\.4\.1|crosspoint\.local|\/api\/(?:status|files)|ws:\/\//i.test(url))).toBe(false);
 
-  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
-  await page.screenshot({ path: new URL("../docs/screenshots/nooir-device-manager-mobile.png", import.meta.url).pathname, animations: "disabled" });
   await page.getByRole("button", { name: "Remove saved address" }).click();
   await expect(page.getByText("Saved readers will appear here.")).toBeVisible();
 });

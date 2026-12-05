@@ -583,6 +583,31 @@ select:disabled { color: var(--ink-muted); }
 .demo-file-list span, .demo-file-list small { color: var(--ink-muted); font-size: 10px; }
 .demo-file-list strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .demo-device-result > .text-link { min-height: 42px; margin-top: 8px; }
+.mock-file-manager { display: grid; gap: 12px; margin-top: 18px; border: 1px solid var(--line); border-radius: 16px; padding: 16px; background: var(--paper); }
+.mock-file-manager > .device-directory-heading { margin: 0; }
+.mock-file-manager .device-directory-heading h4 { margin: 0; font-size: 19px; font-weight: 600; }
+.mock-file-manager > .quiet { margin: 0; color: var(--ink-muted); font-size: 11px; line-height: 1.55; }
+.mock-file-toolbar { display: grid; grid-template-columns: auto minmax(130px, .6fr) minmax(180px, 1.4fr) minmax(120px, .6fr) minmax(120px, .6fr); align-items: end; gap: 9px; }
+.mock-file-toolbar > code { align-self: center; overflow-wrap: anywhere; color: var(--ink-soft); font: 10px var(--mono); }
+.mock-file-toolbar label, .mock-file-actions label, .mock-file-bulk label { display: grid; min-width: 0; gap: 5px; color: var(--ink-muted); font-size: 10px; }
+.mock-file-toolbar input, .mock-file-toolbar select, .mock-file-actions input, .mock-file-bulk select { width: 100%; min-width: 0; min-height: 40px; border: 1px solid var(--line-strong); border-radius: 10px; padding: 0 10px; background: var(--paper-light); color: var(--ink); font: inherit; font-size: 12px; }
+.mock-file-toolbar .button, .mock-file-pages .button, .mock-file-actions .button { min-height: 40px; padding-inline: 12px; font-size: 11px; }
+.mock-file-count { margin: 0; color: var(--ink-muted); font-size: 10px; }
+.mock-file-list { max-height: 360px; overflow: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.mock-file-list li { grid-template-columns: minmax(0, 1fr) auto; min-height: 43px; gap: 12px; padding-inline: 4px; }
+.mock-file-select { display: flex; min-width: 0; align-items: center; gap: 9px; }
+.mock-file-select input { width: 18px; height: 18px; flex: 0 0 18px; accent-color: var(--moss-deep); }
+.mock-file-select strong { min-width: 0; }
+.mock-file-select > button { min-width: 0; overflow: hidden; border: 0; padding: 6px 0; background: transparent; color: var(--ink); font: inherit; font-size: 11px; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.mock-file-list small { min-width: 56px; text-align: right; }
+.mock-file-pages { display: flex; justify-content: space-between; gap: 8px; }
+.mock-file-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; border-top: 1px solid var(--line); padding-top: 12px; }
+.mock-file-actions > form { display: flex; min-width: 0; align-items: end; gap: 8px; }
+.mock-file-actions > form label { flex: 1; }
+.mock-file-bulk { display: flex; grid-column: 1 / -1; align-items: end; gap: 8px; border-top: 1px solid var(--line); padding-top: 10px; }
+.mock-file-bulk > span { align-self: center; margin-right: auto; color: var(--ink-soft); font-size: 11px; }
+.mock-file-bulk label { min-width: 120px; }
+.mock-file-bulk .button { white-space: nowrap; }
 .supported-profiles-details { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
 .supported-profiles-details > summary { font-weight: 560; }
 
@@ -598,6 +623,15 @@ select:disabled { color: var(--ink-muted); }
   .device-page-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .device-page-links .button { min-height: 46px; justify-content: center; padding-inline: 8px; text-align: center; }
   .demo-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mock-file-manager { padding: 12px; }
+  .mock-file-manager > .device-directory-heading { align-items: start; flex-direction: column; gap: 8px; }
+  .mock-file-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .mock-file-toolbar > code { grid-column: 1 / -1; }
+  .mock-file-toolbar label:first-of-type { grid-column: 1 / -1; }
+  .mock-file-actions { grid-template-columns: 1fr; }
+  .mock-file-actions > form { align-items: stretch; flex-direction: column; }
+  .mock-file-bulk { align-items: stretch; flex-direction: column; }
+  .mock-file-bulk > span { margin: 0; }
 }
 
 @media (max-width: 380px) {

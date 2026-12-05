@@ -5,11 +5,11 @@ import {
   firmwareProfiles,
   loadSavedDevices,
   saveDevices,
-  type DeviceFileEntry,
   type DeviceSnapshot,
   type FirmwareProfileId,
   type SavedDevice,
 } from "../devices/deviceConnection";
+import { MockFileSystem, type FileSort, type MockFileEntry } from "../devices/mockFileSystem";
 
 function getStoredDevices(): SavedDevice[] {
   try { return loadSavedDevices(window.localStorage); }
@@ -28,7 +28,18 @@ export default function DeviceWorkspace() {
   const [profileId, setProfileId] = useState<FirmwareProfileId>("folio-nooir");
   const [message, setMessage] = useState("");
   const [demo, setDemo] = useState<DeviceSnapshot | null>(null);
-  const [demoFiles, setDemoFiles] = useState<readonly DeviceFileEntry[]>([]);
+  const [fileSystem, setFileSystem] = useState<MockFileSystem | null>(null);
+  const [, setFileSystemRevision] = useState(0);
+  const [mockPath, setMockPath] = useState("/Books");
+  const [mockQuery, setMockQuery] = useState("");
+  const [mockType, setMockType] = useState<"all" | "files" | "folders">("all");
+  const [mockSort, setMockSort] = useState<FileSort>("name");
+  const [mockPage, setMockPage] = useState(0);
+  const [selectedPaths, setSelectedPaths] = useState<string[]>([]);
+  const [newFolderName, setNewFolderName] = useState("");
+  const [renameName, setRenameName] = useState("");
+  const [destinationPath, setDestinationPath] = useState("/Downloads");
+  const [fileMessage, setFileMessage] = useState("");
   const [demoLoading, setDemoLoading] = useState(false);
 
   const selectedProfile = firmwareProfiles.find((profile) => profile.id === profileId)!;
@@ -64,9 +75,11 @@ export default function DeviceWorkspace() {
     setMessage("");
     try {
       const snapshot = await demoDeviceAdapter.connect();
-      const files = await demoDeviceAdapter.listFiles("/Books");
       setDemo(snapshot);
-      setDemoFiles(files);
+      setFileSystem(new MockFileSystem(5000));
+      setMockPath("/Books");
+      setMockPage(0);
+      setSelectedPaths([]);
     } catch {
       setMessage("The local demo could not be loaded.");
     } finally {
@@ -76,8 +89,63 @@ export default function DeviceWorkspace() {
 
   function clearDemo() {
     setDemo(null);
-    setDemoFiles([]);
+    setFileSystem(null);
+    setSelectedPaths([]);
   }
+
+  function showFileResult(text: string) {
+    setFileSystemRevision((revision) => revision + 1);
+    setSelectedPaths([]);
+    setFileMessage(text);
+  }
+
+  function createMockFolder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!fileSystem) return;
+    try {
+      const created = fileSystem.createFolder(mockPath, newFolderName);
+      setNewFolderName("");
+      showFileResult(`Created ${created.name} in the simulation.`);
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "The folder could not be created."); }
+  }
+
+  function renameMockSelection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!fileSystem || selectedPaths.length !== 1) return;
+    try {
+      const renamed = fileSystem.rename(selectedPaths[0]!, renameName);
+      setRenameName("");
+      showFileResult(`Renamed to ${renamed.name} in the simulation.`);
+    } catch (error) { setFileMessage(error instanceof Error ? error.message : "The item could not be renamed."); }
+  }
+
+  function moveMockSelection() {
+    if (!fileSystem || selectedPaths.length === 0) return;
+    let moved = 0;
+    try {
+      for (const path of selectedPaths) { fileSystem.move(path, destinationPath); moved++; }
+      showFileResult(`Moved ${moved} item${moved === 1 ? "" : "s"} in the simulation.`);
+    } catch (error) {
+      setFileSystemRevision((revision) => revision + 1);
+      setSelectedPaths([]);
+      setFileMessage(`${moved} item${moved === 1 ? "" : "s"} moved before the next item failed: ${error instanceof Error ? error.message : "operation failed"}`);
+    }
+  }
+
+  function deleteMockSelection() {
+    if (!fileSystem || selectedPaths.length === 0 || !window.confirm(`Delete ${selectedPaths.length} selected item${selectedPaths.length === 1 ? "" : "s"} from this simulation?`)) return;
+    let removed = 0;
+    for (const path of selectedPaths) {
+      try { removed += fileSystem.delete(path); }
+      catch (error) { setFileMessage(error instanceof Error ? error.message : "An item could not be deleted."); }
+    }
+    showFileResult(`Deleted ${removed} simulated item${removed === 1 ? "" : "s"}.`);
+  }
+
+  const filePage = fileSystem?.list(mockPath, { page: mockPage, pageSize: 50, query: mockQuery, type: mockType, sort: mockSort });
+  const pageCount = filePage ? Math.ceil(filePage.totalEntries / filePage.pageSize) : 0;
+  const folders = fileSystem?.folders() ?? [];
+  const selectedSingle = selectedPaths.length === 1 ? fileSystem?.get(selectedPaths[0]!) : undefined;
 
   return (
     <div className="device-workspace">
@@ -159,8 +227,31 @@ export default function DeviceWorkspace() {
               <div><span>Connection</span><strong>{demo.network}</strong></div>
               <div><span>Capabilities</span><strong>{demo.capabilities.length} fixture entries</strong></div>
             </div>
-            <h4>Mock file listing</h4>
-            <ul className="demo-file-list">{demoFiles.map((file) => <li key={file.path}><span>{file.directory ? "Folder" : "File"}</span><strong>{file.name}</strong><small>{file.directory ? "—" : formatBytes(file.sizeBytes)}</small></li>)}</ul>
+            <section className="mock-file-manager" aria-label="Synthetic file manager">
+              <div className="device-directory-heading"><div><p className="eyebrow">SIMULATED STORAGE</p><h4>Browse files</h4></div><span className="pill pill-muted">5,000 generated books</span></div>
+              <p className="quiet">Every row and operation here is generated in memory. This is not connected to a reader.</p>
+              <div className="mock-file-toolbar">
+                <button className="button button-secondary" type="button" onClick={() => { setMockPath((path) => path === "/" ? "/" : path.slice(0, path.lastIndexOf("/")) || "/"); setMockPage(0); setSelectedPaths([]); }} disabled={mockPath === "/"}>Up one folder</button>
+                <code aria-label="Current folder">{mockPath}</code>
+                <label>Search<input aria-label="Search simulated files" type="search" value={mockQuery} onChange={(event) => { setMockQuery(event.target.value); setMockPage(0); }} placeholder="Find a file or folder" /></label>
+                <label>Filter<select aria-label="Filter simulated entries" value={mockType} onChange={(event) => { setMockType(event.target.value as typeof mockType); setMockPage(0); }}><option value="all">Files and folders</option><option value="files">Files only</option><option value="folders">Folders only</option></select></label>
+                <label>Sort<select aria-label="Sort simulated entries" value={mockSort} onChange={(event) => { setMockSort(event.target.value as FileSort); setMockPage(0); }}><option value="name">Name</option><option value="size">Size</option><option value="type">File type</option></select></label>
+              </div>
+              <p className="mock-file-count" role="status">{filePage?.totalEntries.toLocaleString()} {filePage?.totalEntries === 1 ? "entry" : "entries"} · page {filePage && filePage.totalEntries ? mockPage + 1 : 0} of {pageCount}</p>
+              <ul className="demo-file-list mock-file-list">{filePage?.entries.map((file: MockFileEntry) => <li key={file.path}>
+                <label className="mock-file-select"><input type="checkbox" aria-label={`Select ${file.name}`} checked={selectedPaths.includes(file.path)} onChange={(event) => setSelectedPaths((current) => event.target.checked ? [...current, file.path] : current.filter((path) => path !== file.path))} />
+                  {file.directory ? <button type="button" className="mock-folder-link" onClick={() => { setMockPath(file.path); setMockPage(0); setSelectedPaths([]); }}>{file.name}</button> : <strong>{file.name}</strong>}
+                </label><small>{file.directory ? "Folder" : formatBytes(file.sizeBytes)}</small>
+              </li>)}</ul>
+              <div className="mock-file-pages"><button className="button button-secondary" type="button" onClick={() => setMockPage((page) => Math.max(0, page - 1))} disabled={mockPage === 0}>Previous</button><button className="button button-secondary" type="button" onClick={() => setMockPage((page) => Math.min(Math.max(0, pageCount - 1), page + 1))} disabled={mockPage + 1 >= pageCount}>Next page</button></div>
+              <div className="mock-file-actions">
+                <form onSubmit={createMockFolder}><label>New folder<input value={newFolderName} onChange={(event) => setNewFolderName(event.target.value)} placeholder="Folder name" /></label><button className="button button-secondary" type="submit">Create folder</button></form>
+                {selectedSingle && <form onSubmit={renameMockSelection}><label>Rename selected<input value={renameName} onChange={(event) => setRenameName(event.target.value)} placeholder={selectedSingle.name} /></label><button className="button button-secondary" type="submit">Rename</button></form>}
+                {selectedPaths.length > 0 && <div className="mock-file-bulk"><span>{selectedPaths.length} selected</span><label>Move to<select aria-label="Move selected to folder" value={destinationPath} onChange={(event) => setDestinationPath(event.target.value)}>{folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}</select></label><button className="button button-secondary" type="button" onClick={moveMockSelection}>Move selected</button><button className="button button-secondary" type="button" onClick={deleteMockSelection}>Delete selected</button></div>}
+              </div>
+              {fileMessage && <p className="device-feedback" role="status">{fileMessage}</p>}
+              <p className="quiet">Direct upload, download, and transfer progress are unavailable here; use the reader’s own Files page or manual transfer until a secure device API is approved.</p>
+            </section>
             <button className="text-link" type="button" onClick={clearDemo}>Close simulation</button>
           </div>}
       </div>
