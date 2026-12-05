@@ -1,0 +1,187 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { deflateSync } from "node:zlib";
+import { chromium } from "@playwright/test";
+import { unzipSync } from "fflate";
+
+const pageCount = 100;
+const pageWidth = 480;
+const pageHeight = 800;
+const chromiumPath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
+const appUrl = process.env.NOOIR_MEMORY_URL ?? "http://127.0.0.1:4178";
+
+function makeNoisePdf() {
+  const chunks = [Buffer.from("%PDF-1.4\n", "ascii")];
+  const offsets = [0];
+  let fileLength = chunks[0].length;
+  const appendObject = (id, parts) => {
+    offsets[id] = fileLength;
+    for (const part of [Buffer.from(`${id} 0 obj\n`, "ascii"), ...parts, Buffer.from("\nendobj\n", "ascii")]) {
+      chunks.push(part);
+      fileLength += part.length;
+    }
+  };
+
+  appendObject(1, [Buffer.from("<< /Type /Catalog /Pages 2 0 R >>", "ascii")]);
+  const kids = Array.from({ length: pageCount }, (_, i) => `${3 + 3 * i} 0 R`).join(" ");
+  appendObject(2, [Buffer.from(`<< /Type /Pages /Count ${pageCount} /Kids [${kids}] >>`, "ascii")]);
+  let state = 0x76543210;
+  const pixelBytes = pageWidth * pageHeight;
+
+  for (let i = 0; i < pageCount; i++) {
+    const pageId = 3 + 3 * i;
+    const imageId = pageId + 1;
+    const contentId = pageId + 2;
+    appendObject(pageId, [Buffer.from(
+      `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /XObject << /Im0 ${imageId} 0 R >> >> /Contents ${contentId} 0 R >>`,
+      "ascii",
+    )]);
+
+    const pixels = Buffer.allocUnsafe(pixelBytes);
+    for (let index = 0; index < pixelBytes; index++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      pixels[index] = state >>> 24;
+    }
+    const compressed = deflateSync(pixels, { level: 1 });
+    appendObject(imageId, [
+      Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${pageWidth} /Height ${pageHeight} /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`, "ascii"),
+      compressed,
+      Buffer.from("\nendstream", "ascii"),
+    ]);
+
+    const content = Buffer.from(`q\n${pageWidth} 0 0 ${pageHeight} 0 0 cm\n/Im0 Do\nQ`, "ascii");
+    appendObject(contentId, [Buffer.from(`<< /Length ${content.length} >>\nstream\n`, "ascii"), content, Buffer.from("\nendstream", "ascii")]);
+  }
+
+  const xrefOffset = fileLength;
+  const objectCount = 2 + pageCount * 3;
+  let xref = `xref\n0 ${objectCount + 1}\n0000000000 65535 f \n`;
+  for (let id = 1; id <= objectCount; id++) xref += `${String(offsets[id]).padStart(10, "0")} 00000 n \n`;
+  xref += `trailer\n<< /Size ${objectCount + 1} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF`;
+  chunks.push(Buffer.from(xref, "ascii"));
+  return Buffer.concat(chunks);
+}
+
+function browserTreeRssKiB(rootPid) {
+  const lines = execFileSync("ps", ["-e", "-o", "pid=,ppid=,rss="], { encoding: "utf8" }).trim().split("\n");
+  const rows = lines.map((line) => line.trim().split(/\s+/).map(Number)).filter((row) => row.length === 3);
+  const children = new Map();
+  for (const [pid, parentPid] of rows) {
+    const siblings = children.get(parentPid) ?? [];
+    siblings.push(pid);
+    children.set(parentPid, siblings);
+  }
+
+  const tree = new Set([rootPid]);
+  const pending = [rootPid];
+  while (pending.length) {
+    for (const childPid of children.get(pending.pop()) ?? []) {
+      if (!tree.has(childPid)) {
+        tree.add(childPid);
+        pending.push(childPid);
+      }
+    }
+  }
+  return rows.reduce((sum, [pid, , rss]) => sum + (tree.has(pid) ? rss : 0), 0);
+}
+
+assert.equal(process.platform, "linux", "RSS sampling currently requires Linux ps");
+const pdf = makeNoisePdf();
+assert.ok(pdf.byteLength <= 128 * 1024 * 1024, "synthetic PDF must fit the browser input limit");
+const server = await chromium.launchServer({
+  headless: true,
+  ...(existsSync(chromiumPath) ? { executablePath: chromiumPath } : {}),
+  ...(process.platform === "linux" ? { args: ["--no-sandbox"] } : {}),
+});
+let browser;
+let context;
+let sampler;
+const outputDirectory = await mkdtemp(join(tmpdir(), "nooir-memory-bench-"));
+
+try {
+  browser = await chromium.connect(server.wsEndpoint());
+  context = await browser.newContext({ acceptDownloads: true });
+  const page = await context.newPage();
+  await page.goto(`${appUrl}/#tools`);
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await page.getByRole("tab", { name: "Universal Book Converter" }).waitFor();
+  await page.locator("#converter-format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "synthetic-100-page-noise.pdf",
+    mimeType: "application/pdf",
+    buffer: pdf,
+  });
+  await page.evaluate(() => {
+    const samples = [];
+    const read = () => performance.memory?.usedJSHeapSize ?? null;
+    samples.push(read());
+    const timer = window.setInterval(() => samples.push(read()), 50);
+    window.__nooirMemoryTracker = { samples, timer };
+  });
+
+  const browserPid = server.process().pid;
+  const baselineKiB = browserTreeRssKiB(browserPid);
+  let peakKiB = baselineKiB;
+  let samples = 0;
+  sampler = setInterval(() => {
+    peakKiB = Math.max(peakKiB, browserTreeRssKiB(browserPid));
+    samples++;
+  }, 50);
+  const startedAt = Date.now();
+  const downloadPromise = page.waitForEvent("download", { timeout: 180_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadPromise;
+  const outputPath = join(outputDirectory, "synthetic.epub");
+  await download.saveAs(outputPath);
+  clearInterval(sampler);
+  sampler = undefined;
+
+  const output = await readFile(outputPath);
+  const archive = unzipSync(output);
+  const pageImages = Object.keys(archive).filter((name) => /^OEBPS\/images\/p\d+\.png$/.test(name));
+  assert.equal(pageImages.length, pageCount, "EPUB must contain every synthetic page");
+  const documentHeap = await page.evaluate(() => {
+    clearInterval(window.__nooirMemoryTracker.timer);
+    const samples = window.__nooirMemoryTracker.samples.filter(Number.isFinite);
+    samples.push(performance.memory?.usedJSHeapSize ?? null);
+    const values = samples.filter(Number.isFinite);
+    return {
+      samples: values.length,
+      baselineBytes: values[0] ?? null,
+      peakBytes: values.length ? Math.max(...values) : null,
+      finalBytes: values.at(-1) ?? null,
+    };
+  });
+  const finalKiB = browserTreeRssKiB(browserPid);
+  console.log(JSON.stringify({
+    chromium: browser.version(),
+    pageCount,
+    pageDimensions: `${pageWidth}x${pageHeight}`,
+    inputBytes: pdf.byteLength,
+    outputBytes: (await stat(outputPath)).size,
+    inspectedPageImages: pageImages.length,
+    baselineBrowserTreeRssMiB: +(baselineKiB / 1024).toFixed(1),
+    peakBrowserTreeRssMiB: +(peakKiB / 1024).toFixed(1),
+    finalBrowserTreeRssMiB: +(finalKiB / 1024).toFixed(1),
+    peakIncreaseMiB: +((peakKiB - baselineKiB) / 1024).toFixed(1),
+    mainDocumentHeap: {
+      samples: documentHeap.samples,
+      baselineMiB: documentHeap.baselineBytes === null ? null : +(documentHeap.baselineBytes / 1024 / 1024).toFixed(1),
+      peakMiB: documentHeap.peakBytes === null ? null : +(documentHeap.peakBytes / 1024 / 1024).toFixed(1),
+      finalMiB: documentHeap.finalBytes === null ? null : +(documentHeap.finalBytes / 1024 / 1024).toFixed(1),
+    },
+    samples,
+    elapsedSeconds: +((Date.now() - startedAt) / 1000).toFixed(1),
+    rssNote: "Sum of Chromium process-tree RSS sampled every 50 ms; shared pages are double-counted and this is not a device memory guarantee.",
+  }, null, 2));
+} finally {
+  if (sampler) clearInterval(sampler);
+  if (context) await context.close().catch(() => {});
+  if (browser) await browser.close().catch(() => {});
+  await server.close().catch(() => {});
+  await rm(outputDirectory, { recursive: true, force: true });
+}
