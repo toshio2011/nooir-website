@@ -12,7 +12,7 @@ const previewCommand = pwaBasePath === "/"
 export default defineConfig({
   testDir: "./e2e-pwa",
   fullyParallel: false,
-  reporter: "list",
+  reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : "list",
   timeout: 45_000,
   use: {
     baseURL: `http://127.0.0.1:4174${pwaBasePath}`,

@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 20:06 UTC
+**Updated:** 2026-12-05 20:11 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** validating conversion output lifecycle; continuing mobile reliability and converter parity; Device Toolkit remains read-only
+**Phase:** diagnosing WebKit offline-PWA failure; continuing mobile reliability and converter parity; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** confirm memory releases after output expiry/Discard and distinguish temporary download retention from queued source/preview state.
-- **Completed and published:** mobile Activity Queue start/cancel/retry and its synthetic screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard after queue-pane conversion ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); synthetic full-archive smart-compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release with Android/browser output parity ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry and screenshot ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)).
-- **Unpublished changes:** memory harness adds desktop queue-clear and mobile-discard modes with post-GC samples.
-- **Validation:** three modes completed on Chromium **156.0.8078.79** with a deterministic 100-page PDF. Desktop produced a verified **28.51 MB** EPUB with 100 images; post-URL-expiry heap was **57.4 MiB** from **19.2 MiB** baseline, then fell to **17.5 MiB** after the existing Clear queue action and forced GC. Mobile Discard reduced heap from **50.8 MiB** peak to **18.9 MiB** after GC (baseline **20.1 MiB**); no automatic download occurred. Desktop/mobile process-tree RSS peaks rose **237.5/220.1 MiB**. This points to retained queued source/preview state, not a download URL leak; Clear queue releases that state.
-- **Blockers and environment:** RSS double-counts shared pages; legacy `performance.memory` misses worker/native canvas. Vite's stale :4175 lock and occupied :4178 port required a local :4180 server; no HTTP preview portal is available. WebKit run [47556187070](https://github.com/toshio2011/nooir-website/actions/runs/47556187070) passed regular mobile checks but failed offline PWA; logs/artifacts return HTTP 403. No physical iPhone validation. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
+- **Current task:** surface the failing WebKit offline-PWA assertion, then fix and revalidate it while continuing mobile reliability and Hub parity.
+- **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)).
+- **Unpublished changes:** add Playwright's GitHub reporter to expose assertion details from the WebKit PWA CI step.
+- **Validation:** three memory runs on Chromium **156.0.8078.79** used a deterministic 100-page PDF. Desktop produced a verified **28.51 MB** EPUB with 100 images; post-URL-expiry heap was **57.4 MiB** from **19.2 MiB** baseline, then fell to **17.5 MiB** after Clear queue and forced GC. Mobile Discard reduced heap from **50.8 MiB** peak to **18.9 MiB** after GC (baseline **20.1 MiB**). Production build, syntax check and diff check passed on `206d427`.
+- **Blockers and environment:** WebKit CI [47563497170](https://github.com/toshio2011/nooir-website/actions/runs/47563497170) passed its mobile layout step and failed the offline PWA step, but check annotations contain only a generic exit-code failure and the diagnostics artifact returns HTTP 403. No local Playwright browser installation is available in this environment; physical iPhone is unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** retain source/preview until the user clears the queue so retry/inspection still work; use Clear queue to release those references. Continue mobile cancellation/background recovery, converter parity and PWA lifecycle work. Device communication and physical acceptance remain separate gates.
+- **Next steps:** read the next WebKit PWA check annotations, fix the first failing offline assertion, rerun WebKit PWA/mobile checks, then continue converter parity. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -57,7 +57,7 @@
 
 ## Unpublished changes and blockers
 
-- Mobile queue discard/retry and its screenshot are published through `f3193c9`. The expanded memory harness and results are currently unpublished; Clear queue returns post-GC document heap to baseline after desktop download URL expiry. Across 36 compression cases, member order/non-image contents, selected JPEG bytes and lossless PNG pixels match Android, while whole archive lengths differ by **41–1,176 bytes**. Keep compression disabled until encoder/container differences are resolved or accepted. WebKit PWA failed in runs `47553715564`, `47554620266`, `47555859129`, and `47556187070`; logs/artifacts are inaccessible here. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
+- Memory measurement is published in `206d427`; Clear queue returns post-GC document heap near baseline after desktop download URL expiry. The PWA reporter change is unpublished. Across 36 compression cases, member order/non-image contents, selected JPEG bytes and lossless PNG pixels match Android, while whole archive lengths differ by **41–1,176 bytes**. Keep compression disabled until encoder/container differences are resolved or accepted. WebKit PWA also failed in `47563497170`; test-level cause remains unavailable because logs/artifact return HTTP 403. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -69,7 +69,7 @@
 
 1. Continue mobile interrupted-workflow and memory-pressure validation; preserve explicit Clear queue behavior for releasing source and preview references.
 2. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
-3. Diagnose and resolve the WebKit PWA failure when CI logs are accessible.
+3. Diagnose and resolve the WebKit PWA failure through GitHub check annotations.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
