@@ -31,6 +31,7 @@ type AndroidGolden = {
 };
 const golden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url), "utf8")) as Golden;
 const androidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-android-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
+const alphaAndroidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-alpha-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
 const WIDTH = 257;
 const HEIGHT = 129;
 
@@ -141,6 +142,24 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       const selectedGolden = androidGolden.candidates.find(({ name }) => name === expected.selected)!;
       expect(selectedGolden.imageType, expected.mode).toBe(expected.imageType);
       expect(createHash("sha256").update(selected.bytes).digest("hex"), expected.mode).toBe(expected.sha256);
+    }
+  });
+
+  it("preserves alpha and rejects Android JPEG candidates for transparent artwork", () => {
+    expect(alphaAndroidGolden.hubCommit).toBe(golden.hubCommit);
+    const candidates = alphaAndroidGolden.candidates.map((expected) => {
+      const extension = expected.imageType === "PNG" ? "png" : "jpg";
+      const data = new Uint8Array(readFileSync(new URL(`../../tests/fixtures/hub-smart-compression-alpha-v1/${expected.name}.${extension}`, import.meta.url)));
+      expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
+      if (expected.imageType === "JPEG") expect(expected.quality.alphaMatches, expected.name).toBe(false);
+      for (const level of expected.levels) expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(level.fflateRawDeflateBytes);
+      const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
+      return candidate(expected.name, data, quality, alphaAndroidGolden.width);
+    });
+    for (const expected of alphaAndroidGolden.choices) {
+      const selected = chooseSmartCompression(candidates[0]!, candidates.slice(1), expected.mode);
+      expect(selected.value, expected.mode).toBe(expected.selected);
+      expect(expected.imageType, expected.mode).toBe("PNG");
     }
   });
 

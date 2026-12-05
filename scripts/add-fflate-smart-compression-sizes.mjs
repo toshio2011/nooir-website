@@ -21,14 +21,15 @@ for (const item of golden.payloads) {
 }
 writeFileSync(path, `${JSON.stringify(golden)}\n`);
 
-const androidPath = new URL("../tests/fixtures/hub-smart-compression-android-v1/hub-android-candidates-v1.json", import.meta.url);
-if (existsSync(androidPath)) {
+for (const directory of ["hub-smart-compression-android-v1", "hub-smart-compression-alpha-v1"]) {
+  const androidPath = new URL(`../tests/fixtures/${directory}/hub-android-candidates-v1.json`, import.meta.url);
+  if (!existsSync(androidPath)) continue;
   const android = JSON.parse(readFileSync(androidPath, "utf8"));
-  if (android.hubCommit !== golden.hubCommit || android.androidApi !== 35) throw new Error("Unexpected Android compression candidate source");
+  if (android.hubCommit !== golden.hubCommit || android.androidApi !== 35) throw new Error(`Unexpected Android compression candidate source in ${directory}`);
   for (const candidate of android.candidates) {
     const extension = candidate.imageType === "PNG" ? "png" : "jpg";
-    const bytes = readFileSync(new URL(`../tests/fixtures/hub-smart-compression-android-v1/${candidate.name}.${extension}`, import.meta.url));
-    if (bytes.length !== candidate.byteLength) throw new Error(`Android fixture size mismatch for ${candidate.name}`);
+    const bytes = readFileSync(new URL(`../tests/fixtures/${directory}/${candidate.name}.${extension}`, import.meta.url));
+    if (bytes.length !== candidate.byteLength) throw new Error(`Android fixture size mismatch for ${directory}/${candidate.name}`);
     for (const level of candidate.levels) level.fflateRawDeflateBytes = deflateSync(bytes, { level: level.level }).length;
   }
   writeFileSync(androidPath, `${JSON.stringify(android)}\n`);

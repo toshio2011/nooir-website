@@ -72,6 +72,28 @@ class HubAndroidCompressionGolden {
 
     private fun jsonNumber(value: Double): String = if (value.isInfinite()) "\"Infinity\"" else String.format(Locale.ROOT, "%.12f", value)
 
+    private fun candidateJson(candidate: Candidate): String {
+        val q = candidate.quality
+        val levels = listOf(1, 6, 9).joinToString(",") { level ->
+            "{\"level\":$level,\"javaRawDeflateBytes\":${rawDeflateSize(candidate.bytes, level)}}"
+        }
+        return "{\"name\":\"${candidate.name}\",\"imageType\":\"${candidate.type}\",\"sha256\":\"${sha256(candidate.bytes)}\",\"byteLength\":${candidate.bytes.size}," +
+            "\"quality\":{\"exact\":${q.exact},\"psnr\":${jsonNumber(q.psnr)},\"darkRecall\":${jsonNumber(q.darkRecall)},\"worstTileMse\":${jsonNumber(q.worstTileMse)},\"alphaMatches\":${q.alphaMatches}},\"levels\":[$levels]}"
+    }
+
+    private fun persistFixtureSet(directory: File, candidates: List<Candidate>, json: String) {
+        if (updateGoldens) directory.mkdirs()
+        for (candidate in candidates) {
+            val extension = if (candidate.type == ArchiveImageType.PNG) "png" else "jpg"
+            val target = File(directory, "${candidate.name}.$extension")
+            if (updateGoldens) target.writeBytes(candidate.bytes)
+            else assertArrayEquals(target.name, target.readBytes(), candidate.bytes)
+        }
+        val goldenFile = File(directory, "hub-android-candidates-v1.json")
+        if (updateGoldens) goldenFile.writeText(json)
+        else assertEquals(goldenFile.readText().replace(Regex(",\"fflateRawDeflateBytes\":\\d+"), ""), json)
+    }
+
     @Test fun androidBitmapAndJpegCandidatesMatchPinnedHubEncoderPolicy() {
         val width = 257
         val height = 129
@@ -107,14 +129,7 @@ class HubAndroidCompressionGolden {
                     SmartArchiveCompression.Mode.BALANCED to null,
                     SmartArchiveCompression.Mode.SMALL to null,
                 )
-                val candidatesJson = candidates.joinToString(",") { candidate ->
-                    val q = candidate.quality
-                    val levels = listOf(1, 6, 9).joinToString(",") { level ->
-                        "{\"level\":$level,\"javaRawDeflateBytes\":${rawDeflateSize(candidate.bytes, level)}}"
-                    }
-                    "{\"name\":\"${candidate.name}\",\"imageType\":\"${candidate.type}\",\"sha256\":\"${sha256(candidate.bytes)}\",\"byteLength\":${candidate.bytes.size}," +
-                        "\"quality\":{\"exact\":${q.exact},\"psnr\":${jsonNumber(q.psnr)},\"darkRecall\":${jsonNumber(q.darkRecall)},\"worstTileMse\":${jsonNumber(q.worstTileMse)},\"alphaMatches\":${q.alphaMatches}},\"levels\":[$levels]}"
-                }
+                val candidatesJson = candidates.joinToString(",") { candidateJson(it) }
                 val choices = modes.joinToString(",") { (mode, fixed) ->
                     val actual = AndroidArchiveCompression.encode(ArchivePage("Synthetic", sourceBytes, width, height), mode)
                     val selected = candidates.firstOrNull { it.bytes.contentEquals(actual.imagePng) }
@@ -128,19 +143,53 @@ class HubAndroidCompressionGolden {
                 val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
                     "\"candidates\":[$candidatesJson],\"choices\":[$choices]}\n"
 
-                if (updateGoldens) fixtureDir.mkdirs()
-                val files = candidates.associate { "${it.name}.${if (it.type == ArchiveImageType.PNG) "png" else "jpg"}" to it.bytes }
-                for ((filename, bytes) in files) {
-                    val target = File(fixtureDir, filename)
-                    if (updateGoldens) target.writeBytes(bytes)
-                    else assertArrayEquals("$filename", target.readBytes(), bytes)
-                }
-                val goldenFile = File(fixtureDir, "hub-android-candidates-v1.json")
-                if (updateGoldens) goldenFile.writeText(json)
-                else assertEquals(goldenFile.readText().replace(Regex(",\"fflateRawDeflateBytes\":\\d+"), ""), json)
+                persistFixtureSet(fixtureDir, candidates, json)
 
                 assertTrue(candidates.any { it.name == "png-lossless" && it.quality.exact })
                 assertTrue(candidates.all { it.bytes.isNotEmpty() })
+            } finally { source.recycle() }
+        } finally { bitmap.recycle() }
+    }
+
+    @Test fun alphaArtworkRejectsEveryJpegCandidate() {
+        val width = 257
+        val height = 129
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            val alpha = if ((x / 9 + y / 7) % 3 == 0) 0 else if ((x + y) % 11 == 0) 96 else 255
+            val gray = if ((x / 5 + y / 3) % 2 == 0) 0 else 255
+            (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        try {
+            val sourceBytes = png(bitmap)
+            val source = decode(sourceBytes)
+            try {
+                val candidates = mutableListOf(Candidate("original", ArchiveImageType.PNG, sourceBytes,
+                    SmartArchiveCompression.Quality(true, Double.POSITIVE_INFINITY, 1.0, 0.0, true)))
+                PngLosslessRepack.optimize(sourceBytes)?.let { bytes ->
+                    candidates += Candidate("png-lossless", ArchiveImageType.PNG, bytes, metrics(source, bytes, width, height))
+                }
+                for (quality in listOf(95, 88, 78)) {
+                    val bytes = jpeg(source, quality)
+                    val q = metrics(source, bytes, width, height)
+                    assertTrue("JPEG $quality must lose alpha", !q.alphaMatches)
+                    candidates += Candidate("jpeg-$quality", ArchiveImageType.JPEG, bytes, q)
+                }
+
+                val modes = SmartArchiveCompression.Mode.values().toList()
+                val choices = modes.joinToString(",") { mode ->
+                    val actual = AndroidArchiveCompression.encode(ArchivePage("Synthetic alpha", sourceBytes, width, height), mode)
+                    val selected = candidates.firstOrNull { it.bytes.contentEquals(actual.imagePng) }
+                        ?: error("Hub encoder chose an unknown alpha candidate for $mode")
+                    assertEquals("JPEG cannot preserve alpha for $mode", ArchiveImageType.PNG, selected.type)
+                    "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
+                }
+                val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
+                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices]}\n"
+                persistFixtureSet(File(fixtureDir.parentFile, "hub-smart-compression-alpha-v1"), candidates, json)
             } finally { source.recycle() }
         } finally { bitmap.recycle() }
     }
