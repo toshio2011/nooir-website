@@ -7,16 +7,30 @@ on:
       - codex/nooir-tools-parity
     paths:
       - "src/**"
+      - "e2e/smart-compression.spec.ts"
       - "e2e-webkit/**"
+      - "tests/fixtures/hub-smart-compression-android-v1/**"
+      - "tests/parity/HubAndroidCompressionGolden.kt"
+      - "tests/parity/HubCompressionArchiveModel.kt"
+      - "scripts/test-hub-android-raster.sh"
+      - "scripts/add-fflate-smart-compression-sizes.mjs"
       - "webkit.playwright.config.ts"
+      - "webkit-smart-compression.playwright.config.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/webkit-mobile.yml"
   pull_request:
     paths:
       - "src/**"
+      - "e2e/smart-compression.spec.ts"
       - "e2e-webkit/**"
+      - "tests/fixtures/hub-smart-compression-android-v1/**"
+      - "tests/parity/HubAndroidCompressionGolden.kt"
+      - "tests/parity/HubCompressionArchiveModel.kt"
+      - "scripts/test-hub-android-raster.sh"
+      - "scripts/add-fflate-smart-compression-sizes.mjs"
       - "webkit.playwright.config.ts"
+      - "webkit-smart-compression.playwright.config.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/webkit-mobile.yml"
@@ -46,6 +60,8 @@ jobs:
         run: npx playwright install --with-deps webkit
       - name: Run mobile WebKit checks
         run: npm run test:webkit
+      - name: Run Android candidate parity in WebKit
+        run: npm run test:webkit-smart-compression
       - name: Archive Playwright diagnostics
         if: always()
         uses: actions/upload-artifact@v4

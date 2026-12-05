@@ -1,0 +1,147 @@
+package dev.nooir.parity
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import dev.nooir.bridge.ArchiveImageType
+import dev.nooir.bridge.ArchivePage
+import dev.nooir.bridge.PngLosslessRepack
+import dev.nooir.bridge.SmartArchiveCompression
+import dev.nooir.mangabridge.AndroidArchiveCompression
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+import java.util.zip.Deflater
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/** Synthetic Android PNG/JPEG candidate matrix from the pinned Hub SmartArchiveEncoder. */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], manifest = Config.NONE)
+class HubAndroidCompressionGolden {
+    private val websiteRoot = File(System.getProperty("nooir.website.root", "..")).canonicalFile
+    private val fixtureDir = File(websiteRoot, "tests/fixtures/hub-smart-compression-android-v1")
+    private val updateGoldens = System.getProperty("nooir.updateCompressionGoldens") == "true"
+
+    private data class Candidate(val name: String, val type: ArchiveImageType, val bytes: ByteArray, val quality: SmartArchiveCompression.Quality)
+
+    private fun decode(bytes: ByteArray): Bitmap = requireNotNull(BitmapFactory.decodeByteArray(bytes, 0, bytes.size))
+
+    private fun rawDeflateSize(bytes: ByteArray, level: Int): Int {
+        val deflater = Deflater(level, true)
+        try {
+            deflater.setInput(bytes); deflater.finish()
+            val buffer = ByteArray(8192)
+            var size = 0
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                check(count > 0 || deflater.finished())
+                size += count
+            }
+            return size
+        } finally { deflater.end() }
+    }
+
+    private fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().also {
+        check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+    }.toByteArray()
+
+    private fun jpeg(bitmap: Bitmap, quality: Int): ByteArray = ByteArrayOutputStream().also {
+        check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, it))
+    }.toByteArray()
+
+    private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun metrics(source: Bitmap, candidateBytes: ByteArray, width: Int, height: Int): SmartArchiveCompression.Quality {
+        val target = decode(candidateBytes)
+        try {
+            require(target.width == width && target.height == height)
+            return SmartArchiveCompression.compare(width, height,
+                { y, row -> source.getPixels(row, 0, width, 0, y, width, 1) },
+                { y, row -> target.getPixels(row, 0, width, 0, y, width, 1) })
+        } finally { target.recycle() }
+    }
+
+    private fun jsonNumber(value: Double): String = if (value.isInfinite()) "\"Infinity\"" else String.format(Locale.ROOT, "%.12f", value)
+
+    @Test fun androidBitmapAndJpegCandidatesMatchPinnedHubEncoderPolicy() {
+        val width = 257
+        val height = 129
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            var texture = x * 0x45d9f3b + y * 0x119de1f3 + x * y
+            texture = (texture xor (texture ushr 16)) * 0x45d9f3b
+            texture = texture xor (texture ushr 16)
+            val noise = (texture ushr 16) % 17 - 8
+            val gray = (24 + (x * 2 + y * 3) % 208 + noise).coerceIn(0, 255)
+            (0xff shl 24) or (gray shl 16) or (gray shl 8) or gray
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        try {
+            val sourceBytes = png(bitmap)
+            val source = decode(sourceBytes)
+            try {
+                val candidates = mutableListOf(Candidate("original", ArchiveImageType.PNG, sourceBytes,
+                    SmartArchiveCompression.Quality(true, Double.POSITIVE_INFINITY, 1.0, 0.0, true)))
+                PngLosslessRepack.optimize(sourceBytes)?.let { bytes ->
+                    candidates += Candidate("png-lossless", ArchiveImageType.PNG, bytes, metrics(source, bytes, width, height))
+                }
+                for (quality in listOf(95, 88, 78)) {
+                    val bytes = jpeg(source, quality)
+                    candidates += Candidate("jpeg-$quality", ArchiveImageType.JPEG, bytes, metrics(source, bytes, width, height))
+                }
+
+                val modes = listOf(
+                    SmartArchiveCompression.Mode.ORIGINAL to "original",
+                    SmartArchiveCompression.Mode.HIGH to null,
+                    SmartArchiveCompression.Mode.BALANCED to null,
+                    SmartArchiveCompression.Mode.SMALL to null,
+                )
+                val candidatesJson = candidates.joinToString(",") { candidate ->
+                    val q = candidate.quality
+                    val levels = listOf(1, 6, 9).joinToString(",") { level ->
+                        "{\"level\":$level,\"javaRawDeflateBytes\":${rawDeflateSize(candidate.bytes, level)}}"
+                    }
+                    "{\"name\":\"${candidate.name}\",\"imageType\":\"${candidate.type}\",\"sha256\":\"${sha256(candidate.bytes)}\",\"byteLength\":${candidate.bytes.size}," +
+                        "\"quality\":{\"exact\":${q.exact},\"psnr\":${jsonNumber(q.psnr)},\"darkRecall\":${jsonNumber(q.darkRecall)},\"worstTileMse\":${jsonNumber(q.worstTileMse)},\"alphaMatches\":${q.alphaMatches}},\"levels\":[$levels]}"
+                }
+                val choices = modes.joinToString(",") { (mode, fixed) ->
+                    val actual = AndroidArchiveCompression.encode(ArchivePage("Synthetic", sourceBytes, width, height), mode)
+                    val selected = candidates.firstOrNull { it.bytes.contentEquals(actual.imagePng) }
+                        ?: error("Hub encoder chose an unknown candidate for $mode")
+                    if (fixed != null) assertEquals(fixed, selected.name)
+                    "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
+                }
+
+                val sourcePage = ArchivePage("Synthetic", sourceBytes, width, height)
+                assertSame(sourcePage, AndroidArchiveCompression.encode(sourcePage, SmartArchiveCompression.Mode.ORIGINAL))
+                val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
+                    "\"candidates\":[$candidatesJson],\"choices\":[$choices]}\n"
+
+                if (updateGoldens) fixtureDir.mkdirs()
+                val files = candidates.associate { "${it.name}.${if (it.type == ArchiveImageType.PNG) "png" else "jpg"}" to it.bytes }
+                for ((filename, bytes) in files) {
+                    val target = File(fixtureDir, filename)
+                    if (updateGoldens) target.writeBytes(bytes)
+                    else assertArrayEquals("$filename", target.readBytes(), bytes)
+                }
+                val goldenFile = File(fixtureDir, "hub-android-candidates-v1.json")
+                if (updateGoldens) goldenFile.writeText(json)
+                else assertEquals(goldenFile.readText().replace(Regex(",\"fflateRawDeflateBytes\":\\d+"), ""), json)
+
+                assertTrue(candidates.any { it.name == "png-lossless" && it.quality.exact })
+                assertTrue(candidates.all { it.bytes.isNotEmpty() })
+            } finally { source.recycle() }
+        } finally { bitmap.recycle() }
+    }
+}

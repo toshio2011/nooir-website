@@ -94,10 +94,16 @@ test_jar="$work/hub-android-raster-tests.jar"
   "$bridge/PanelWhitespaceCrop.kt" \
   "$bridge/PanelReadableSliceRefiner.kt" \
   "$bridge/NaturalPageOrder.kt" \
+  "$bridge/PngLosslessRepack.kt" \
+  "$bridge/SmartArchiveCompression.kt" \
+  "$bridge/SmartArchiveEncoder.kt" \
   "$manga/MangaConversionSettingsCore.kt" \
   "$manga/PanelDiagnosticArchive.kt" \
   "$manga/AndroidPageSource.kt" \
+  "$manga/AndroidArchiveCompression.kt" \
+  "$website_root/tests/parity/HubCompressionArchiveModel.kt" \
   "$website_root/tests/parity/HubAndroidRasterGolden.kt" \
+  "$website_root/tests/parity/HubAndroidCompressionGolden.kt" \
   -cp "$dependency_cp" \
   -include-runtime \
   -d "$test_jar"
@@ -109,5 +115,8 @@ java \
   -Dnooir.website.root="$website_root" \
   -Dnooir.android.output="$work/generated" \
   -Dnooir.updateGoldens="${UPDATE_HUB_ANDROID_GOLDENS:-false}" \
+  -Dnooir.updateCompressionGoldens="${UPDATE_HUB_COMPRESSION_GOLDENS:-false}" \
   -cp "$test_jar:$dependency_cp:$website_root/tests/android-raster/src/test/resources" \
-  org.junit.runner.JUnitCore dev.nooir.parity.HubAndroidRasterGolden
+  org.junit.runner.JUnitCore dev.nooir.parity.HubAndroidRasterGolden dev.nooir.parity.HubAndroidCompressionGolden
+
+node "$website_root/scripts/add-fflate-smart-compression-sizes.mjs"

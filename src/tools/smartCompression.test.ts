@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { zipSync } from "fflate";
 import {
   chooseSmartCompression, compareSmartCompressionRows, rawDeflatePayloadSize,
-  type SmartCompressionCandidate, type SmartCompressionQuality,
+  type SmartCompressionCandidate, type SmartCompressionMode, type SmartCompressionQuality,
 } from "./smartCompression";
 
 type Golden = {
@@ -12,7 +13,24 @@ type Golden = {
   payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number; levels: Array<{ level: number; javaRawDeflateBytes: number; fflateRawDeflateBytes: number }> }>;
   choices: Array<{ name: string; mode: "ORIGINAL" | "HIGH" | "BALANCED" | "SMALL"; selected: string }>;
 };
+type AndroidCandidateGolden = {
+  name: string;
+  imageType: "PNG" | "JPEG";
+  sha256: string;
+  byteLength: number;
+  quality: Omit<SmartCompressionQuality, "psnr"> & { psnr: number | "Infinity" };
+  levels: Array<{ level: number; javaRawDeflateBytes: number; fflateRawDeflateBytes: number }>;
+};
+type AndroidGolden = {
+  hubCommit: string;
+  androidApi: number;
+  width: number;
+  height: number;
+  candidates: AndroidCandidateGolden[];
+  choices: Array<{ mode: SmartCompressionMode; selected: string; imageType: "PNG" | "JPEG"; sha256: string }>;
+};
 const golden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url), "utf8")) as Golden;
+const androidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-android-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
 const WIDTH = 257;
 const HEIGHT = 129;
 
@@ -94,6 +112,36 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
     expect(() => measure(data, -1)).toThrow(/level/);
     expect(() => measure(data, 10)).toThrow(/level/);
     expect(() => measure(data, 1.5)).toThrow(/level/);
+  });
+
+  it("matches Android API 35 candidate sizes and Hub mode choices on generated page encodings", () => {
+    expect(androidGolden.hubCommit).toBe(golden.hubCommit);
+    expect(androidGolden.androidApi).toBe(35);
+    const candidates = androidGolden.candidates.map((expected) => {
+      const extension = expected.imageType === "PNG" ? "png" : "jpg";
+      const data = new Uint8Array(readFileSync(new URL(`../../tests/fixtures/hub-smart-compression-android-v1/${expected.name}.${extension}`, import.meta.url)));
+      expect(data.byteLength, expected.name).toBe(expected.byteLength);
+      expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
+      for (const level of expected.levels) {
+        const archive = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+        const central = view.getUint32(archive.length - 22 + 16, true);
+        const actualSize = view.getUint32(central + 20, true);
+        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(actualSize);
+        expect(actualSize, `${expected.name} L${level.level} fflate`).toBe(level.fflateRawDeflateBytes);
+      }
+      const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
+      return candidate(expected.name, data, quality, androidGolden.width);
+    });
+    const original = candidates[0]!;
+    for (const expected of androidGolden.choices) {
+      const selected = chooseSmartCompression(original, candidates.slice(1), expected.mode);
+      expect(selected.value, expected.mode).toBe(expected.selected);
+      expect(selected.bytes.byteLength, expected.mode).toBe(androidGolden.candidates.find(({ name }) => name === expected.selected)!.byteLength);
+      const selectedGolden = androidGolden.candidates.find(({ name }) => name === expected.selected)!;
+      expect(selectedGolden.imageType, expected.mode).toBe(expected.imageType);
+      expect(createHash("sha256").update(selected.bytes).digest("hex"), expected.mode).toBe(expected.sha256);
+    }
   });
 
   it("matches Hub quality gates, stable size order and lossless fallback choices", () => {

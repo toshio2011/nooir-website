@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "test:pwa": "playwright test --config=pwa.playwright.config.ts",
     "test:webkit": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit.playwright.config.ts",
+    "test:webkit-smart-compression": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit-smart-compression.playwright.config.ts",
     "test:all": "npm run test && npm run build && npm run test:e2e",
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
     "test:hub-compression-parity": "bash scripts/test-hub-smart-compression-parity.sh",
