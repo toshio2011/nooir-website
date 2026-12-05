@@ -21,7 +21,7 @@ for (const item of golden.payloads) {
 }
 writeFileSync(path, `${JSON.stringify(golden)}\n`);
 
-for (const directory of ["hub-smart-compression-android-v1", "hub-smart-compression-alpha-v1"]) {
+for (const directory of ["hub-smart-compression-android-v1", "hub-smart-compression-alpha-v1", "hub-smart-compression-line-art-v1"]) {
   const androidPath = new URL(`../tests/fixtures/${directory}/hub-android-candidates-v1.json`, import.meta.url);
   if (!existsSync(androidPath)) continue;
   const android = JSON.parse(readFileSync(androidPath, "utf8"));

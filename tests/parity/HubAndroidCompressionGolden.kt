@@ -193,4 +193,46 @@ class HubAndroidCompressionGolden {
             } finally { source.recycle() }
         } finally { bitmap.recycle() }
     }
+
+    @Test fun thinLineArtworkMatchesHubDarkDetailSelection() {
+        val width = 257
+        val height = 129
+        val pixels = IntArray(width * height) { index ->
+            val x = index % width
+            val y = index / width
+            var texture = x * 0x45d9f3b + y * 0x119de1f3 + x * y
+            texture = (texture xor (texture ushr 16)) * 0x45d9f3b
+            texture = texture xor (texture ushr 16)
+            val line = x % 17 == 0 || y % 13 == 0 || (x + y) % 41 == 0
+            val gray = if (line) 0 else 220 + (texture ushr 16) % 20
+            (0xff shl 24) or (gray shl 16) or (gray shl 8) or gray
+        }
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+        try {
+            val sourceBytes = png(bitmap)
+            val source = decode(sourceBytes)
+            try {
+                val candidates = mutableListOf(Candidate("original", ArchiveImageType.PNG, sourceBytes,
+                    SmartArchiveCompression.Quality(true, Double.POSITIVE_INFINITY, 1.0, 0.0, true)))
+                PngLosslessRepack.optimize(sourceBytes)?.let { bytes ->
+                    candidates += Candidate("png-lossless", ArchiveImageType.PNG, bytes, metrics(source, bytes, width, height))
+                }
+                for (quality in listOf(95, 88, 78)) {
+                    val bytes = jpeg(source, quality)
+                    candidates += Candidate("jpeg-$quality", ArchiveImageType.JPEG, bytes, metrics(source, bytes, width, height))
+                }
+                val choices = SmartArchiveCompression.Mode.values().joinToString(",") { mode ->
+                    val actual = AndroidArchiveCompression.encode(ArchivePage("Synthetic line art", sourceBytes, width, height), mode)
+                    val selected = candidates.firstOrNull { it.bytes.contentEquals(actual.imagePng) }
+                        ?: error("Hub encoder chose an unknown line-art candidate for $mode")
+                    "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
+                }
+                val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
+                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices]}\n"
+                persistFixtureSet(File(fixtureDir.parentFile, "hub-smart-compression-line-art-v1"), candidates, json)
+                assertTrue("line-art fixture must include dark pixels", candidates.first().quality.darkRecall == 1.0)
+            } finally { source.recycle() }
+        } finally { bitmap.recycle() }
+    }
 }

@@ -32,6 +32,7 @@ type AndroidGolden = {
 const golden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url), "utf8")) as Golden;
 const androidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-android-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
 const alphaAndroidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-alpha-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
+const lineArtAndroidGolden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-line-art-v1/hub-android-candidates-v1.json", import.meta.url), "utf8")) as AndroidGolden;
 const WIDTH = 257;
 const HEIGHT = 129;
 
@@ -160,6 +161,23 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
       const selected = chooseSmartCompression(candidates[0]!, candidates.slice(1), expected.mode);
       expect(selected.value, expected.mode).toBe(expected.selected);
       expect(expected.imageType, expected.mode).toBe("PNG");
+    }
+  });
+
+  it("matches Hub choices on Android-generated thin-line artwork", () => {
+    expect(lineArtAndroidGolden.hubCommit).toBe(golden.hubCommit);
+    const candidates = lineArtAndroidGolden.candidates.map((expected) => {
+      const extension = expected.imageType === "PNG" ? "png" : "jpg";
+      const data = new Uint8Array(readFileSync(new URL(`../../tests/fixtures/hub-smart-compression-line-art-v1/${expected.name}.${extension}`, import.meta.url)));
+      expect(createHash("sha256").update(data).digest("hex"), expected.name).toBe(expected.sha256);
+      for (const level of expected.levels) expect(rawDeflatePayloadSize(data, level.level), `${expected.name} L${level.level}`).toBe(level.fflateRawDeflateBytes);
+      const quality = { ...expected.quality, psnr: expected.quality.psnr === "Infinity" ? Number.POSITIVE_INFINITY : expected.quality.psnr };
+      return candidate(expected.name, data, quality, lineArtAndroidGolden.width);
+    });
+    for (const expected of lineArtAndroidGolden.choices) {
+      const selected = chooseSmartCompression(candidates[0]!, candidates.slice(1), expected.mode);
+      expect(selected.value, expected.mode).toBe(expected.selected);
+      expect(selected.bytes.byteLength).toBe(lineArtAndroidGolden.candidates.find(({ name }) => name === expected.selected)!.byteLength);
     }
   });
 
