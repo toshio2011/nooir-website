@@ -7,7 +7,7 @@ import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
 import { readImagePagesFromEpub } from "../src/tools/epubImages";
-import { makeMultiSpineIrregularEpub, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
+import { makeChapteredCbzArchive, makeMultiSpineIrregularEpub, makeSolidBmp, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
 
 type HubGolden = {
   hubCommit: string;
@@ -358,8 +358,64 @@ test("worker creates a profile-raster CBZ with Hub-compatible ComicInfo members"
   expect(comicInfo).toContain("<Title>CBZ parity fixture</Title>");
   expect(comicInfo).toContain("<Series>CBZ parity fixture</Series>");
   expect(comicInfo).toContain("<Manga>YesAndRightToLeft</Manga>");
-  expect(comicInfo).toContain('<Page Image="0" Type="FrontCover" Bookmark="CBZ parity fixture"/>');
+  expect(comicInfo).toContain('<Page Image="0" Bookmark="cover"/>');
   expect(new TextDecoder().decode(entries["nooir-metadata.json"])).toContain('"title":"CBZ parity fixture"');
+});
+
+test("CBZ conversion preserves Hub archive chapter bookmarks and the root cover", async ({ page }) => {
+  const source = makeChapteredCbzArchive();
+  await page.goto("/");
+  const result = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<{ bytes: number[]; pageCount: number }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("CBZ chapter worker timed out.")), 20_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "cbz-chapter-parity") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") {
+            clearTimeout(timeout);
+            resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), pageCount: event.data.details.pageCount });
+          }
+        });
+        worker.postMessage({
+          id: "cbz-chapter-parity", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "reader-source.cbz", { type: "application/vnd.comicbook+zip" }),
+          device: "x4", format: "CBZ", title: "Custom output title", dither: false, renderAlgorithm: "LEGACY",
+          manga: {
+            layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
+            orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF",
+            showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: true,
+            minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true,
+          },
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(source) });
+  expect(result.pageCount).toBe(5);
+  const output = unzipSync(Uint8Array.from(result.bytes));
+  const names = Object.keys(output).filter((name) => name.startsWith("pages/"));
+  expect(names).toEqual(Array.from({ length: 5 }, (_, index) => `pages/p${String(index + 1).padStart(5, "0")}.png`));
+  const comicInfo = new TextDecoder().decode(output["ComicInfo.xml"]);
+  expect(comicInfo).toContain("<Title>Custom output title</Title>");
+  expect(comicInfo).toContain('<Page Image="0" Type="FrontCover" Bookmark="Cover"/>');
+  expect(comicInfo).toContain('<Page Image="1" Bookmark="reader-source"/>');
+  expect(comicInfo).toContain('<Page Image="2" Bookmark="chapter-a"/>');
+  expect(comicInfo).toContain('<Page Image="3"/>');
+  expect(comicInfo).toContain('<Page Image="4" Bookmark="chapter-b"/>');
+  const encoded = names.map((name) => Buffer.from(output[name]!).toString("base64"));
+  const centerGrays = await page.evaluate(async (pngPages) => Promise.all(pngPages.map(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("Could not inspect a CBZ output page.");
+    context.drawImage(bitmap, 0, 0);
+    const gray = context.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data[0];
+    bitmap.close();
+    return gray;
+  })), encoded);
+  expect(centerGrays).toEqual([255, 0, 85, 85, 170]);
 });
 
 test("matches Android Hub writer output across profile, format, order and settings combinations", async ({ page }) => {

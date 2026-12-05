@@ -52,3 +52,13 @@ export function makeMultiSpineIrregularEpub(): Uint8Array {
     "OPS/images/yellow.bmp": makeSolidBmp(5, 9, 255, 255, 0),
   });
 }
+
+export function makeChapteredCbzArchive(): Uint8Array {
+  return zipSync({
+    "chapter-b/001_green.bmp": makeSolidBmp(10, 5, 0, 255, 0),
+    "cover.png": makeSolidBmp(5, 9, 255, 255, 255),
+    "chapter-a/001_red-long.bmp": makeSolidBmp(2, 7, 255, 0, 0),
+    "chapter-a/002_red.bmp": makeSolidBmp(3, 5, 255, 0, 0),
+    "001_blue.bmp": makeSolidBmp(3, 8, 0, 0, 255),
+  });
+}

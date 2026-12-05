@@ -34,6 +34,23 @@ function sortedImages(files: Record<string, Uint8Array>): Array<[string, Uint8Ar
   return Object.entries(files).filter(([name, bytes]) => isImage(name) && bytes.length > 0)
     .sort(([a], [b]) => compareHubNaturalPageNames(a, b));
 }
+type SourceEntry = { bytes: Uint8Array; chapter: string; cover: boolean; namedCover: boolean };
+function isNamedCover(name: string): boolean {
+  const filename = name.replace(/\\/g, "/").split("/").pop() ?? name;
+  const stem = filename.replace(/\.[^.]*$/, "").replace(/^[0-9]{5}__/, "").toLowerCase();
+  return stem === "cover" || stem === "frontcover" || stem === "folder";
+}
+/** Port of `NooirDesktopCli.withInput` at Hub commit b5edb30235bdf7bb431b03434e708ee856158dbb. */
+function archiveSourceEntries(files: Record<string, Uint8Array>, archiveTitle: string): SourceEntry[] {
+  return sortedImages(files).map(([rawName, bytes]) => {
+    const name = rawName.replace(/\\/g, "/");
+    const filename = name.split("/").pop() ?? name;
+    const stem = filename.replace(/\.[^.]*$/, "");
+    const cover = !name.includes("/") && stem.toLowerCase() === "cover";
+    const chapter = cover ? "Cover" : name.includes("/") ? name.slice(0, name.lastIndexOf("/")) : archiveTitle;
+    return { bytes, chapter, cover, namedCover: isNamedCover(name) };
+  }).sort((a, b) => Number(b.cover) - Number(a.cover));
+}
 function mimeFor(name: string): string {
   const ext = name.toLowerCase().split(".").pop();
   return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/png";
@@ -223,29 +240,35 @@ async function convert(req: ConvertRequest): Promise<void> {
   const pdfInput = /\.pdf$/i.test(req.file.name);
   if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");
   let files: Record<string, Uint8Array> = {};
-  let entries: Array<[string, Uint8Array]> | undefined;
+  let entries: SourceEntry[] | undefined;
   let pdfPageStream: Awaited<ReturnType<typeof openPdfStream>> | undefined;
-  if (imageInput) files = { [req.file.name]: input };
+  const inputTitle = req.file.name.replace(/\.[^.]+$/, "");
+  if (imageInput) {
+    files = { [req.file.name]: input };
+    entries = [{ bytes: input, chapter: inputTitle, cover: false, namedCover: isNamedCover(req.file.name) }];
+  }
   else if (epubInput) {
     assertZipBounds(input);
     files = unzipSync(input);
-    if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files);
+    if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files).map(([, bytes]) => ({
+      bytes, chapter: inputTitle, cover: false, namedCover: false,
+    }));
   }
   else if (pdfInput) {
     pdfPageStream = await openPdfStream(input, profiles[req.device]!, req.id);
   }
   else {
     if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
-    assertZipBounds(input); files = unzipSync(input);
+    assertZipBounds(input); files = unzipSync(input); entries = archiveSourceEntries(files, inputTitle);
   }
-  const title = req.title.trim() || req.file.name.replace(/\.[^.]+$/, "");
+  const title = req.title.trim() || inputTitle;
   if (req.format === "COMPRESS") {
     const result = repackArchive(input, files, req.file.name, title);
     const buffer = copyArrayBuffer(result.bytes);
     send({ id: req.id, type: "result", name: result.name, mime: result.mime, bytes: buffer, details: result.details }, [buffer]);
     return;
   }
-  entries ??= sortedImages(files);
+  entries ??= [];
   const inputPageCount = pdfPageStream?.pageCount ?? entries.length;
   if (!inputPageCount) throw new Error("No supported raster images were found in the archive.");
   if (inputPageCount > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
@@ -257,17 +280,26 @@ async function convert(req: ConvertRequest): Promise<void> {
   const writesImageArchive = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3" || req.format === "CBZ";
   let originalPreview: Uint8Array | undefined;
   let pixels = 0, outputPageCount = 0;
-  const sourceEntries = pdfPageStream?.pages ?? (async function* (): AsyncGenerator<[string, Uint8Array]> {
-    for (const entry of entries!) yield entry;
-  })();
+  const sourceEntries: AsyncGenerator<SourceEntry> = pdfPageStream
+    ? (async function* (): AsyncGenerator<SourceEntry> {
+      for await (const [, bytes] of pdfPageStream!.pages) yield {
+        bytes, chapter: inputTitle, cover: false, namedCover: false,
+      };
+    })()
+    : (async function* (): AsyncGenerator<SourceEntry> {
+      for (const entry of entries!) yield entry;
+    })();
   let sourceIndex = 0;
-  for await (const [sourceName, bytes] of sourceEntries) {
+  let lastNonCoverChapter: string | null = null;
+  for await (const source of sourceEntries) {
+    const { bytes, chapter, cover } = source;
     const i = sourceIndex++;
-    const basename = sourceName.substring(sourceName.lastIndexOf("/") + 1).split(".").slice(0, -1).join(".").toLowerCase();
-    let sourceOptions: RasterFrameOptions = basename === "cover" || basename === "frontcover" || basename === "folder"
+    const firstChapterPage = !cover && chapter !== lastNonCoverChapter;
+    if (!cover) lastNonCoverChapter = chapter;
+    let sourceOptions: RasterFrameOptions = source.namedCover
       ? { ...baseMangaOptions, panelMode: "OFF", layout: "PAGED", splitSpreads: false, cropWhiteMargins: false, orientation: "PORTRAIT", overlapPercent: 0 }
       : baseMangaOptions;
-    if (i === 0 && sourceOptions.keepChapterFirstPageWhole) {
+    if (firstChapterPage && sourceOptions.keepChapterFirstPageWhole) {
       sourceOptions = { ...sourceOptions, panelMode: "OFF", splitSpreads: false, cropWhiteMargins: false, layout: "PAGED" };
     }
     let framesRendered = 0;
@@ -282,9 +314,7 @@ async function convert(req: ConvertRequest): Promise<void> {
       if (writesXtc) pages.push(result.page);
       if (writesImageArchive) {
         if (!result.png) throw new Error("Archive page image could not be encoded.");
-        const name = sourceName.substring(sourceName.lastIndexOf("/") + 1).split("#", 1)[0]!;
-        const cover = i === 0 && result.frameIndex === 0 && /^(cover|frontcover|folder)(\.|$)/i.test(name);
-        archivePages.push({ chapter: title, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover });
+        archivePages.push({ chapter, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover && result.frameIndex === 0 });
       }
       if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
       send({ id: req.id, type: "progress", value: (i + (result.frameIndex + 1) / result.frameCount) / inputPageCount,

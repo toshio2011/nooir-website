@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 17:44 UTC
+**Updated:** 2026-12-05 17:59 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** EPUB/CBZ worker parity and mobile browser validation; Device Toolkit remains read-only
+**Phase:** Hub CBZ source mapping and mobile browser validation; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** extend conversion parity coverage across multi-spine EPUB import, irregular raster dimensions, long-strip slicing, and actual exported CBZ pages.
-- **Completed locally:** shared synthetic fixture proves manifest order is ignored in favor of EPUB spine order; browser decode preserves source dimensions; Hub splits the tall page into three frames; exported 480 × 800 page pixels preserve the ordered gray values.
-- **Unpublished changes:** the Chromium end-to-end and WebKit worker tests now share this fixture. No converter or production UI code changed.
-- **Validation:** Chromium E2E **40/40**, including the new test; `npm run build` passed; targeted new Chromium test passed **1/1**. The full run refreshed tracked synthetic screenshots; local logs/traces are still not separately archived. GitHub WebKit run [47548242564](https://github.com/toshio2011/nooir-website/actions/runs/47548242564) passed the previous **5-test** set with bounds tests. The added sixth WebKit case is parsed by Playwright but awaits CI execution.
-- **Blockers and environment:** Cloud has no WebKit binary (local browser downloads return HTTP 403), no HTTP preview portal, and no physical iPhone. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches the Android reference exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
+- **Current task:** port Hub's archive input metadata path into the browser worker: chapter names from archive folders, root cover priority, and first-page-per-chapter settings.
+- **Completed locally:** `NooirDesktopCli.withInput` behavior at pinned Hub commit `b5edb30235bdf7bb431b03434e708ee856158dbb` is ported without changing the raster engine. A synthetic multi-folder CBZ confirms cover ordering, chapter bookmarks, root-page fallback naming, and the Hub opening-page rule; the shared multi-spine EPUB fixture continues to verify spine order and long-strip slicing.
+- **Unpublished changes:** worker source mapping and Chromium/WebKit tests, plus regenerated synthetic screenshots. Local implementation is not yet published.
+- **Validation:** Vitest **130/130**, production build passed, Chromium E2E **41/41**, focused CBZ/EPUB checks **3/3**, and Playwright lists **7 WebKit tests**. The last published WebKit Actions run [47549776771](https://github.com/toshio2011/nooir-website/actions/runs/47549776771) passed **6/6** on `2eaebf0`; CI for the current worker changes is pending. Local logs/traces are not separately archived; Actions retains test artifacts.
+- **Blockers and environment:** Cloud has no local WebKit binary (browser downloads return HTTP 403), no HTTP preview portal, and no physical iPhone. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches the Android reference exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** publish this test checkpoint, review its WebKit CI result, then validate chapter-bookmark mapping, cancellation/background interruption and larger inputs without changing Hub algorithms.
+- **Next steps:** publish this worker checkpoint, review the 7-test WebKit CI result, then continue import cancellation/background interruption, archive bookmarks across formats, and larger bounded inputs.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -45,7 +45,7 @@
 - `npm run test:hub-cbz-writer-parity` and `npm run test:hub-epub-writer-parity` verify checked-in upstream archive-size files. Full Vitest passed **128/128 across 21 files** and production build passed; focused CBZ/EPUB writer checks passed **9/9**. A Python `zipfile` comparison accounted for all archive-size deltas using compressed-member sizes and Java data-descriptor flags.
 - The latest full Vitest passed **130/130 across 21 files**, production build passed and the focused writer/import boundary tests passed **16/16**. Tests cover archive limits before packaging and image-led EPUB page bounds.
 - The new targeted Chromium worker checks passed **2/2** for the 301-page rejection and 40-megapixel stop, with no download emitted.
-- `npm run test:webkit -- --list` parses five WebKit tests, including new page-count and pixel-budget worker checks. The Cloud machine cannot download WebKit locally; execution is pending the supported GitHub Actions runner.
+- At the worker-bounds checkpoint, `npm run test:webkit -- --list` parsed five tests and the supported GitHub Actions runner passed them. The current branch has seven tests; current-code status is recorded in the latest checkpoint above.
 - Full Vitest passed **128/128 across 21 files**, production build passed, and targeted Chromium EPUB export/import checks passed **2/2**. EPUB 2/3 writer/import tests pass **12/12**. The PDF and image-led EPUB → EPUB3/CBZ source matrix passed **4/4** Chromium tests, checking profile dimensions, page order and writer metadata.
 - Official W3C EPUBCheck **5.4.0** was downloaded from its GitHub release and matched the published SHA-256 `33350c61038e71dfb3d45a76aed04bf5481e6d5500cb780f6e98db8bbd15a28c`. Default EPUB 3, EPUB 2 single-page and EPUB 2 grouped synthetic files passed with **0 errors / 0 warnings**. Grouped EPUB 3 produced two `HTM-046` errors because pinned Hub XHTML omits the required viewport meta; this is an upstream parity constraint, not fixed locally.
 - WebKit run [47545854025](https://github.com/toshio2011/nooir-website/actions/runs/47545854025) for `10f4903` passed mobile WebKit and Android candidate jobs, including EPUB worker coverage. CI emulation is not physical iPhone validation.
@@ -54,7 +54,7 @@
 
 ## Unpublished changes and blockers
 
-- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Current unpublished changes add page-count/pixel-budget checks in WebKit; discovery passes, WebKit CI is pending. Hub's grouped EPUB 3 mode needs upstream viewport review before any web exposure; measured mobile heap usage, stock-reader behavior and larger multi-chapter inputs remain unverified.
+- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Current unpublished changes port Hub's ZIP chapter/cover input mapping; Chromium and unit validation pass, with current WebKit CI pending. Hub's grouped EPUB 3 mode needs upstream viewport review before web exposure; measured mobile heap usage, stock-reader behavior and larger inputs remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -64,10 +64,10 @@
 
 ## Next steps
 
-1. Expand worker coverage to multi-chapter CBZ/EPUB fixtures and irregular page dimensions; measure peak memory and cancellation with mobile-sized browser contexts.
-2. Validate these guards in WebKit CI and test app-background/resume behavior under a long worker conversion.
-3. Add interrupted/import recovery checks and preserve the grouped EPUB 3 gate until Hub approves the viewport fix.
-4. Continue bounded-memory and mobile/PWA work. Keep smart compression disabled until complete Android/browser candidate choices and full-book sizes match.
+1. Run the current seven-test WebKit suite on Actions, including CBZ chapter/cover mapping and both worker bounds.
+2. Measure peak memory and validate cancellation, background suspension and interrupted imports with mobile-sized contexts.
+3. Extend CBZ/EPUB chapter-boundary checks and preserve the grouped EPUB 3 gate until Hub approves its viewport metadata.
+4. Continue bounded-memory/mobile PWA work; keep smart compression disabled until Android/browser candidate choices and complete book sizes match.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
 **Approval decisions:** None for local synthetic writer parity. Live device identity, transport trust, reads/writes, production resources and firmware operations remain owner-reviewed gates.
