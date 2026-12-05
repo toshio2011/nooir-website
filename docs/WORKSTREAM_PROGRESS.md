@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 12:34 UTC
+**Updated:** 2026-12-05 12:36 UTC
 
 **Branch:** `codex/nooir-tools-parity`
 
@@ -39,13 +39,13 @@
 
 - Test results and measured mock-capture timing are recorded in [TESTING.md](TESTING.md); the serial screenshot is tracked and synthetic. Detailed local test logs/traces are not archived separately.
 - Cloud Environment remains restricted and exposes SSH port 22 only; no HTTP portal is configured for the pending private phone preview.
-- Published checkpoint: `70e9d9a890721d2715bb338b338691e5ad736374`. This resume-vault implementation and its browser evidence are currently unpublished in the local worktree. Detailed test logs/traces remain unarchived. No public deployment, production resource distribution, physical backup, flash write or recovery was performed.
+- Latest source checkpoint: `9f43148127bf5d9cfb38c8c098fc8d72902a70b6` published on `codex/nooir-tools-parity`. Detailed test logs/traces remain unarchived. No public deployment, production resource distribution, physical backup, flash write or recovery was performed.
 
 ## Next actions
 
-1. Integrate temporary chunks with a reviewed read-only capture source only after Master/C3 accept a unique device identity signal and exact read/reset contract.
-2. Continue converter malformed/large-archive bounds and Hub writer/compression parity with synthetic inputs.
+1. Continue converter malformed/large-archive bounds and Hub writer/compression parity with synthetic inputs.
+2. Integrate temporary chunks with a reviewed read-only capture source only after Master/C3 accept a unique device identity signal and exact read/reset contract.
 3. Keep mobile PWA and companion reliability work moving without introducing unauthenticated device APIs; no new screenshot was needed for this storage-only change.
-4. Publish this validated checkpoint and attach its exact source/test evidence to the existing Master coordination thread.
+4. Attach this source revision and exact synthetic browser/unit evidence to the existing Master coordination thread.
 
 No approval is needed for local containers, fixtures or simulated browser tests. Owner-reviewed model contracts and physical acceptance remain prerequisites for live backup or any write/recovery action.
