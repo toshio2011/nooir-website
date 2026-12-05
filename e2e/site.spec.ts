@@ -7,6 +7,8 @@ import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
 import { readImagePagesFromEpub } from "../src/tools/epubImages";
+import { createBackupContainer } from "../src/installer/backupContainer";
+import { referenceLayouts } from "../src/installer/partition";
 import { makeChapteredCbzArchive, makeMultiSpineIrregularEpub, makeSolidBmp, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
 
 type HubGolden = {
@@ -2116,4 +2118,36 @@ test("temporary backup chunks resume only in the same tab and diagnostic scope, 
   expect(resumed.wrongTabRejected).toBe(true);
   expect(resumed.expiredCount).toBe(1);
   expect(resumed.expiredRejected).toBe(true);
+});
+
+test("inspects a synthetic backup locally on mobile and never posts its bytes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const profile = referenceLayouts.find((entry) => entry.id === "x4-crosspoint")!;
+  const bytes = new TextEncoder().encode('{"reading":"synthetic"}');
+  const backup = await createBackupContainer({
+    kind: "personal-data", createdAt: "2026-12-05T00:00:00.000Z", toolVersion: "synthetic-test",
+    device: {
+      modelId: "x4", identitySource: "read-only-diagnostic", chipName: "ESP32-C3", selectedModelMatchesLayout: true,
+      boardRevision: "x4-rev-fixture", firmwareIdentity: "folio-nooir-fixture", flashSizeBytes: 0x1000000,
+      layoutId: "x4-crosspoint", partitionTableSha256: "a".repeat(64),
+      partitions: profile.entries.map((entry) => ({ ...entry, flags: 0 })),
+    },
+    segments: [{
+      id: "reading-state", name: "Synthetic reading state", contentType: "application/json", byteLength: bytes.byteLength,
+      chunks: (async function* () { yield bytes; })(),
+    }],
+  });
+  const posts: string[] = [];
+  page.on("request", (request) => { if (request.method() === "POST") posts.push(request.url()); });
+  await openInstaller(page);
+  await page.locator("#backup-container").setInputFiles({
+    name: "synthetic-nooir-backup.nooirbk", mimeType: "application/octet-stream", buffer: Buffer.from(await backup.arrayBuffer()),
+  });
+  await expect(page.locator(".backup-verification-status")).toContainText("Backup integrity verified in this browser tab");
+  await expect(page.getByText("Integrity only · unauthenticated · not restorable")).toBeVisible();
+  await expect(page.getByText("Backups may contain credentials or private device data")).toBeVisible();
+  expect(posts).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.locator(".backup-inspector").screenshot({ path: new URL("../docs/screenshots/device-toolkit-backup-inspector-mobile.png", import.meta.url).pathname, animations: "disabled" });
 });

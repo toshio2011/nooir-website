@@ -250,6 +250,22 @@ select:disabled { color: var(--ink-muted); }
 .diagnostic-result li { display: flex; justify-content: space-between; gap: 10px; font-size: 9px; }
 .diagnostic-result code { font-family: var(--mono); }
 .diagnostic-result li span { color: var(--ink-muted); font-family: var(--mono); }
+.backup-inspector { display: grid; gap: 10px; margin-top: 18px; border: 1px solid var(--line); border-radius: 15px; padding: 14px; background: var(--paper); }
+.backup-inspector-heading { display: grid; grid-template-columns: 24px minmax(0, 1fr); align-items: start; gap: 9px; }
+.backup-inspector-heading h3 { margin: 0; font-size: 13px; }
+.backup-inspector-heading p, .backup-inspection-result p, .backup-inspector-warning { margin: 5px 0 0; color: var(--ink-muted); font-size: 10px; line-height: 1.6; }
+.backup-inspector > .file-button { margin: 0; }
+.backup-verification-progress { display: grid; gap: 8px; color: var(--ink-soft); font-size: 10px; }
+.backup-verification-progress progress { width: 100%; height: 8px; accent-color: var(--ink); }
+.backup-verification-status { margin: 0; border-radius: 9px; padding: 10px; background: var(--paper-soft); color: var(--ink-soft); font-size: 10px; line-height: 1.5; }
+.backup-verification-status.is-valid { border: 1px solid var(--line); }
+.backup-inspection-result { display: grid; gap: 8px; border-radius: 11px; padding: 11px; background: var(--paper-soft); }
+.backup-inspection-result > strong { font-size: 10px; }
+.backup-inspection-result dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin: 0; }
+.backup-inspection-result dl div { min-width: 0; }
+.backup-inspection-result dt { color: var(--ink-muted); font-size: 9px; }
+.backup-inspection-result dd { overflow-wrap: anywhere; margin: 2px 0 0; font-family: var(--mono); font-size: 9px; }
+.backup-inspector-warning { border-top: 1px solid var(--line); padding-top: 8px; }
 .warning-line { color: #9a573f; font-size: 10px; line-height: 1.55; }
 .protection-note { display: flex; gap: 10px; margin-top: 19px; border-top: 1px solid var(--line); padding-top: 15px; color: var(--ink-muted); }
 .protection-note > span { color: var(--terra); }
