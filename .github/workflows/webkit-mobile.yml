@@ -56,4 +56,4 @@ jobs:
             docs/screenshots/nooir-tools-mobile-webkit.png
             docs/screenshots/nooir-tools-mobile-webkit-landscape.png
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 90
