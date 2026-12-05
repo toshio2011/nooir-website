@@ -49,6 +49,7 @@ class HubAndroidRasterGolden {
         val width: Int,
         val height: Int,
         val options: MangaConversionOptions,
+        val panelMode: String = "PANEL_BY_PANEL",
     )
 
     @Test fun bitmapFactoryCanvasPageAndCompleteXtchMatchCheckedAndroidBytes() {
@@ -384,6 +385,20 @@ class HubAndroidRasterGolden {
                     contextPeekPercent = 4, showFullPageBeforeSplits = true,
                     enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
                 )),
+            WriterParityCase("row-grid-x3-xtc-ltr", "hub-panel-grid-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    rightToLeft = false, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8,
+                    contextPeekPercent = 0, showFullPageBeforeSplits = true,
+                    enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("row-grid-x4-xtch-rtl-autofit", "hub-panel-grid-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    rightToLeft = true, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8,
+                    contextPeekPercent = 0, showFullPageBeforeSplits = false,
+                    enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
         )
         val artifacts = cases.map { case ->
             val sourceBytes = File(fixtures, case.source).readBytes()
@@ -401,7 +416,36 @@ class HubAndroidRasterGolden {
             val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
             val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
             val options = case.options
-            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
+            val sourceFrames = if (case.panelMode == "ROW_BY_ROW") {
+                val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+                    ?: error("Could not decode ${case.source} for Android row-coordinate evidence")
+                try {
+                    val scale = minOf(1.0, 600.0 / decoded.width, 900.0 / decoded.height)
+                    val thumbWidth = (decoded.width * scale).toInt().coerceAtLeast(1)
+                    val thumbHeight = (decoded.height * scale).toInt().coerceAtLeast(1)
+                    val thumb = Bitmap.createScaledBitmap(decoded, thumbWidth, thumbHeight, true)
+                    try {
+                        val argb = IntArray(thumbWidth * thumbHeight)
+                        thumb.getPixels(argb, 0, thumbWidth, 0, 0, thumbWidth, thumbHeight)
+                        val gray = ByteArray(argb.size) { index ->
+                            val color = argb[index]
+                            val luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+                            val alpha = Color.alpha(color)
+                            ((luminance * alpha + 255 * (255 - alpha)) / 255).toByte()
+                        }
+                        val plan = PanelDetectionCore.detectRows(thumbWidth, thumbHeight, gray)
+                        check(!plan.usedFullPageFallback) { "Android row fixture ${case.id} fell back: ${plan.reason}" }
+                        val rows = PanelDetectionCore.sourceRegions(plan, thumbWidth, thumbHeight, decoded.width, decoded.height,
+                            PanelDetectionCore.overlapPaddingPercent(options.overlapPercent))
+                        val frames = if (options.showFullPageBeforeSplits && rows.size > 1)
+                            listOf(dev.nooir.bridge.PageRegion(0, 0, decoded.width, decoded.height)) + rows
+                            else rows
+                        frames
+                            .joinToString(",", "[", "]") { "[${it.left},${it.top},${it.right},${it.bottom}]" }
+                    } finally { if (thumb !== decoded) thumb.recycle() }
+                } finally { decoded.recycle() }
+            } else "[]"
+            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","sourceFrames":$sourceFrames,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
         }
         val matrix = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","cases":[${artifacts.joinToString(",")}]}
 """.trimIndent() + "\n"

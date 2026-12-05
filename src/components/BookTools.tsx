@@ -14,7 +14,7 @@ type LastExport = { queueId: string; blob: Blob; name: string; mime: string };
 type WorkerResult = { type: "progress"; value: number; message: string } | { type: "result"; name: string; mime: string; bytes: ArrayBuffer; details: unknown } | { type: "error"; message: string };
 type RenderPrefs = { dither: boolean; renderAlgorithm: GrayMode };
 type PanelPrefs = {
-  panelMode: "OFF" | "PANEL_BY_PANEL";
+  panelMode: "OFF" | "ROW_BY_ROW" | "PANEL_BY_PANEL";
   rightToLeft: boolean;
   contextPeekPercent: 0 | 4;
   showFullPageBeforeSplits: boolean;
@@ -45,7 +45,7 @@ function readPanelPrefs(): PanelPrefs {
   try {
     const value = JSON.parse(localStorage.getItem("nooir-panel-settings-v1") || "null") as Partial<PanelPrefs> | null;
     return {
-      panelMode: value?.panelMode === "PANEL_BY_PANEL" ? "PANEL_BY_PANEL" : "OFF",
+      panelMode: value?.panelMode === "ROW_BY_ROW" || value?.panelMode === "PANEL_BY_PANEL" ? value.panelMode : "OFF",
       rightToLeft: value?.rightToLeft !== false,
       contextPeekPercent: value?.contextPeekPercent === 4 ? 4 : 0,
       showFullPageBeforeSplits: value?.showFullPageBeforeSplits === true,
@@ -148,11 +148,28 @@ export default function BookTools() {
     const shell = toolsShellRef.current;
     if (!shell) return;
     if (typeof IntersectionObserver === "undefined") { setToolsInView(true); return; }
+    let frame = 0;
+    const updateViewport = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        const rect = shell.getBoundingClientRect();
+        setToolsInView(rect.bottom > 0 && rect.top < window.innerHeight);
+      });
+    };
     const observer = new IntersectionObserver(([entry]) => {
       setToolsInView(Boolean(entry?.isIntersecting));
     }, { threshold: 0 });
     observer.observe(shell);
-    return () => observer.disconnect();
+    window.addEventListener("scroll", updateViewport, { passive: true });
+    window.addEventListener("resize", updateViewport);
+    updateViewport();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("resize", updateViewport);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   useEffect(() => {
@@ -280,7 +297,7 @@ export default function BookTools() {
         id: item.id, action: "convert", file: item.file, device, format,
         title: title || item.file.name.replace(/\.[^.]+$/, ""), dither, renderAlgorithm,
         manga: {
-          layout: panelPrefs.panelMode === "PANEL_BY_PANEL" ? "PAGED" : "AUTO",
+          layout: panelPrefs.panelMode === "OFF" ? "AUTO" : "PAGED",
           cropWhiteMargins: false,
           splitSpreads: panelPrefs.panelMode === "OFF",
           rightToLeft: panelPrefs.rightToLeft,
@@ -492,7 +509,7 @@ export default function BookTools() {
           <div className="sheet-grab-handle" aria-hidden="true" />
           <div className="sheet-heading"><div><p className="eyebrow">NOOIR HUB SETTINGS</p><h2 id="mobile-settings-title">Conversion settings</h2></div><button className="icon-button" type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>×</button></div>
           <div className="sheet-content">
-          <p className="quiet">Panel-by-panel, reading order, Context Peek and page overview are enabled for the synthetic device/settings cases that now match Android Hub output. The selected verified panel workflow uses Paged layout, Auto Fit and 0% overlap.</p>
+          <p className="quiet">Panel-by-panel and row-by-row export paths have Android X3/X4 golden coverage. Row mode preserves each horizontal tier; Context Peek applies to detected panels only. Files remain on this device.</p>
           <label className="field-label" htmlFor="mobile-render-style">Rendering style</label>
           <select id="mobile-render-style" value={renderAlgorithm} onChange={(event) => setRenderAlgorithm(event.target.value as GrayMode)}>
             <option value="LEGACY">Hub legacy · Floyd–Steinberg</option><option value="FLOYD_STEINBERG">Floyd–Steinberg</option><option value="ATKINSON">Atkinson</option><option value="BAYER_8X8">Bayer 8 × 8</option><option value="THRESHOLD">Threshold</option>
@@ -501,25 +518,25 @@ export default function BookTools() {
           <details className="tool-settings mobile-advanced-settings">
             <summary>Verified panel settings · XTC / XTCH</summary>
             <div className="reference-settings verified-settings">
-              <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
+              <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
               <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
-              <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+              <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
               <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
               <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
             </div>
-            <p className="quiet">Verified profile: Paged layout, Auto Fit, 0% overlap, margin crop off, oversized-panel enlargement on at the Hub default 50% fill. Row mode, Webtoon, spread splitting and other settings remain prototypes.</p>
+            <p className="quiet">Verified panel profile: Paged layout, Auto Fit, 0% overlap and margin crop off. Verified row mode uses Hub’s 8% overlap and preserves whole tiers. Webtoon, spread splitting and other settings remain prototypes.</p>
           </details>
           </div>
           <button className="button button-primary full-width sheet-done" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
         </dialog>
-        <div className="notice notice-muted tool-honesty"><strong>Local conversion · Hub parity in progress:</strong> PDF pages → XTC, XTCH, image EPUB 2/3 or CBZ; image-led EPUB → XTC/XTCH; CBZ / image ZIP and raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Verified panel controls cover Android/Chromium synthetic X3 XTC and X4/X4 Pro XTCH cases, including order, overview and Context Peek. Other decoder, page-style, archive-writer and reader-compatibility paths remain prototypes. Work stays on-device and is bounded to 128 MiB inputs, 256 MiB expanded/temp data, 300 output pages and 40 megapixels per conversion.</div>
+        <div className="notice notice-muted tool-honesty"><strong>Local conversion · Hub parity in progress:</strong> PDF pages → XTC, XTCH, image EPUB 2/3 or CBZ; image-led EPUB → XTC/XTCH; CBZ / image ZIP and raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Verified panel and row controls cover Android/Chromium synthetic X3 XTC and X4/X4 Pro XTCH cases, including row coordinates, order, overview and Context Peek where supported. Other decoder, page-style, archive-writer and reader-compatibility paths remain prototypes. Work stays on-device and is bounded to 128 MiB inputs, 256 MiB expanded/temp data, 300 output pages and 40 megapixels per conversion.</div>
         <details className="tool-settings">
-          <summary>Verified panel settings and remaining Hub prototypes</summary>
-          <p className="quiet">Hub defaults are whole-page mode, RTL, Context Peek off, no overview, chapter opening page whole and 50% minimum screen fill. Panel-by-panel uses the validated Paged + Auto Fit + 0% overlap path.</p>
+          <summary>Verified manga settings and remaining Hub prototypes</summary>
+          <p className="quiet">Hub defaults are whole-page mode, RTL, Context Peek off, no overview, chapter opening page whole and 50% minimum screen fill. Panel-by-panel uses Paged + Auto Fit + 0% overlap; Row by Row keeps horizontal tiers with Hub’s 8% overlap.</p>
           <div className="reference-settings">
-            <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
+            <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
             <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
-            <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+            <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
             <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
             <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
             <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged · prototype</option><option>Webtoon · prototype</option></select></label>

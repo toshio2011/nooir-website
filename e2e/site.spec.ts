@@ -465,6 +465,7 @@ test("matches Android Hub writer output across profile, format, order and settin
     hubCommit: string;
     cases: Array<{
       id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
+      panelMode: "ROW_BY_ROW" | "PANEL_BY_PANEL"; sourceFrames: number[][];
       rightToLeft: boolean; orientation: string; showFullPageBeforeSplits: boolean; contextPeekPercent: number;
       enlargeOversizedSplits: boolean; minimumScreenFillPercent: number; keepChapterFirstPageWhole: boolean;
       dither: boolean; renderAlgorithm: string;
@@ -501,7 +502,7 @@ test("matches Android Hub writer output across profile, format, order and settin
             device: item.device, format: item.format, title: item.id, dither: item.dither, renderAlgorithm: item.renderAlgorithm,
             manga: {
               layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: item.rightToLeft,
-              orientation: item.orientation, overlapPercent: 0, panelMode: "PANEL_BY_PANEL",
+              orientation: item.orientation, overlapPercent: item.panelMode === "ROW_BY_ROW" ? 8 : 0, panelMode: item.panelMode,
               showFullPageBeforeSplits: item.showFullPageBeforeSplits, contextPeekPercent: item.contextPeekPercent,
               enlargeOversizedSplits: item.enlargeOversizedSplits, minimumScreenFillPercent: item.minimumScreenFillPercent,
               keepChapterFirstPageWhole: item.keepChapterFirstPageWhole,
@@ -577,6 +578,56 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   await page.getByRole("button", { name: "Convert next item" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: new URL("nooir-tools-mobile-panel-output.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save converted file" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
+  const path = await download.path();
+  const book = new Uint8Array(await readFile(path!));
+  expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });
+  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+  const table = Number(view.getBigUint64(24, true));
+  const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, index) => {
+    const at = table + index * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+    return { index, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
+  });
+  expect(pageHashes).toEqual(golden.outputPages);
+  const canonical = book.slice(); canonical.fill(0, 296, 300);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
+});
+
+test("mobile row-by-row settings export Android-matched X4 XTCH pages", async ({ page }) => {
+  test.setTimeout(60_000);
+  const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{
+      id: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
+      dither: boolean; renderAlgorithm: string;
+      outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
+      normalizedBookSha256: string;
+    }>;
+  };
+  const golden = matrix.cases.find((item) => item.id === "row-grid-x4-xtch-rtl-autofit")!;
+  const png = await readFile(new URL("../tests/fixtures/hub-panel-grid-v1.png", import.meta.url));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  await page.locator("button.mobile-settings-launch").click();
+  const settings = page.getByRole("dialog", { name: "Conversion settings" });
+  await settings.locator("summary").click();
+  await settings.getByLabel("Panel mode").selectOption("ROW_BY_ROW");
+  await expect(settings.getByLabel("Context Peek")).toBeDisabled();
+  await settings.getByLabel("Keep chapter opening page whole").uncheck();
+  const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await page.screenshot({ path: new URL("nooir-tools-mobile-row-settings.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
+  await settings.getByRole("button", { name: "Done" }).click();
+  await page.locator("#converter-title").fill(golden.id);
+  await page.locator("#converter-files").setInputFiles({ name: "hub-panel-grid-v1.png", mimeType: "image/png", buffer: png });
+  const toolsShell = page.locator(".book-tools-shell");
+  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+  await expect(toolsShell).toBeInViewport();
+  await expect(page.locator(".mobile-action-bar")).toBeVisible();
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
   const downloadWait = page.waitForEvent("download");
   await page.getByRole("button", { name: "Save converted file" }).click();
   const download = await downloadWait;

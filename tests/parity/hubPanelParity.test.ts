@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import golden from "../fixtures/hub-panel-golden-v1.json";
+import writerMatrix from "../fixtures/hub-android-writer-parity-matrix-v1.json";
 import {
   runHubAutoFit,
   runHubContextPeek,
@@ -35,6 +36,22 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
       .toEqual([48, 35, 83, 70, 118, 105]);
     expect(runHubSourceRegions(rtl, grid.width, grid.height, 480, 800, 8).map(tuple))
       .toEqual(golden.panelGrid.source480x800Overlap8);
+  });
+
+  it("matches Android row-mode source coordinates for the X3 and X4 writer cases", () => {
+    const grid = raster.get("panel-grid")!;
+    const plan = runHubRowDetection(grid.grayscale, grid.width, grid.height);
+    expect(plan.usedFullPageFallback).toBe(false);
+    const sourceFrames = runHubSourceRegions(plan, grid.width, grid.height, grid.width, grid.height, 8).map(tuple);
+    const rowCases = (writerMatrix as { cases: Array<{ id: string; panelMode?: string; showFullPageBeforeSplits?: boolean; sourceFrames?: number[][] }> })
+      .cases.filter((item) => item.panelMode === "ROW_BY_ROW");
+    expect(rowCases.map((item) => item.id)).toEqual([
+      "row-grid-x3-xtc-ltr", "row-grid-x4-xtch-rtl-autofit",
+    ]);
+    for (const item of rowCases) {
+      const expected = item.showFullPageBeforeSplits ? [[0, 0, grid.width, grid.height], ...sourceFrames] : sourceFrames;
+      expect(item.sourceFrames).toEqual(expected);
+    }
   });
 
   it("matches Hub's exact vertical and horizontal safe slicing boundaries", () => {
