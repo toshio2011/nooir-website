@@ -183,10 +183,29 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
         ];
         for (const output of outputs) archives.push({ mode, format: output.format, byteLength: output.bytes.byteLength, base64: toBase64(output.bytes), selected: selected.value, imageType });
       }
+      const multiArchives: Array<{ mode: string; format: string; byteLength: number; base64: string }> = [];
+      if (width === 480 || width === 528) {
+        for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
+          const selected = chooseSmartCompression(candidates[0]!, candidates.slice(1), mode);
+          const imageType = candidateImages.find(({ name }) => name === selected.value)!.imageType;
+          const basePage = { bytes: selected.bytes, width, height, imageType };
+          const pages = [
+            { ...basePage, chapter: "Synthetic chapter 1" },
+            { ...basePage, chapter: "Synthetic chapter 2" },
+          ];
+          const outputs = [
+            { format: "CBZ", bytes: writeHubCompatibleCbz(pages, metadata) },
+            { format: "EPUB2", bytes: writeHubCompatibleEpub(pages, metadata, "EPUB2") },
+            { format: "EPUB", bytes: writeHubCompatibleEpub(pages, metadata, "EPUB3") },
+          ];
+          for (const output of outputs) multiArchives.push({ mode, format: output.format, byteLength: output.bytes.byteLength, base64: toBase64(output.bytes) });
+        }
+      }
       return {
         generatedJpegs,
         candidateImages,
         archives,
+        multiArchives,
         choices: (["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const).map((mode) => ({ mode, selected: chooseSmartCompression(candidates[0]!, candidates.slice(1), mode).value })),
       };
     }, { sourceBase64: source.bytes, width: group.golden.width, height: group.golden.height });
@@ -227,6 +246,34 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
       }
       archiveCases.push({ fixture: group.directory, mode: archive.mode, format: archive.format, browserBytes: archive.byteLength, androidBytes: android.totalBytes, deltaBytes: archive.byteLength - android.totalBytes });
     }
+    if (result.multiArchives.length) {
+      const multiGolden = JSON.parse(readFileSync(
+        new URL("../tests/fixtures/" + group.directory + "/hub-android-multipage-archives-v1.json", import.meta.url),
+        "utf8",
+      )) as {
+        hubCommit: string;
+        width: number;
+        height: number;
+        cases: Array<{
+          mode: string;
+          format: string;
+          totalBytes: number;
+          entries: Array<{ name: string; byteLength: number; sha256: string }>;
+        }>;
+      };
+      expect(multiGolden.hubCommit).toBe("b5edb30235bdf7bb431b03434e708ee856158dbb");
+      expect(multiGolden.width).toBe(group.golden.width);
+      expect(multiGolden.height).toBe(group.golden.height);
+      for (const archive of result.multiArchives) {
+        const expected = multiGolden.cases.find(({ mode, format }) => mode === archive.mode && format === archive.format)!;
+        const zipBytes = Buffer.from(archive.base64, "base64");
+        expect(zipBytes.byteLength, group.directory + "/" + archive.mode + "/" + archive.format).toBe(expected.totalBytes);
+        const entries = Object.entries(unzipSync(new Uint8Array(zipBytes))).map(([name, bytes]) => ({
+          name, byteLength: bytes.byteLength, sha256: createHash("sha256").update(bytes).digest("hex"),
+        }));
+        expect(entries, group.directory + "/" + archive.mode + "/" + archive.format + " Android members").toEqual(expected.entries);
+      }
+    }
   }
   if (updateBrowserArchiveGolden) {
     writeFileSync(browserArchiveGoldenPath, JSON.stringify({ hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", cases: archiveCases }, null, 2) + "\n");
@@ -234,4 +281,58 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
     expect(browserArchiveGolden!.hubCommit).toBe("b5edb30235bdf7bb431b03434e708ee856158dbb");
     expect(archiveCases).toEqual(browserArchiveGolden!.cases);
   }
+});
+
+test("X4 worker CBZ page pixels match the Android quantized raster golden", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
+  const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-page-levels-xtch-x4-v1.bin", import.meta.url));
+  const result = await page.evaluate(async ({ sourceBase64 }) => {
+    const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+    const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+    const response = await new Promise<{ type: string; bytes?: ArrayBuffer; name?: string; details?: { format: string; pageCount: number; width: number; height: number }; message?: string }>((resolve, reject) => {
+      worker.onmessage = (event: MessageEvent) => {
+        if (event.data.type === "progress") return;
+        resolve(event.data);
+        worker.terminate();
+      };
+      worker.onerror = (event) => { worker.terminate(); reject(new Error(event.message)); };
+      worker.postMessage({
+        id: "x4-smart-archive-parity", action: "convert", file: new File([sourceBytes], "synthetic-x4.png", { type: "image/png" }),
+        device: "x4", format: "CBZ", title: "Synthetic compression parity", dither: true, renderAlgorithm: "LEGACY",
+      });
+    });
+    if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a CBZ.");
+    let binary = "";
+    for (const byte of new Uint8Array(response.bytes)) binary += String.fromCharCode(byte);
+    return { archiveBase64: btoa(binary), name: response.name, details: response.details };
+  }, { sourceBase64: source.toString("base64") });
+
+  expect(result.name).toBe("Synthetic compression parity.cbz");
+  expect(result.details).toMatchObject({ format: "CBZ", pageCount: 1, width: 480, height: 800 });
+  const archive = Buffer.from(result.archiveBase64, "base64");
+  const entries = unzipSync(new Uint8Array(archive));
+  expect(Object.keys(entries)).toEqual(["pages/p00001.png", "ComicInfo.xml", "nooir-metadata.json"]);
+  const browserPage = Buffer.from(entries["pages/p00001.png"]!);
+  const comparison = await page.evaluate(async ({ androidLevelsBase64, browserBase64 }) => {
+    const bitmap = await createImageBitmap(new Blob([
+      Uint8Array.from(atob(browserBase64), (character) => character.charCodeAt(0)),
+    ], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Canvas is unavailable");
+      context.drawImage(bitmap, 0, 0);
+      const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const expected = Uint8Array.from(atob(androidLevelsBase64), (character) => character.charCodeAt(0));
+      let differingPixels = 0;
+      for (let i = 0; i < expected.length; i++) {
+        const levelGray = Math.round(expected[i]! * 255 / 3), offset = i * 4;
+        if (rgba[offset] !== levelGray || rgba[offset + 1] !== levelGray || rgba[offset + 2] !== levelGray || rgba[offset + 3] !== 255) differingPixels++;
+      }
+      return { width: canvas.width, height: canvas.height, pixels: expected.length, differingPixels };
+    } finally { bitmap.close(); }
+  }, { androidLevelsBase64: androidLevels.toString("base64"), browserBase64: browserPage.toString("base64") });
+  expect(comparison).toEqual({ width: 480, height: 800, pixels: 480 * 800, differingPixels: 0 });
+  expect(createHash("sha256").update(browserPage).digest("hex")).toMatch(/^[a-f0-9]{64}$/);
 });

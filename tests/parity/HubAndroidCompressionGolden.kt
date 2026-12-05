@@ -117,6 +117,48 @@ class HubAndroidCompressionGolden {
         return cases.joinToString(",")
     }
 
+    private fun multiPageArchiveSizesJson(sourceBytes: ByteArray, width: Int, height: Int): String {
+        val metadata = ExtendedMetadata(
+            title = "Synthetic compression parity",
+            identifier = "urn:uuid:11111111-2222-3333-4444-555555555555",
+            direction = ReadingDirection.RIGHT_TO_LEFT,
+        )
+        val source = ArchivePage("Synthetic chapter", sourceBytes, width, height)
+        return SmartArchiveCompression.Mode.values().flatMap { mode ->
+            val encoded = AndroidArchiveCompression.encode(source, mode)
+            val pages = sequenceOf(
+                encoded.copy(chapter = "Synthetic chapter 1"),
+                encoded.copy(chapter = "Synthetic chapter 2"),
+            )
+            ExportFormat.values().filter { it == ExportFormat.CBZ || it == ExportFormat.EPUB || it == ExportFormat.EPUB2 }.map { format ->
+                val output = ByteArrayOutputStream()
+                BookArchiveWriter.write(format, pages, output, metadata)
+                val archiveBytes = output.toByteArray()
+                val entries = ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
+                    val values = mutableListOf<String>()
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val bytes = zip.readBytes()
+                        values += "{\"name\":\"%s\",\"byteLength\":%d,\"sha256\":\"%s\"}".format(entry.name, bytes.size, sha256(bytes))
+                        zip.closeEntry()
+                    }
+                    values.joinToString(",")
+                }
+                "{\"mode\":\"%s\",\"format\":\"%s\",\"totalBytes\":%d,\"entries\":[%s]}".format(mode, format, archiveBytes.size, entries)
+            }
+        }.joinToString(",")
+    }
+
+    private fun persistMultiPageArchiveGolden(directoryName: String, width: Int, height: Int) {
+        val directory = File(websiteRoot, "tests/fixtures/%s".format(directoryName))
+        val sourceBytes = File(directory, "original.png").readBytes()
+        val cases = multiPageArchiveSizesJson(sourceBytes, width, height)
+        val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":%d,\"height\":%d,\"cases\":[%s]}\n"
+            .format(width, height, cases)
+        val target = File(directory, "hub-android-multipage-archives-v1.json")
+        if (updateGoldens) target.writeText(json) else assertEquals(target.readText(), json)
+    }
+
     private fun persistFixtureSet(directory: File, candidates: List<Candidate>, json: String) {
         if (updateGoldens) directory.mkdirs()
         for (candidate in candidates) {
@@ -230,11 +272,15 @@ class HubAndroidCompressionGolden {
         } finally { bitmap.recycle() }
     }
 
-    @Test fun x4ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() =
+    @Test fun x4ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() {
         profileSizedOpaqueArtwork(480, 800, "hub-smart-compression-x4-v1", "Synthetic X4 profile")
+        persistMultiPageArchiveGolden("hub-smart-compression-x4-v1", 480, 800)
+    }
 
-    @Test fun x3ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() =
+    @Test fun x3ProfileSizedArtworkMatchesHubCandidateAndArchiveOutput() {
         profileSizedOpaqueArtwork(528, 792, "hub-smart-compression-x3-v1", "Synthetic X3 profile")
+        persistMultiPageArchiveGolden("hub-smart-compression-x3-v1", 528, 792)
+    }
 
     @Test fun alphaArtworkRejectsEveryJpegCandidate() {
         val width = 257
