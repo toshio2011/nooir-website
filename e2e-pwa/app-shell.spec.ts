@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test("updates the local app shell and reopens offline without caching user content", async ({ page, context }) => {
   // Seed the previous release's shell namespace before the new worker installs.
@@ -15,11 +16,7 @@ test("updates the local app shell and reopens offline without caching user conte
   await page.goto("/");
   await expect(page).toHaveTitle(/Nooir/);
   await page.evaluate(async () => { await navigator.serviceWorker.ready; });
-  await page.reload();
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
-    if (!navigator.serviceWorker.controller) throw new Error("The app shell page is not controlled by the Nooir service worker.");
-  });
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
 
   const cacheState = await page.evaluate(async () => {
     const names = await caches.keys();
@@ -31,19 +28,42 @@ test("updates the local app shell and reopens offline without caching user conte
     }
     return { names, urls };
   });
-  expect(cacheState.names.filter((name) => name.startsWith("nooir-shell-"))).toEqual(["nooir-shell-v2"]);
+  expect(cacheState.names.filter((name) => name.startsWith("nooir-shell-"))).toEqual(["nooir-shell-v3"]);
   const appAssets = cacheState.urls;
   expect(appAssets.some((path) => path.endsWith("index.html"))).toBe(true);
   expect(appAssets.some((path) => path.includes("/assets/") && path.endsWith(".js"))).toBe(true);
+  expect(appAssets.some((path) => path.includes("/assets/") && path.endsWith(".css"))).toBe(true);
+  expect(appAssets.some((path) => path.includes("pdf.worker") && path.endsWith(".mjs"))).toBe(true);
   expect(appAssets.every((path) => /(?:\/index\.html|\/manifest\.webmanifest|\/icons\/|\/assets\/)/.test(path))).toBe(true);
   expect(appAssets.some((path) => /\.(?:epub|cbz|zip|pdf|xtc|xtch|bin)$/i.test(path))).toBe(false);
 
   await page.unroute("https://api.github.com/**");
   await context.setOffline(true);
-  await page.goto("/");
+  const offlineResponse = await page.goto("/");
+  expect(offlineResponse?.status()).toBe(200);
+  expect(offlineResponse?.fromServiceWorker()).toBe(true);
   await expect(page.getByRole("link", { name: "Open book tools" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Resources" })).toBeAttached();
   await expect(page.locator("#tools")).toBeAttached();
-  const manifest = await page.evaluate(async () => (await caches.open("nooir-shell-v2")).match(new URL("manifest.webmanifest", location.href).href).then((response) => response?.json()));
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.locator("#converter-files")).toBeAttached();
+  const png = await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url));
+  await page.locator("#converter-files").setInputFiles({ name: "offline-page.png", mimeType: "image/png", buffer: png });
+  const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("offline-page.xtch");
+  const pdf = await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url));
+  await page.locator("#converter-files").setInputFiles({ name: "offline-pages.pdf", mimeType: "application/pdf", buffer: pdf });
+  const pdfDownloadWait = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const pdfDownload = await pdfDownloadWait;
+  expect(pdfDownload.suggestedFilename()).toBe("offline-pages.xtch");
+  const cachedPathsAfterConversion = await page.evaluate(async () => {
+    const cache = await caches.open("nooir-shell-v3");
+    return (await cache.keys()).map((request) => new URL(request.url).pathname);
+  });
+  expect(cachedPathsAfterConversion.some((path) => /\.(?:epub|cbz|zip|pdf|xtc|xtch|bin)$/i.test(path))).toBe(false);
+  const manifest = await page.evaluate(async () => (await caches.open("nooir-shell-v3")).match(new URL("manifest.webmanifest", location.href).href).then((response) => response?.json()));
   expect(manifest).toMatchObject({ short_name: "Nooir", display: "standalone", start_url: "./", scope: "./" });
 });

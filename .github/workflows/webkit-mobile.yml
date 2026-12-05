@@ -7,6 +7,8 @@ on:
       - codex/nooir-tools-parity
     paths:
       - "src/**"
+      - "public/service-worker.js"
+      - "e2e-pwa/**"
       - "e2e/smart-compression.spec.ts"
       - "e2e-webkit/**"
       - "tests/fixtures/hub-smart-compression-android-v1/**"
@@ -18,12 +20,17 @@ on:
       - "scripts/add-fflate-smart-compression-sizes.mjs"
       - "webkit.playwright.config.ts"
       - "webkit-smart-compression.playwright.config.ts"
+      - "pwa.playwright.config.ts"
+      - "scripts/build-pwa-worker.mjs"
+      - "vite.config.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/webkit-mobile.yml"
   pull_request:
     paths:
       - "src/**"
+      - "public/service-worker.js"
+      - "e2e-pwa/**"
       - "e2e/smart-compression.spec.ts"
       - "e2e-webkit/**"
       - "tests/fixtures/hub-smart-compression-android-v1/**"
@@ -35,6 +42,9 @@ on:
       - "scripts/add-fflate-smart-compression-sizes.mjs"
       - "webkit.playwright.config.ts"
       - "webkit-smart-compression.playwright.config.ts"
+      - "pwa.playwright.config.ts"
+      - "scripts/build-pwa-worker.mjs"
+      - "vite.config.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/webkit-mobile.yml"
@@ -64,6 +74,8 @@ jobs:
         run: npx playwright install --with-deps webkit
       - name: Run mobile WebKit checks
         run: npm run test:webkit
+      - name: Run offline PWA checks in WebKit
+        run: npm run test:pwa:webkit
       - name: Run Android candidate parity in WebKit
         run: npm run test:webkit-smart-compression
       - name: Archive Playwright diagnostics

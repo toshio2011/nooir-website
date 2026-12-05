@@ -8,6 +8,7 @@ export default defineConfig(({ mode }) => ({
   worker: { format: "es" },
   build: {
     target: "es2022",
+    manifest: true,
     sourcemap: true,
     rollupOptions: { output: { manualChunks: undefined } },
   },
