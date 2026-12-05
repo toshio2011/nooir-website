@@ -21,6 +21,9 @@ describe("pinned MihonNooir CBZ writer parity", () => {
       { chapter: "Chapter & One", bytes: png, width: 257, height: 129, imageType: "PNG", isCover: true },
       { chapter: "Chapter <Two>", bytes: jpg, width: 257, height: 129, imageType: "JPEG" },
     ], metadata);
+    const upstreamArchiveSize = Number(readFileSync(new URL("archive-size.txt", golden), "utf8"));
+    expect(output.byteLength).toBe(49_627);
+    expect(output.byteLength - upstreamArchiveSize).toBe(-129);
     const entries = unzipSync(output);
     const order = readFileSync(new URL("entry-order.txt", golden), "utf8").trimEnd().split("\n");
     const digests = readFileSync(new URL("entry-digests.tsv", golden), "utf8").trimEnd().split("\n");

@@ -47,17 +47,20 @@ fun main() {
     }
     val comicInfo = entries.first { it.first == "ComicInfo.xml" }.second
     val nooirMetadata = entries.first { it.first == "nooir-metadata.json" }.second
+    val archiveSize = "${output.size()}\n"
     if (System.getProperty("nooir.updateCbzGoldens") == "true") {
         directory.mkdirs()
         File(directory, "entry-order.txt").writeText(expectedOrder)
         File(directory, "entry-digests.tsv").writeText(expectedDigests)
         File(directory, "ComicInfo.xml").writeBytes(comicInfo)
         File(directory, "nooir-metadata.json").writeBytes(nooirMetadata)
+        File(directory, "archive-size.txt").writeText(archiveSize)
     } else {
         check(File(directory, "entry-order.txt").readText() == expectedOrder) { "Hub CBZ entry order differs" }
         check(File(directory, "entry-digests.tsv").readText() == expectedDigests) { "Hub CBZ member bytes differ" }
         check(File(directory, "ComicInfo.xml").readBytes().contentEquals(comicInfo)) { "Hub ComicInfo golden differs" }
         check(File(directory, "nooir-metadata.json").readBytes().contentEquals(nooirMetadata)) { "Hub metadata golden differs" }
+        check(File(directory, "archive-size.txt").readText() == archiveSize) { "Hub CBZ archive size differs" }
     }
     println("PASS pinned Hub CBZ writer: ${entries.size} members, ${output.size()} total bytes")
 }

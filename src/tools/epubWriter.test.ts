@@ -10,6 +10,14 @@ import type { HubArchiveMetadata, HubCompatibleCbzPage } from "./cbzWriter";
 const fixtures = new URL("../../tests/fixtures/", import.meta.url);
 const input = new URL("hub-smart-compression-android-v1/", fixtures);
 const goldens = new URL("hub-epub-writer-v1/", fixtures);
+const browserArchiveSizes: Record<string, number> = {
+  "epub3-single": 81734, "epub3-by-chapter": 81403, "epub2-single": 81365,
+  "epub2-by-chapter": 81010, "epub2-default-id-single": 81433,
+};
+const browserArchiveSizeDeltas: Record<string, number> = {
+  "epub3-single": -218, "epub3-by-chapter": -201, "epub2-single": -209,
+  "epub2-by-chapter": -193, "epub2-default-id-single": -206,
+};
 const metadata: HubArchiveMetadata = {
   title: "A & B <Test>", author: 'Writer "Two"', artist: "Artist 'A'", description: "A description <&>",
   genres: ["Action", "Fantasy & Sci-Fi"], publisher: "Publisher", language: "ja", series: "Manga Title",
@@ -42,6 +50,9 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
   for (const item of cases) {
     it(`matches Hub ${item.name} member order and contents`, () => {
       const bytes = writeHubCompatibleEpub(pages, item.metadata ?? metadata, item.version, item.pagesPerXhtml);
+      const upstreamArchiveSize = Number(readFileSync(new URL("archive-size.txt", new URL(`${item.name}/`, goldens)), "utf8"));
+      expect(bytes.byteLength).toBe(browserArchiveSizes[item.name]);
+      expect(bytes.byteLength - upstreamArchiveSize).toBe(browserArchiveSizeDeltas[item.name]);
       const first = firstLocalEntry(bytes);
       expect(first).toMatchObject({ name: "mimetype", method: 0, extraLength: 0 });
       expect(new TextDecoder().decode(first.body)).toBe("application/epub+zip");
