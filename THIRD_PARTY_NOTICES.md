@@ -6,6 +6,8 @@ The experimental browser-side smart compression selector is a TypeScript port in
 
 The experimental CBZ container writer in `src/tools/cbzWriter.ts` is a TypeScript port of the CBZ path in `BookArchiveWriter.kt` from the same commit. `scripts/test-hub-cbz-writer-parity.sh` compiles the pinned Hub writer directly with a test-only shim for shared metadata model types; its synthetic golden verifies member order and member content. The Hub writer source remains the authoritative implementation.
 
+The EPUB 3 writer in `src/tools/epubWriter.ts` ports the EPUB path in `BookArchiveWriter.kt`; its EPUB 2 path ports `Epub2Writer.kt`, and `src/tools/hubUuid.ts` reproduces Java `UUID.nameUUIDFromBytes` for Hub's default EPUB 2 identifier. `scripts/test-hub-epub-writer-parity.sh` compiles both pinned Hub writers directly with test-only model shims. Five synthetic goldens verify archive member order and every uncompressed member byte. Mihon-Nooir remains the authoritative implementation.
+
 Copyright (c) 2026 Mihon-Nooir integration contributors
 
 MIT License

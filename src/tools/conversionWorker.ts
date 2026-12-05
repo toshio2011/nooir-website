@@ -1,6 +1,7 @@
-import { zipSync, unzipSync, type Zippable } from "fflate";
+import { unzipSync } from "fflate";
 import { repackArchive } from "./archiveCompression";
 import { writeHubCompatibleCbz, type HubCompatibleCbzPage } from "./cbzWriter";
+import { writeHubCompatibleEpub } from "./epubWriter";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
@@ -212,32 +213,6 @@ function pagePreview(page: QuantizedPage, depth: number): { width: number; heigh
   const copy = page.levels.slice();
   return { width: page.width, height: page.height, pixels: copy.buffer };
 }
-function makeEpub(images: readonly { name: string; bytes: Uint8Array }[], title: string, version: "2.0" | "3.0"): Uint8Array {
-  const enc = new TextEncoder(), safeTitle = title.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]!);
-  const files: Zippable = {};
-  // EPUB requires the first ZIP member to be an uncompressed mimetype file.
-  files.mimetype = [enc.encode("application/epub+zip"), { level: 0 }];
-  const manifest: string[] = [], spine: string[] = [];
-  images.forEach((image, i) => {
-    const id = "page-" + (i + 1), filename = id + ".png";
-    files["OEBPS/images/" + filename] = image.bytes;
-    files["OEBPS/text/" + id + ".xhtml"] = enc.encode(
-      "<?xml version=\"1.0\" encoding=\"UTF-8\"?><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>" + safeTitle + " " + (i + 1) + "</title><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/><style>html,body{margin:0;height:100%;text-align:center}img{max-width:100%;max-height:100%;object-fit:contain}</style></head><body><img src=\"../images/" + filename + "\" alt=\"Page " + (i + 1) + "\"/></body></html>",
-    );
-    manifest.push("<item id=\"" + id + "-image\" href=\"images/" + filename + "\" media-type=\"image/png\"/>");
-    manifest.push("<item id=\"" + id + "\" href=\"text/" + id + ".xhtml\" media-type=\"application/xhtml+xml\"/>");
-    spine.push("<itemref idref=\"" + id + "\"/>");
-  });
-  files["META-INF/container.xml"] = enc.encode("<?xml version=\"1.0\"?><container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\"><rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/></rootfiles></container>");
-  const id = "urn:uuid:" + crypto.randomUUID();
-  const metadata = "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"bookid\">" + id + "</dc:identifier><dc:title>" + safeTitle + "</dc:title><dc:language>en</dc:language>";
-  const opf = version === "3.0"
-    ? "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" unique-identifier=\"bookid\" xml:lang=\"en\">" + metadata + "<meta property=\"dcterms:modified\">" + new Date().toISOString().replace(/\.\d{3}Z$/, "Z") + "</meta></metadata><manifest>" + manifest.join("") + "</manifest><spine page-progression-direction=\"rtl\">" + spine.join("") + "</spine></package>"
-    : "<?xml version=\"1.0\"?><package xmlns=\"http://www.idpf.org/2007/opf\" version=\"2.0\" unique-identifier=\"bookid\">" + metadata + "</metadata><manifest>" + manifest.join("") + "</manifest><spine page-progression-direction=\"rtl\">" + spine.join("") + "</spine></package>";
-  files["OEBPS/content.opf"] = enc.encode(opf);
-  return zipSync(files, { level: 6, mtime: new Date(2020, 0, 1) });
-}
-
 async function convert(req: ConvertRequest): Promise<void> {
   assertInputSize(req.file.size);
   if (!profiles[req.device]) throw new Error("Choose a Nooir Hub device profile.");
@@ -277,7 +252,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   const target = profiles[req.device]!;
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
   const baseMangaOptions = mangaOptions(req.manga);
-  const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], cbzPages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
+  const pages: QuantizedPage[] = [], archivePages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
   const writesXtc = req.format === "XTC" || req.format === "XTCH";
   const writesImageArchive = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3" || req.format === "CBZ";
   let originalPreview: Uint8Array | undefined;
@@ -307,11 +282,9 @@ async function convert(req: ConvertRequest): Promise<void> {
       if (writesXtc) pages.push(result.page);
       if (writesImageArchive) {
         if (!result.png) throw new Error("Archive page image could not be encoded.");
-        if (req.format === "CBZ") {
-          const name = sourceName.substring(sourceName.lastIndexOf("/") + 1).split("#", 1)[0]!;
-          const cover = i === 0 && result.frameIndex === 0 && /^(cover|frontcover|folder)(\.|$)/i.test(name);
-          cbzPages.push({ chapter: title, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover });
-        } else epubPages.push({ name: sourceName + `#frame-${result.frameIndex + 1}`, bytes: result.png });
+        const name = sourceName.substring(sourceName.lastIndexOf("/") + 1).split("#", 1)[0]!;
+        const cover = i === 0 && result.frameIndex === 0 && /^(cover|frontcover|folder)(\.|$)/i.test(name);
+        archivePages.push({ chapter: title, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover });
       }
       if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
       send({ id: req.id, type: "progress", value: (i + (result.frameIndex + 1) / result.frameCount) / inputPageCount,
@@ -322,13 +295,15 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
+  const archiveMetadata = { title, series: title, direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const };
   if (req.format === "XTC" || req.format === "XTCH") {
     output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
   } else if (req.format === "CBZ") {
-    output = writeHubCompatibleCbz(cbzPages, { title, series: title, direction: req.manga?.rightToLeft === false ? "LEFT_TO_RIGHT" : "RIGHT_TO_LEFT" });
+    output = writeHubCompatibleCbz(archivePages, archiveMetadata);
     name = safe + ".cbz"; mime = "application/vnd.comicbook+zip";
   } else {
-    output = makeEpub(epubPages, title, req.format === "EPUB2" ? "2.0" : "3.0"); name = safe + ".epub"; mime = "application/epub+zip";
+    output = writeHubCompatibleEpub(archivePages, archiveMetadata, req.format === "EPUB2" ? "EPUB2" : "EPUB3");
+    name = safe + ".epub"; mime = "application/epub+zip";
   }
   const outputBuffer = copyArrayBuffer(output);
   const originalBuffer = originalPreview ? copyArrayBuffer(originalPreview) : undefined;

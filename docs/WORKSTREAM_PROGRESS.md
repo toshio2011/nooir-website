@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 16:39 UTC
+**Updated:** 2026-12-05 16:53 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** CBZ writer parity; Device Toolkit remains read-only
+**Phase:** EPUB 2/3 writer parity; Device Toolkit remains read-only
 
 ## Current work
 
@@ -13,6 +13,7 @@
 - Added transparent-artwork candidates: Android detects every JPEG's alpha loss and retains PNG for HIGH/BALANCED/SMALL; browser decoding confirms the same. This is synthetic quality-gate evidence, not production integration.
 - Added thin one-pixel strokes over a textured synthetic page. Browser selections matched Hub (JPEG 95 for HIGH/BALANCED, JPEG 88 for SMALL); observed dark recall remained 1.0, so the dark-detail threshold boundary itself still needs a loss fixture.
 - Ported Hub's CBZ archive writer and moved web CBZ conversion through the selected profile rasterizer before packaging. Pinned Hub source generates a two-page synthetic golden with ordered member names, hashes, cover/chapter metadata, and Nooir metadata. The worker integration remains a narrow default grayscale path; EPUB output, smart compression and device-reader behavior are still open.
+- Ported the pinned Hub EPUB 2 and EPUB 3 archive writers, including chapter/page grouping, metadata, fixed-layout documents, navigation, first-entry storage, and Java UUID v3 default identifiers. Five direct Kotlin goldens cover exact member order and contents; the production worker now packages profile-rendered pages through the port. EPUB/CBZ metadata editing, reader compatibility and full-book compression parity remain open.
 - Fflate level-6 measurement matches its level-6 EPUB ZIP writer. It measures 4 bytes for a repetitive fixture where Hub Java `Deflater` measures 5. CBZ uses level 1 and compression-only level 9, so target writer measurements still need adapters. Smart compression remains unverified and disabled.
 - Published ZIP preflight (`e414d8b`) and the expiring encrypted backup journal (`9f43148`) remain in the assigned branch. The journal is not connected to live device reads or backup export.
 
@@ -24,13 +25,16 @@
 - `npm run test:android-parity`: **9/9** Robolectric raster/codec tests, including pinned Hub encoder, transparent and thin-line artwork.
 - `npx playwright test e2e/smart-compression.spec.ts`: **1/1** Chromium candidate decode/selection test across all three synthetic profiles.
 - `npm run test:hub-cbz-writer-parity`: pinned Hub `BookArchiveWriter.kt` passed with a **4-member** golden (49,756 bytes total). TypeScript CBZ writer parity tests passed **2/2**; Chromium worker CBZ test and selectable-format CBZ test passed **1/1 each**. Full Vitest passed **120/120 across 20 files** and production build passed.
-- The latest published WebKit run for `9223239` passed both mobile and smart-compression checks. A WebKit CBZ worker test is added locally but has not yet run; local browser downloads previously returned HTTP 403. This is not physical iPhone validation.
+- `npm run test:hub-epub-writer-parity`: both pinned Hub writers generated five synthetic goldens totaling **407,972 bytes**; the browser matched entry order and every member size/SHA-256. EPUB writer unit tests passed **7/7**, including chapter grouping, page links, ZIP first-entry storage, malformed input and the Java-derived default identifier.
+- Full Vitest passed **127/127 across 21 files**, production build passed, and targeted Chromium worker/export-format checks passed **2/2**. Playwright lists the new WebKit EPUB test; local browser downloads previously returned HTTP 403, so execution is pending the branch WebKit CI run. CI emulation is not physical iPhone validation.
+- The published WebKit run for `54a9187` passed the mobile WebKit and Android candidate jobs. No new WebKit or physical-device result is claimed for the current unpushed EPUB change.
 - Published archive flow evidence remains **5/5** targeted Chromium tests; the backup IndexedDB flow remains **1/1** synthetic Chromium test. No browser-visible UI changed in the compression primitive follow-ups.
 - No simulator, physical reader, phone or firmware write/backup/recovery was used. Test logs/traces are summarized, not separately archived.
 
 ## Unpublished changes and blockers
 
-- Current unpublished changes add a pinned Hub CBZ writer golden, TypeScript writer port, and profile-raster worker integration. Synthetic coverage verifies one cover page end to end plus a two-page mixed PNG/JPEG writer input. Smart compression remains disconnected from the worker/UI.
+- Unpublished changes add the EPUB 2/3 Hub writer port and five generated synthetic parity goldens, exact default-ID matching, EPUB worker output, Chromium format checks and a WebKit worker test. The pinned source and local suite pass; WebKit CI for this change is pending. EPUB checking-tool, device-reader and larger multi-chapter inputs remain unverified.
+- CBZ profile-raster coverage remains one worker fixture and one mixed PNG/JPEG writer golden; expanded image/EPUB/PDF chapter and cover source coverage remains incomplete. Smart compression remains disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
 - Complete compression parity still needs Android-compatible PNG/JPEG candidate generation, actual output-book size comparisons and candidate decisions across shared synthetic manga pages. The current primitives alone do not enable this feature.
@@ -39,9 +43,9 @@
 
 ## Next steps
 
-1. Expand profile-raster CBZ coverage across image, image-led EPUB and PDF sources, then validate chapter/cover metadata and archive-size behavior against Hub.
-2. Port and validate Hub's separate EPUB 2 and EPUB 3 writers; preserve exact first-entry and metadata requirements.
-3. Continue large-archive resource and bounded-memory tests. Keep smart compression disabled until actual full-book Android/browser candidate choices and compressed sizes are measured.
-4. Resume backup integration only after an owner-approved unique device identity and read/reset contract.
+1. Expand the profile-raster worker matrix across image, image-led EPUB and PDF inputs for CBZ and EPUB outputs; verify metadata and compression limits against Hub.
+2. Add larger multi-chapter and malformed/maximum-page EPUB fixtures; run EPUBCheck and supported WebKit CI before widening the verified-output label.
+3. Continue bounded-memory and mobile/PWA work. Keep smart compression disabled until complete Android/browser candidate choices and full-book sizes match.
+4. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
 **Approval decisions:** None for local synthetic writer parity. Live device identity, transport trust, reads/writes, production resources and firmware operations remain owner-reviewed gates.

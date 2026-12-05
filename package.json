@@ -17,6 +17,7 @@
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
     "test:hub-compression-parity": "bash scripts/test-hub-smart-compression-parity.sh",
     "test:hub-cbz-writer-parity": "bash scripts/test-hub-cbz-writer-parity.sh",
+    "test:hub-epub-writer-parity": "bash scripts/test-hub-epub-writer-parity.sh",
     "test:hub-png-repack-parity": "bash scripts/generate-hub-png-repack-golden.sh && npm run test -- src/tools/pngLosslessRepack.test.ts",
     "test:android-parity": "bash scripts/test-hub-android-raster.sh",
     "measure:hub-renderer": "bash scripts/generate-hub-raster-golden.sh && playwright test -g 'measures synthetic browser raster drift'"

@@ -1,0 +1,95 @@
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { describe, expect, it } from "vitest";
+import { unzipSync } from "fflate";
+import { createHubNameUuid } from "./hubUuid";
+import { writeHubCompatibleEpub, type HubEpubVersion } from "./epubWriter";
+import type { HubArchiveMetadata, HubCompatibleCbzPage } from "./cbzWriter";
+
+const fixtures = new URL("../../tests/fixtures/", import.meta.url);
+const input = new URL("hub-smart-compression-android-v1/", fixtures);
+const goldens = new URL("hub-epub-writer-v1/", fixtures);
+const metadata: HubArchiveMetadata = {
+  title: "A & B <Test>", author: 'Writer "Two"', artist: "Artist 'A'", description: "A description <&>",
+  genres: ["Action", "Fantasy & Sci-Fi"], publisher: "Publisher", language: "ja", series: "Manga Title",
+  identifier: "id-123", sourceUrl: "https://example.org/?a=1&b=2", status: "Reading", rights: "© 2026",
+};
+const pages: HubCompatibleCbzPage[] = [
+  { chapter: "Chapter & One", bytes: new Uint8Array(readFileSync(new URL("original.png", input))), width: 257, height: 129, imageType: "PNG", isCover: true },
+  { chapter: "Chapter & One", bytes: new Uint8Array(readFileSync(new URL("jpeg-95.jpg", input))), width: 257, height: 129, imageType: "JPEG" },
+  { chapter: "Chapter <Two>", bytes: new Uint8Array(readFileSync(new URL("png-lossless.png", input))), width: 257, height: 129, imageType: "PNG" },
+];
+const cases: Array<{ name: string; version: HubEpubVersion; pagesPerXhtml: number; metadata?: HubArchiveMetadata }> = [
+  { name: "epub3-single", version: "EPUB3", pagesPerXhtml: 1 },
+  { name: "epub3-by-chapter", version: "EPUB3", pagesPerXhtml: 0 },
+  { name: "epub2-single", version: "EPUB2", pagesPerXhtml: 1 },
+  { name: "epub2-by-chapter", version: "EPUB2", pagesPerXhtml: 0 },
+  { name: "epub2-default-id-single", version: "EPUB2", pagesPerXhtml: 1, metadata: { ...metadata, identifier: "" } },
+];
+
+function firstLocalEntry(bytes: Uint8Array) {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const nameLength = view.getUint16(26, true), extraLength = view.getUint16(28, true);
+  return {
+    method: view.getUint16(8, true), extraLength,
+    name: new TextDecoder().decode(bytes.subarray(30, 30 + nameLength)),
+    body: bytes.subarray(30 + nameLength + extraLength, 30 + nameLength + extraLength + view.getUint32(18, true)),
+  };
+}
+
+describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
+  for (const item of cases) {
+    it(`matches Hub ${item.name} member order and contents`, () => {
+      const bytes = writeHubCompatibleEpub(pages, item.metadata ?? metadata, item.version, item.pagesPerXhtml);
+      const first = firstLocalEntry(bytes);
+      expect(first).toMatchObject({ name: "mimetype", method: 0, extraLength: 0 });
+      expect(new TextDecoder().decode(first.body)).toBe("application/epub+zip");
+      const archive = unzipSync(bytes);
+      const golden = new URL(`${item.name}/`, goldens);
+      const order = readFileSync(new URL("entry-order.txt", golden), "utf8").trimEnd().split("\n");
+      const digests = readFileSync(new URL("entry-digests.tsv", golden), "utf8").trimEnd().split("\n");
+      expect(Object.keys(archive)).toEqual(order);
+      for (const line of digests) {
+        const [path, size, digest] = line.split("\t");
+        const member = archive[path!]!;
+        expect(member.byteLength, path).toBe(Number(size));
+        expect(createHash("sha256").update(member).digest("hex"), path).toBe(digest);
+      }
+      const opf = new TextDecoder().decode(archive["OEBPS/package.opf"]);
+      expect(opf).toContain(`<package xmlns="http://www.idpf.org/2007/opf" version="${item.version === "EPUB2" ? "2.0" : "3.0"}"`);
+      if (item.version === "EPUB2") {
+        expect(archive["OEBPS/toc.ncx"]).toBeTruthy();
+        expect(archive["OEBPS/nav.xhtml"]).toBeUndefined();
+      } else {
+        expect(archive["OEBPS/nav.xhtml"]).toBeTruthy();
+        expect(archive["OEBPS/toc.ncx"]).toBeUndefined();
+      }
+      const pageDocuments = Object.keys(archive).filter((path) => path.startsWith("OEBPS/text/") && path.endsWith(".xhtml"));
+      expect(pageDocuments.length).toBe(item.pagesPerXhtml === 1 ? 3 : 2);
+      for (const document of pageDocuments) {
+        const xhtml = new TextDecoder().decode(archive[document]);
+        for (const [, reference] of xhtml.matchAll(/(?:src|href)="(\.\.\/images\/[^\"]+)"/g)) {
+          const imagePath = `OEBPS/${reference!.replace("../", "")}`;
+          expect(archive[imagePath], `${document} → ${imagePath}`).toBeTruthy();
+        }
+      }
+    });
+  }
+
+  it("matches Java UUID.nameUUIDFromBytes for Hub's EPUB 2 default identifier", () => {
+    const identifier = createHubNameUuid('manganooir:Manga Title:A & B <Test>:Writer "Two"');
+    expect(identifier).toBe("5db1e579-fef6-3251-bcc8-1089666bc5f5");
+    const noIdentifier = { ...metadata, identifier: "" };
+    const archive = unzipSync(writeHubCompatibleEpub(pages, noIdentifier, "EPUB2"));
+    expect(new TextDecoder().decode(archive["OEBPS/package.opf"]))
+      .toContain(`<dc:identifier id="bookid">urn:uuid:${identifier}</dc:identifier>`);
+  });
+
+  it("rejects empty books, invalid JPEGs and invalid page-group settings", () => {
+    expect(() => writeHubCompatibleEpub([], metadata, "EPUB3")).toThrow(/At least one/);
+    expect(() => writeHubCompatibleEpub([
+      { chapter: "Broken", bytes: new Uint8Array([1, 2, 3]), width: 1, height: 1, imageType: "JPEG" },
+    ], metadata, "EPUB2")).toThrow(/JPEG page signature/);
+    expect(() => writeHubCompatibleEpub(pages, metadata, "EPUB3", -1)).toThrow(/between 0 and 999/);
+  });
+});

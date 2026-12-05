@@ -1210,9 +1210,12 @@ test("exports synthetic image inputs in each selectable Hub output format", asyn
         expect(new TextDecoder().decode(archive["nooir-metadata.json"])).toContain('"title":"synthetic-CBZ"');
       } else {
         expect(new TextDecoder().decode(archive.mimetype)).toBe("application/epub+zip");
-        expect(new TextDecoder().decode(archive["OEBPS/content.opf"])).toContain(`version=\"${selectedFormat === "EPUB2" ? "2.0" : "3.0"}\"`);
-        expect(new TextDecoder().decode(archive["OEBPS/text/page-1.xhtml"])).toContain("../images/page-1.png");
-        expect(archive["OEBPS/images/page-1.png"]).toBeTruthy();
+        expect(new TextDecoder().decode(archive["META-INF/container.xml"])).toContain('full-path="OEBPS/package.opf"');
+        expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain(`version=\"${selectedFormat === "EPUB2" ? "2.0" : "3.0"}\"`);
+        expect(new TextDecoder().decode(archive["OEBPS/text/p00001.xhtml"])).toContain("../images/p00001.png");
+        expect(archive["OEBPS/images/p00001.png"]).toBeTruthy();
+        expect(Boolean(archive["OEBPS/toc.ncx"])).toBe(selectedFormat === "EPUB2");
+        expect(Boolean(archive["OEBPS/nav.xhtml"])).toBe(selectedFormat === "EPUB3");
       }
     }
   }
