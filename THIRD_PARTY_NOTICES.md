@@ -4,6 +4,8 @@
 
 The experimental browser-side smart compression selector is a TypeScript port informed by Mihon-Nooir's `SmartArchiveCompression.kt`, and the isolated PNG repacker is a port of `PngLosslessRepack.kt`, both at commit `b5edb30235bdf7bb431b03434e708ee856158dbb`. The pinned Hub `SmartArchiveEncoder.kt` and Android `AndroidArchiveCompression.kt` are also compiled directly by the synthetic codec test harness. The source files are under `overlay/app/src/main/java/dev/nooir/bridge/` and `overlay/app/src/main/java/dev/nooir/mangabridge/`. The Android encoder and image codecs have not been ported or enabled in the website. Kotlin golden generators compile the pinned upstream sources directly.
 
+The experimental CBZ container writer in `src/tools/cbzWriter.ts` is a TypeScript port of the CBZ path in `BookArchiveWriter.kt` from the same commit. `scripts/test-hub-cbz-writer-parity.sh` compiles the pinned Hub writer directly with a test-only shim for shared metadata model types; its synthetic golden verifies member order and member content. The Hub writer source remains the authoritative implementation.
+
 Copyright (c) 2026 Mihon-Nooir integration contributors
 
 MIT License

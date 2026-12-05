@@ -1,0 +1,4 @@
+pages/p00001.png
+pages/p00002.jpg
+ComicInfo.xml
+nooir-metadata.json

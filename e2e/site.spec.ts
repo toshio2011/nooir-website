@@ -315,6 +315,51 @@ test("worker converts Hub panel geometry into Android-parity XTCH frames", async
   expect(differences).toBe(0);
 });
 
+test("worker creates a profile-raster CBZ with Hub-compatible ComicInfo members", async ({ page }) => {
+  const source = await readFile(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
+  await page.goto("/");
+  const result = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<{ bytes: number[]; details: { format: string; pageCount: number; width: number; height: number } }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("CBZ conversion worker timed out.")), 30_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "hub-cbz-parity") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") {
+            clearTimeout(timeout);
+            resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), details: event.data.details });
+          }
+        });
+        worker.postMessage({
+          id: "hub-cbz-parity", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "cover.png", { type: "image/png" }),
+          device: "x4", format: "CBZ", title: "CBZ parity fixture", dither: false, renderAlgorithm: "THRESHOLD",
+          manga: {
+            layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: true,
+            orientation: "PORTRAIT", overlapPercent: 0, panelMode: "OFF",
+            showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: false,
+            minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true,
+          },
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(source) });
+  expect(result.details).toMatchObject({ format: "CBZ", pageCount: 1, width: 480, height: 800 });
+  const entries = unzipSync(Uint8Array.from(result.bytes));
+  expect(Object.keys(entries)).toEqual(["pages/p00001.png", "ComicInfo.xml", "nooir-metadata.json"]);
+  const png = entries["pages/p00001.png"]!;
+  expect(new TextDecoder().decode(png.subarray(1, 4))).toBe("PNG");
+  const pngView = new DataView(png.buffer, png.byteOffset, png.byteLength);
+  expect([pngView.getUint32(16), pngView.getUint32(20)]).toEqual([480, 800]);
+  const comicInfo = new TextDecoder().decode(entries["ComicInfo.xml"]);
+  expect(comicInfo).toContain("<Title>CBZ parity fixture</Title>");
+  expect(comicInfo).toContain("<Series>CBZ parity fixture</Series>");
+  expect(comicInfo).toContain("<Manga>YesAndRightToLeft</Manga>");
+  expect(comicInfo).toContain('<Page Image="0" Type="FrontCover" Bookmark="CBZ parity fixture"/>');
+  expect(new TextDecoder().decode(entries["nooir-metadata.json"])).toContain('"title":"CBZ parity fixture"');
+});
+
 test("matches Android Hub writer output across profile, format, order and settings combinations", async ({ page }) => {
   test.setTimeout(90_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
@@ -1157,8 +1202,12 @@ test("exports synthetic image inputs in each selectable Hub output format", asyn
     } else {
       const archive = unzipSync(bytes);
       if (selectedFormat === "CBZ") {
-        expect(Object.keys(archive)).toEqual(["0001_synthetic-CBZ.png"]);
-        expect(archive["0001_synthetic-CBZ.png"]).toEqual(png);
+        expect(Object.keys(archive)).toEqual(["pages/p00001.png", "ComicInfo.xml", "nooir-metadata.json"]);
+        const page = archive["pages/p00001.png"]!;
+        const pageView = new DataView(page.buffer, page.byteOffset, page.byteLength);
+        expect([pageView.getUint32(16), pageView.getUint32(20)]).toEqual([480, 800]);
+        expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain("<Page Image=\"0\" Bookmark=\"synthetic-CBZ\"/>");
+        expect(new TextDecoder().decode(archive["nooir-metadata.json"])).toContain('"title":"synthetic-CBZ"');
       } else {
         expect(new TextDecoder().decode(archive.mimetype)).toBe("application/epub+zip");
         expect(new TextDecoder().decode(archive["OEBPS/content.opf"])).toContain(`version=\"${selectedFormat === "EPUB2" ? "2.0" : "3.0"}\"`);

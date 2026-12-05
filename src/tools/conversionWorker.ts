@@ -1,5 +1,6 @@
 import { zipSync, unzipSync, type Zippable } from "fflate";
 import { repackArchive } from "./archiveCompression";
+import { writeHubCompatibleCbz, type HubCompatibleCbzPage } from "./cbzWriter";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
@@ -203,10 +204,6 @@ async function* rasterFrames(
     }
   } finally { bitmap.close(); }
 }
-async function renderPdf(data: Uint8Array, size: { width: number; height: number }, id: string): Promise<Record<string, Uint8Array>> {
-  const { renderPdfPages } = await import("./pdfProcessor");
-  return renderPdfPages(data, size, (value, message) => send({ id, type: "progress", value, message }));
-}
 async function openPdfStream(data: Uint8Array, size: { width: number; height: number }, id: string) {
   const { openPdfPageStream } = await import("./pdfProcessor");
   return openPdfPageStream(data, size, (value, message) => send({ id, type: "progress", value, message }));
@@ -260,12 +257,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files);
   }
   else if (pdfInput) {
-    if (req.format === "CBZ" || req.format === "COMPRESS") {
-      files = await renderPdf(input, profiles[req.device]!, req.id);
-      entries = Object.entries(files);
-    } else {
-      pdfPageStream = await openPdfStream(input, profiles[req.device]!, req.id);
-    }
+    pdfPageStream = await openPdfStream(input, profiles[req.device]!, req.id);
   }
   else {
     if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
@@ -282,20 +274,12 @@ async function convert(req: ConvertRequest): Promise<void> {
   const inputPageCount = pdfPageStream?.pageCount ?? entries.length;
   if (!inputPageCount) throw new Error("No supported raster images were found in the archive.");
   if (inputPageCount > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
-  if (req.format === "CBZ") {
-    const outFiles: Record<string, Uint8Array> = {};
-    entries.forEach(([name, bytes], i) => { outFiles[String(i + 1).padStart(4, "0") + "_" + safeName(name.split("/").pop() || "page.png")] = bytes; });
-    const out = zipSync(outFiles, { level: 1 });
-    const buffer = copyArrayBuffer(out);
-    send({ id: req.id, type: "result", name: safeName(title) + ".cbz", mime: "application/vnd.comicbook+zip", bytes: buffer, details: { pageCount: entries.length } }, [buffer]);
-    return;
-  }
   const target = profiles[req.device]!;
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
   const baseMangaOptions = mangaOptions(req.manga);
-  const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
+  const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], cbzPages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
   const writesXtc = req.format === "XTC" || req.format === "XTCH";
-  const writesImageEpub = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3";
+  const writesImageArchive = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3" || req.format === "CBZ";
   let originalPreview: Uint8Array | undefined;
   let pixels = 0, outputPageCount = 0;
   const sourceEntries = pdfPageStream?.pages ?? (async function* (): AsyncGenerator<[string, Uint8Array]> {
@@ -313,7 +297,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     }
     let framesRendered = 0;
     for await (const result of rasterFrames(bytes, target, req.format, req.dither,
-      req.renderAlgorithm, sourceOptions, i === 0, writesImageEpub)) {
+      req.renderAlgorithm, sourceOptions, i === 0, writesImageArchive)) {
       framesRendered++;
       if (i === 0 && result.frameIndex === 0) originalPreview = result.originalPreview;
       pixels += target.width * target.height;
@@ -321,9 +305,13 @@ async function convert(req: ConvertRequest): Promise<void> {
       outputPageCount++;
       if (outputPageCount > MAX_OUTPUT_PAGES) throw new Error("Conversion exceeds the 300 output-page limit.");
       if (writesXtc) pages.push(result.page);
-      if (writesImageEpub) {
-        if (!result.png) throw new Error("EPUB page image could not be encoded.");
-        epubPages.push({ name: sourceName + `#frame-${result.frameIndex + 1}`, bytes: result.png });
+      if (writesImageArchive) {
+        if (!result.png) throw new Error("Archive page image could not be encoded.");
+        if (req.format === "CBZ") {
+          const name = sourceName.substring(sourceName.lastIndexOf("/") + 1).split("#", 1)[0]!;
+          const cover = i === 0 && result.frameIndex === 0 && /^(cover|frontcover|folder)(\.|$)/i.test(name);
+          cbzPages.push({ chapter: title, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover });
+        } else epubPages.push({ name: sourceName + `#frame-${result.frameIndex + 1}`, bytes: result.png });
       }
       if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
       send({ id: req.id, type: "progress", value: (i + (result.frameIndex + 1) / result.frameCount) / inputPageCount,
@@ -336,6 +324,9 @@ async function convert(req: ConvertRequest): Promise<void> {
   const safe = safeName(title);
   if (req.format === "XTC" || req.format === "XTCH") {
     output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
+  } else if (req.format === "CBZ") {
+    output = writeHubCompatibleCbz(cbzPages, { title, series: title, direction: req.manga?.rightToLeft === false ? "LEFT_TO_RIGHT" : "RIGHT_TO_LEFT" });
+    name = safe + ".cbz"; mime = "application/vnd.comicbook+zip";
   } else {
     output = makeEpub(epubPages, title, req.format === "EPUB2" ? "2.0" : "3.0"); name = safe + ".epub"; mime = "application/epub+zip";
   }
