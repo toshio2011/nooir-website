@@ -56,6 +56,7 @@ test("updates the local app shell and reopens offline without caching user conte
   await expect(page.locator("#tools")).toBeAttached();
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();
+  await page.locator(".book-tools-shell").scrollIntoViewIfNeeded();
   const convertAndSave = async () => {
     const mobileActionBar = page.locator(".mobile-action-bar");
     if ((page.viewportSize()?.width ?? 1280) <= 700) {
