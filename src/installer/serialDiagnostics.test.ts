@@ -2,6 +2,7 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 const mockSerial = vi.hoisted(() => ({
   main: vi.fn(),
+  detectFlashSize: vi.fn(),
   readFlash: vi.fn(),
   disconnect: vi.fn(),
 }));
@@ -13,10 +14,11 @@ vi.mock("esptool-js", () => ({
   ESPLoader: class {
     constructor(_options: unknown) {}
     main() { return mockSerial.main(); }
+    detectFlashSize() { return mockSerial.detectFlashSize(); }
     readFlash(addr: number, size: number, callback: unknown) { return mockSerial.readFlash(addr, size, callback); }
   },
 }));
-import { hasWebSerial, readOnlyDiagnostic } from "./serialDiagnostics";
+import { hasWebSerial, parseDetectedFlashSize, readOnlyDiagnostic } from "./serialDiagnostics";
 
 function makeX4Table(): Uint8Array {
   const bytes = new Uint8Array(4096), view = new DataView(bytes.buffer);
@@ -36,6 +38,7 @@ function makeX4Table(): Uint8Array {
 describe("mocked Web Serial diagnostics", () => {
   beforeEach(() => {
     mockSerial.main.mockReset().mockResolvedValue("ESP32-C3");
+    mockSerial.detectFlashSize.mockReset().mockResolvedValue("16MB");
     mockSerial.readFlash.mockReset().mockImplementation((_addr, _size, callback) => {
       (callback as (packet: Uint8Array, progress: number, total: number) => void)?.(new Uint8Array(), 4096, 4096);
       return Promise.resolve(makeX4Table());
@@ -56,6 +59,8 @@ describe("mocked Web Serial diagnostics", () => {
     const progress: string[] = [];
     const result = await readOnlyDiagnostic("x4", (message) => progress.push(message));
     expect(result.layout).toBe("x4-crosspoint");
+    expect(result.flashSizeBytes).toBe(0x1000000);
+    expect(result.partitionTableSha256).toMatch(/^[a-f0-9]{64}$/);
     expect(result.selectedModelMatchesLayout).toBe(true);
     expect(mockSerial.readFlash).toHaveBeenCalledWith(0x8000, 0x1000, expect.any(Function));
     expect(mockSerial.disconnect).toHaveBeenCalledTimes(1);
@@ -70,5 +75,24 @@ describe("mocked Web Serial diagnostics", () => {
     expect(result.layout).toBe("unknown");
     expect(result.selectedModelMatchesLayout).toBe(false);
     expect(result.warnings.join(" ")).toMatch(/blocked/);
+  });
+
+  it("stops before reading the table when flash size cannot be detected", async () => {
+    vi.stubGlobal("navigator", { serial: { requestPort: vi.fn().mockResolvedValue({}) } });
+    mockSerial.detectFlashSize.mockResolvedValue(undefined);
+    await expect(readOnlyDiagnostic("x4")).rejects.toThrow(/without assuming a default size/i);
+    expect(mockSerial.readFlash).not.toHaveBeenCalled();
+    expect(mockSerial.disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("parses only known flash-size tokens and rejects unrecognized labels", async () => {
+    vi.stubGlobal("navigator", { serial: { requestPort: vi.fn().mockResolvedValue({}) } });
+    expect(parseDetectedFlashSize("8MB")).toBe(8 * 1024 * 1024);
+    expect(parseDetectedFlashSize("256KB")).toBe(256 * 1024);
+    expect(parseDetectedFlashSize("16MB-unverified")).toBeNull();
+    mockSerial.detectFlashSize.mockResolvedValue("unknown size");
+    await expect(readOnlyDiagnostic("x4")).rejects.toThrow(/detected flash size is invalid/i);
+    expect(mockSerial.readFlash).not.toHaveBeenCalled();
+    expect(mockSerial.disconnect).toHaveBeenCalledOnce();
   });
 });

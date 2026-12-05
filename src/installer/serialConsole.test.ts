@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { appendBoundedSerialText, filterSerialLines, sanitizeSerialText, SERIAL_LOG_MAX_CHARS, startReadOnlySerialConsole } from "./serialConsole";
+import { appendBoundedSerialText, filterSerialLines, sanitizeSerialText, SERIAL_LOG_MAX_CHARS, SERIAL_MAX_LINE_CHARS, startReadOnlySerialConsole } from "./serialConsole";
 
 describe("read-only serial console", () => {
   it("strips terminal control bytes and redacts common private device fields", () => {
@@ -42,5 +42,40 @@ describe("read-only serial console", () => {
     await expect(startReadOnlySerialConsole(port, 9_600, { onText() {}, onError() {}, onDisconnect() {} }))
       .rejects.toThrow(/supported serial baud rate/i);
     expect(port.open).not.toHaveBeenCalled();
+  });
+
+  it("holds partial lines until a split secret field can be redacted", async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const port = {
+      open: vi.fn(async () => undefined), close: vi.fn(async () => undefined),
+      readable: new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }),
+    };
+    const output: string[] = [];
+    const session = await startReadOnlySerialConsole(port, 115_200, {
+      onText: (text) => output.push(text), onError() {}, onDisconnect() {},
+    });
+    stream.enqueue(new TextEncoder().encode("pass"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(output).toEqual([]);
+    stream.enqueue(new TextEncoder().encode("word=secret phrase\nready\n"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await session.close();
+    expect(output.join("")).toBe("[redacted device detail]\nready\n");
+  });
+
+  it("omits an overlong line instead of retaining an unbounded or partially sensitive line", async () => {
+    let stream!: ReadableStreamDefaultController<Uint8Array>;
+    const port = {
+      open: vi.fn(async () => undefined), close: vi.fn(async () => undefined),
+      readable: new ReadableStream<Uint8Array>({ start(controller) { stream = controller; } }),
+    };
+    const output: string[] = [];
+    const session = await startReadOnlySerialConsole(port, 115_200, {
+      onText: (text) => output.push(text), onError() {}, onDisconnect() {},
+    });
+    stream.enqueue(new TextEncoder().encode(`token=${"x".repeat(SERIAL_MAX_LINE_CHARS)}\nnext\n`));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    await session.close();
+    expect(output.join("")).toBe("[serial line omitted: exceeds 4096 characters]\nnext\n");
   });
 });

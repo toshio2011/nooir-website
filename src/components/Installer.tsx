@@ -188,7 +188,7 @@ export default function Installer() {
           {diagnosticMessage && <div className="diagnostic-result" role="status"><strong>Diagnostic status</strong><span>{diagnosticMessage}</span></div>}
           {diagnostic && <div className="diagnostic-result">
             <strong>{diagnostic.layout === "unknown" ? "Unknown partition layout" : diagnostic.layout}</strong>
-            <span>{diagnostic.chipName} · {diagnostic.partitions.length} partitions</span>
+            <span>{diagnostic.chipName} · {diagnostic.flashSizeBytes / (1024 * 1024)} MiB flash · {diagnostic.partitions.length} partitions</span>
             <ul>{diagnostic.partitions.map((part) => <li key={`${part.offset}-${part.label}`}><code>{part.label}</code><span>0x{part.offset.toString(16)} · {Math.round(part.size / 1024)} KiB</span></li>)}</ul>
             {diagnostic.warnings.map((warning) => <span className="warning-line" key={warning}>{warning}</span>)}
           </div>}

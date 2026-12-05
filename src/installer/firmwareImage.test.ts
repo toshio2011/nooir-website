@@ -10,12 +10,14 @@ const artifact: ReleaseArtifact = { deviceId: "x4", filename: "firmware.bin", ki
 const plan: ApprovedInstallPlan = {
   id: "test-x4-first-install", approved: true, deviceId: "x4", expectedLayout: "x4-crosspoint",
   expectedChipSubstring: "ESP32-C3", expectedChipId: 5, firmwareKind: "first-install",
+  expectedFlashSizeBytes: 0x1000000,
   targetPartitionLabel: "app0", protectedPartitionLabels: ["nvs", "otadata", "app1", "spiffs", "coredump"],
   flashMode: "dio", flashFreq: "40m", flashSize: "16MB",
   recoveryNotes: "Synthetic test only.",
 };
 const diagnostic: DeviceDiagnostic = {
-  chipName: "ESP32-C3", layout: "x4-crosspoint", selectedModelMatchesLayout: true, warnings: [],
+  chipName: "ESP32-C3", flashSizeBytes: 0x1000000, partitionTableSha256: "0".repeat(64),
+  layout: "x4-crosspoint", selectedModelMatchesLayout: true, warnings: [],
   partitions: [
     { type: 1, subtype: 2, offset: 0x9000, size: 0x5000, label: "nvs", flags: 0 },
     { type: 1, subtype: 0, offset: 0xe000, size: 0x2000, label: "otadata", flags: 0 },
@@ -60,6 +62,17 @@ describe("fail-closed first-install flash pipeline", () => {
   it("rejects a selected model mismatch even when the processor family matches", async () => {
     const adapter = fakeAdapter();
     await expect(flashVerifiedFirstInstall({ manifestVerified: true, artifact, bytes: image, selectedDevice: "x4", diagnostic: { ...diagnostic, selectedModelMatchesLayout: false }, plan, adapter, verifyBytes })).rejects.toThrow(/selected device does not match/);
+    expect(adapter.writeFlash).not.toHaveBeenCalled();
+  });
+  it("rejects a flash-size or complete-table mismatch before the first write", async () => {
+    const adapter = fakeAdapter();
+    await expect(flashVerifiedFirstInstall({ manifestVerified: true, artifact, bytes: image, selectedDevice: "x4", diagnostic: { ...diagnostic, flashSizeBytes: 8 * 1024 * 1024 }, plan, adapter, verifyBytes }))
+      .rejects.toThrow(/flash size does not match/);
+    await expect(flashVerifiedFirstInstall({ manifestVerified: true, artifact, bytes: image, selectedDevice: "x4", diagnostic, plan: { ...plan, flashSize: "8MB" }, adapter, verifyBytes }))
+      .rejects.toThrow(/plan flash-size setting/);
+    const changed = diagnostic.partitions.map((part) => ({ ...part })); changed[0]!.label = "unknown";
+    await expect(flashVerifiedFirstInstall({ manifestVerified: true, artifact, bytes: image, selectedDevice: "x4", diagnostic: { ...diagnostic, partitions: changed }, plan, adapter, verifyBytes }))
+      .rejects.toThrow(/complete partition diagnostic/);
     expect(adapter.writeFlash).not.toHaveBeenCalled();
   });
   it("stops after an interrupted write and does not read back or reset", async () => {

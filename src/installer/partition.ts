@@ -13,14 +13,16 @@ export type LayoutId = "x3-crosspoint" | "x4-crosspoint" | "x4pro-stock" | "picc
 
 export type DeviceDiagnostic = {
   chipName: string;
+  flashSizeBytes: number;
+  partitionTableSha256: string;
   partitions: Partition[];
   layout: LayoutId;
   selectedModelMatchesLayout: boolean;
   warnings: string[];
 };
 
-type ExpectedPartition = Pick<Partition, "type" | "subtype" | "offset" | "size" | "label">;
-type LayoutDefinition = { id: Exclude<LayoutId, "unknown">; compatibleDevices: DeviceId[]; entries: ExpectedPartition[] };
+export type ExpectedPartition = Pick<Partition, "type" | "subtype" | "offset" | "size" | "label">;
+export type ReferenceLayout = { id: Exclude<LayoutId, "unknown">; compatibleDevices: DeviceId[]; entries: ExpectedPartition[] };
 
 const baseEntries = [
   { type: 1, subtype: 2, offset: 0x9000, size: 0x5000, label: "nvs" },
@@ -30,7 +32,7 @@ const baseEntries = [
 // Reference profiles are read-only diagnostic signatures from CrossPoint
 // flasher commit e8acfab0af37f9a2bbb7976967d6a8c9c80cbea7. They do not approve
 // Folio Nooir writes and do not identify a physical model by themselves.
-export const referenceLayouts: readonly LayoutDefinition[] = [
+export const referenceLayouts: readonly ReferenceLayout[] = [
   { id: "x3-crosspoint", compatibleDevices: ["x3"], entries: [
     ...baseEntries,
     { type: 0, subtype: 0x10, offset: 0x10000, size: 0x770000, label: "app0" },
@@ -70,7 +72,8 @@ const TYPE_NAMES: Record<string, Record<string, string>> = {
 function u16(view: DataView, at: number) { return view.getUint16(at, true); }
 function u32(view: DataView, at: number) { return view.getUint32(at, true); }
 
-export function parsePartitionTable(data: Uint8Array, flashSize = 0x1000000): Partition[] {
+export function parsePartitionTable(data: Uint8Array, flashSize: number): Partition[] {
+  if (!Number.isSafeInteger(flashSize) || flashSize <= 0) throw new Error("Detected flash size is unavailable or invalid.");
   if (data.byteLength < 32 || data.byteLength > 0x10000) throw new Error("Partition table read has an invalid length.");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   const partitions: Partition[] = [];

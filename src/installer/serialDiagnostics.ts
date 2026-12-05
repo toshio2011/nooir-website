@@ -1,5 +1,6 @@
 import { ESPLoader, Transport } from "esptool-js";
 import type { DeviceId } from "../deviceCatalog";
+import { sha256Hex } from "./manifest";
 import { identifyLayout, parsePartitionTable, verifySelectedDevice, type DeviceDiagnostic } from "./partition";
 
 type SerialDevice = { usbVendorId?: number; usbProductId?: number };
@@ -14,6 +15,14 @@ type SerialApiLike = { requestPort(options?: { filters?: { usbVendorId?: number 
 
 export function hasWebSerial(): boolean {
   return typeof navigator !== "undefined" && "serial" in navigator;
+}
+
+export function parseDetectedFlashSize(value: string | undefined): number | null {
+  if (!value) return null;
+  const match = /^(256|512)KB$|^(1|2|4|8|16|32|64|128|256)MB$/.exec(value);
+  if (!match) return null;
+  const bytes = match[1] ? Number(match[1]) * 1024 : Number(match[2]) * 1024 * 1024;
+  return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
 }
 
 export async function readOnlyDiagnostic(
@@ -34,13 +43,21 @@ export async function readOnlyDiagnostic(
   try {
     onProgress("Connecting to the reader bootloader. No flash writes are performed.");
     const chipName = await loader.main();
+    onProgress("Detecting flash size from the attached flash ID.");
+    const detectedFlashSize = await loader.detectFlashSize();
+    if (!detectedFlashSize) throw new Error("Flash size could not be detected. Partition inspection stopped without assuming a default size.");
+    const flashSizeBytes = parseDetectedFlashSize(detectedFlashSize);
+    if (flashSizeBytes === null) {
+      throw new Error("Detected flash size is invalid. Partition inspection stopped.");
+    }
     onProgress("Reading the partition table at 0x8000.");
     const raw = await loader.readFlash(0x8000, 0x1000, (_packet, progress, total) => {
       if (total > 0) onProgress(`Reading partition table · ${Math.round((progress / total) * 100)}%`);
     });
-    const partitions = parsePartitionTable(raw);
+    const partitions = parsePartitionTable(raw, flashSizeBytes);
     const layout = identifyLayout(partitions);
-    const partial = { chipName, partitions, layout };
+    const partitionTableSha256 = await sha256Hex(raw);
+    const partial = { chipName, flashSizeBytes, partitionTableSha256, partitions, layout };
     const selectedModelMatchesLayout = verifySelectedDevice(partial, selectedDevice);
     const warnings: string[] = [];
     if (layout === "unknown") warnings.push("Partition layout is unknown. Firmware installation is blocked.");

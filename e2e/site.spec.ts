@@ -882,7 +882,9 @@ test("USB serial console bounds, filters, pauses and downloads sanitized mock lo
   await page.getByText("Read-only USB serial console").click();
   await page.getByRole("button", { name: "Connect receive-only" }).click();
   const log = page.getByRole("log", { name: "Sanitized serial output" });
-  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("BOOT start\nSSID: private network\n"));
+  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("BOOT start\npass"));
+  await expect(log).not.toContainText("pass");
+  await page.evaluate(() => (window as unknown as Window & { __pushSerialMock(text: string): void }).__pushSerialMock("word=private secret\nSSID: private network\n"));
   await expect(log).toContainText("[redacted device detail]");
   await page.getByLabel("Filter serial log").fill("BOOT");
   await expect(log).toContainText("BOOT start");

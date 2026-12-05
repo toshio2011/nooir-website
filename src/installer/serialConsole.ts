@@ -1,4 +1,5 @@
 export const SERIAL_LOG_MAX_CHARS = 200_000;
+export const SERIAL_MAX_LINE_CHARS = 4_096;
 export const SERIAL_BAUD_RATES = [115_200, 74_880, 230_400, 460_800, 921_600] as const;
 
 export type SerialConsolePort = {
@@ -36,6 +37,48 @@ export function filterSerialLines(log: string, filter: string): string {
   return (log.match(/[^\n]*\n|[^\n]+$/g) ?? []).filter((line) => line.toLocaleLowerCase().includes(needle)).join("");
 }
 
+function createLineSanitizer() {
+  let carry = "";
+  let discarding = false;
+  const tooLong = "[serial line omitted: exceeds 4096 characters]";
+
+  return {
+    push(input: string, final = false): string {
+      let output = "";
+      let cursor = 0;
+      for (let i = 0; i < input.length; i += 1) {
+        if (input[i] !== "\n") continue;
+        if (discarding) {
+          output += "\n";
+          discarding = false;
+        } else {
+          const line = carry + input.slice(cursor, i + 1);
+          output += line.length > SERIAL_MAX_LINE_CHARS ? `${tooLong}\n` : sanitizeSerialText(line);
+        }
+        carry = "";
+        cursor = i + 1;
+      }
+      const remainder = input.slice(cursor);
+      if (discarding) {
+        // Drop the rest of an oversized line through its newline.
+      } else if (carry.length + remainder.length > SERIAL_MAX_LINE_CHARS) {
+        output += `${tooLong}`;
+        carry = "";
+        discarding = true;
+      } else {
+        carry += remainder;
+      }
+
+      if (final) {
+        if (carry && !discarding) output += sanitizeSerialText(carry);
+        carry = "";
+        discarding = false;
+      }
+      return output;
+    },
+  };
+}
+
 export type SerialConsoleSession = { close(): Promise<void>; done: Promise<void> };
 
 /** Open a receive-only serial stream. This module never acquires the writable stream or toggles control lines. */
@@ -60,6 +103,7 @@ export async function startReadOnlySerialConsole(
     throw new Error(error instanceof Error ? `Could not open a read-only serial stream: ${error.message}` : "Could not open a read-only serial stream.");
   }
   const decoder = new TextDecoder();
+  const lineSanitizer = createLineSanitizer();
   let active = true;
   let closed = false;
   const closePort = async () => {
@@ -72,9 +116,12 @@ export async function startReadOnlySerialConsole(
       while (active) {
         const { value, done: streamDone } = await reader.read();
         if (streamDone) break;
-        if (value) callbacks.onText(sanitizeSerialText(decoder.decode(value, { stream: true })));
+        if (value) {
+          const safeText = lineSanitizer.push(decoder.decode(value, { stream: true }));
+          if (safeText) callbacks.onText(safeText);
+        }
       }
-      const tail = sanitizeSerialText(decoder.decode());
+      const tail = lineSanitizer.push(decoder.decode(), true);
       if (tail) callbacks.onText(tail);
     } catch (error) {
       if (active) callbacks.onError(sanitizeSerialText(error instanceof Error ? error.message : "Serial stream ended unexpectedly."));

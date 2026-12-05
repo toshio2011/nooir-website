@@ -1,4 +1,4 @@
-import type { Partition } from "./partition";
+import { identifyLayout, verifySelectedDevice, type Partition } from "./partition";
 import type { DeviceId } from "../deviceCatalog";
 import type { FirmwareKind, ReleaseArtifact } from "./manifest";
 import type { DeviceDiagnostic } from "./partition";
@@ -14,6 +14,7 @@ export type ApprovedInstallPlan = {
   targetPartitionLabel: string;
   protectedPartitionLabels: string[];
   expectedChipId: number;
+  expectedFlashSizeBytes: number;
   flashMode: FlashModeValues;
   flashFreq: FlashFreqValues;
   flashSize: FlashSizeValues;
@@ -32,6 +33,13 @@ export type FlashAdapter = {
 };
 
 export type FlashProgress = { stage: "verifying" | "writing" | "readback" | "selecting" | "resetting"; value: number };
+
+function flashSizeOptionBytes(size: FlashSizeValues): number | null {
+  if (size === "256KB") return 256 * 1024;
+  if (size === "512KB") return 512 * 1024;
+  const match = /^(1|2|4|8|16|32|64|128)MB(?:-c1)?$/.exec(size);
+  return match ? Number(match[1]) * 1024 * 1024 : null;
+}
 
 function overlap(a: number, aSize: number, b: number, bSize: number): boolean {
   return a < b + bSize && b < a + aSize;
@@ -60,8 +68,19 @@ export function validateInstallTarget(
   if (artifact.deviceId !== selectedDevice || plan.deviceId !== selectedDevice) throw new Error("Selected device, manifest and installation plan do not agree.");
   if (!plan.approved) throw new Error("The device-specific installation plan has not passed approval.");
   if (diagnostic.layout === "unknown" || diagnostic.layout !== plan.expectedLayout) throw new Error("The installed partition layout is not approved for this plan.");
+  if (!Number.isSafeInteger(diagnostic.flashSizeBytes) || diagnostic.flashSizeBytes <= 0 || diagnostic.flashSizeBytes !== plan.expectedFlashSizeBytes) {
+    throw new Error("Detected flash size does not match the approved device plan.");
+  }
+  if (flashSizeOptionBytes(plan.flashSize) !== plan.expectedFlashSizeBytes) {
+    throw new Error("Approved plan flash-size setting does not match its expected device flash size.");
+  }
+  if (!/^[a-f0-9]{64}$/i.test(diagnostic.partitionTableSha256) || identifyLayout(diagnostic.partitions) !== diagnostic.layout) {
+    throw new Error("The complete partition diagnostic is invalid or does not match the approved layout.");
+  }
   if (!diagnostic.chipName.toLowerCase().includes(plan.expectedChipSubstring.toLowerCase())) throw new Error("Detected chip family does not match the installation plan.");
-  if (!diagnostic.selectedModelMatchesLayout) throw new Error("The selected device does not match the detected hardware and partition profile.");
+  if (!diagnostic.selectedModelMatchesLayout || !verifySelectedDevice({ chipName: diagnostic.chipName, layout: diagnostic.layout }, selectedDevice)) {
+    throw new Error("The selected device does not match the detected hardware and partition profile.");
+  }
   inspectEspImage(bytes, plan.expectedChipId);
   const partition = diagnostic.partitions.find((item) => item.label === plan.targetPartitionLabel);
   if (!partition) throw new Error("Approved target partition is missing from the device.");
