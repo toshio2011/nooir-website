@@ -9,7 +9,7 @@ import {
 type Golden = {
   hubCommit: string;
   cases: Array<{ name: string; exact: boolean; psnr: number | "Infinity"; darkRecall: number; worstTileMse: number; alphaMatches: boolean }>;
-  payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number }>;
+  payloads: Array<{ name: string; byteLength: number; rawDeflateBytes: number; levels: Array<{ level: number; javaRawDeflateBytes: number; fflateRawDeflateBytes: number }> }>;
   choices: Array<{ name: string; mode: "ORIGINAL" | "HIGH" | "BALANCED" | "SMALL"; selected: string }>;
 };
 const golden = JSON.parse(readFileSync(new URL("../../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url), "utf8")) as Golden;
@@ -60,7 +60,7 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
     }
   });
 
-  it("measures fflate's level-6 ZIP payload and records its Java Deflater size delta", () => {
+  it("measures the actual ZIP writer payload at levels 1, 6 and 9 against pinned Java sizes", () => {
     const buffers: Record<string, Uint8Array> = {
       source: bytes(128, (index) => (index * 73 + 19) % 251),
       lossless: bytes(16, () => 0x41),
@@ -71,16 +71,29 @@ describe("pinned Hub experimental smart-compression selector parity", () => {
     for (const expected of golden.payloads) {
       const data = buffers[expected.name]!;
       expect(data.byteLength).toBe(expected.byteLength);
-      const archive = zipSync({ "image.png": [data, { level: 6 }] });
-      const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
-      const eocd = archive.length - 22;
-      const central = view.getUint32(eocd + 16, true);
-      const actualWriterPayloadSize = view.getUint32(central + 20, true);
-      expect(rawDeflatePayloadSize(data), expected.name).toBe(actualWriterPayloadSize);
+      for (const level of expected.levels) {
+        const archive = zipSync({ "image.png": [data, { level: level.level as 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 }] });
+        const view = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+        const eocd = archive.length - 22;
+        const central = view.getUint32(eocd + 16, true);
+        const actualWriterPayloadSize = view.getUint32(central + 20, true);
+        expect(rawDeflatePayloadSize(data, level.level), `${expected.name} level ${level.level}`).toBe(actualWriterPayloadSize);
+        expect(actualWriterPayloadSize, `${expected.name} level ${level.level} fflate golden`).toBe(level.fflateRawDeflateBytes);
+        expect(level.javaRawDeflateBytes, `${expected.name} level ${level.level} Hub golden`).toBeGreaterThan(0);
+      }
+      expect(expected.levels.find(({ level }) => level === 6)?.javaRawDeflateBytes).toBe(expected.rawDeflateBytes);
     }
     const lossless = golden.payloads.find((entry) => entry.name === "lossless")!;
     expect(rawDeflatePayloadSize(buffers.lossless!)).toBe(4);
     expect(lossless.rawDeflateBytes).toBe(5);
+  });
+
+  it("rejects invalid compression levels", () => {
+    const data = new Uint8Array([1, 2, 3]);
+    const measure = rawDeflatePayloadSize as unknown as (input: Uint8Array, level: number) => number;
+    expect(() => measure(data, -1)).toThrow(/level/);
+    expect(() => measure(data, 10)).toThrow(/level/);
+    expect(() => measure(data, 1.5)).toThrow(/level/);
   });
 
   it("matches Hub quality gates, stable size order and lossless fallback choices", () => {

@@ -1,5 +1,7 @@
 import { deflateSync } from "fflate";
 
+type FflateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
 /** Experimental selector port of MihonNooir SmartArchiveCompression.kt at b5edb302. */
 export type SmartCompressionMode = "ORIGINAL" | "HIGH" | "BALANCED" | "SMALL";
 export type SmartCompressionQuality = {
@@ -18,9 +20,10 @@ export type SmartCompressionCandidate<T> = {
 };
 export type ArgbRowReader = (y: number, destination: Uint32Array) => void;
 
-/** Measure raw DEFLATE at Hub's default level 6; other target writers must inject their exact level. */
-export function rawDeflatePayloadSize(bytes: Uint8Array): number {
-  return deflateSync(bytes, { level: 6 }).byteLength;
+/** Measure the raw DEFLATE payload for a specific archive writer level. */
+export function rawDeflatePayloadSize(bytes: Uint8Array, level = 6): number {
+  if (!Number.isInteger(level) || level < 0 || level > 9) throw new Error("DEFLATE level must be an integer from 0 through 9.");
+  return deflateSync(bytes, { level: level as FflateLevel }).byteLength;
 }
 
 /** Row-bounded port of Hub's Android ARGB comparison; it does not decode or encode images. */

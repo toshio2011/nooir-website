@@ -43,6 +43,20 @@ fun main() {
     val lossyBytes = ByteArray(24) { 0x42 }
     val tinyBytes = ByteArray(32) { 0x43 }
     val noisyLosslessBytes = ByteArray(128) { ((it * 37 + 15) % 251).toByte() }
+    fun javaRawDeflateSize(bytes: ByteArray, level: Int): Int {
+        val deflater = java.util.zip.Deflater(level, true)
+        try {
+            deflater.setInput(bytes); deflater.finish()
+            val buffer = ByteArray(8192)
+            var size = 0
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                check(count > 0 || deflater.finished())
+                size += count
+            }
+            return size
+        } finally { deflater.end() }
+    }
     val original = SmartArchiveCompression.Candidate("original", sourceBytes, width, height,
         SmartArchiveCompression.Quality(true, Double.POSITIVE_INFINITY, 1.0, 0.0, true))
     val lossyQuality = SmartArchiveCompression.Quality(false, 42.0, .999, 100.0, true)
@@ -76,7 +90,10 @@ fun main() {
 
     val payloads = listOf("source" to sourceBytes, "lossless" to losslessBytes, "lossy" to lossyBytes,
         "smaller" to tinyBytes, "noisy-lossless" to noisyLosslessBytes)
-        .joinToString(",") { (name, bytes) -> "{\"name\":\"$name\",\"byteLength\":${bytes.size},\"rawDeflateBytes\":${SmartArchiveCompression.zipPayloadSize(bytes)}}" }
+        .joinToString(",") { (name, bytes) ->
+            val levels = listOf(1, 6, 9).joinToString(",") { level -> "{\"level\":$level,\"javaRawDeflateBytes\":${javaRawDeflateSize(bytes, level)}}" }
+            "{\"name\":\"$name\",\"byteLength\":${bytes.size},\"rawDeflateBytes\":${SmartArchiveCompression.zipPayloadSize(bytes)},\"levels\":[$levels]}"
+        }
     println("{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"cases\":[" +
         listOf("exact" to source, "tiny" to altered("tiny"), "dark-loss" to altered("dark-loss"),
             "alpha" to altered("alpha"), "right-tile" to altered("right-tile"))

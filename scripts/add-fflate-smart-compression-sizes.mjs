@@ -1,0 +1,22 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import { deflateSync } from "fflate";
+
+const path = process.argv[2] ?? new URL("../tests/fixtures/hub-smart-compression-golden-v1.json", import.meta.url);
+const golden = JSON.parse(readFileSync(path, "utf8"));
+const payloads = {
+  source: Uint8Array.from({ length: 128 }, (_, index) => (index * 73 + 19) % 251),
+  lossless: new Uint8Array(16).fill(0x41),
+  lossy: new Uint8Array(24).fill(0x42),
+  smaller: new Uint8Array(32).fill(0x43),
+  "noisy-lossless": Uint8Array.from({ length: 128 }, (_, index) => (index * 37 + 15) % 251),
+};
+
+if (golden.hubCommit !== "b5edb30235bdf7bb431b03434e708ee856158dbb") throw new Error("Unexpected Hub smart-compression golden source");
+for (const item of golden.payloads) {
+  const bytes = payloads[item.name];
+  if (!bytes || bytes.length !== item.byteLength) throw new Error(`Missing synthetic payload ${item.name}`);
+  for (const level of item.levels) {
+    level.fflateRawDeflateBytes = deflateSync(bytes, { level: level.level }).length;
+  }
+}
+writeFileSync(path, `${JSON.stringify(golden)}\n`);
