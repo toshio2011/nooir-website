@@ -679,6 +679,22 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
     const path = await download.path();
     const book = new Uint8Array(await readFile(path!));
+    if (golden.id === "row-inner-recovery-x4-xtch") {
+      const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-row-inner-recovery-x4-xtch-book-v1.bin", import.meta.url)));
+      for (let pageIndex = 0; pageIndex < golden.outputPages.length; pageIndex++) {
+        const actual = decodeXtchPageLevels(book, pageIndex).levels;
+        const expected = decodeXtchPageLevels(androidBook, pageIndex).levels;
+        let differences = 0;
+        const samples: string[] = [];
+        for (let pixel = 0; pixel < expected.length; pixel++) {
+          if (actual[pixel] !== expected[pixel]) {
+            differences++;
+            if (samples.length < 5) samples.push(`${pixel}:${expected[pixel]}→${actual[pixel]}`);
+          }
+        }
+        expect(differences, `${golden.id} page ${pageIndex}: ${differences}/${expected.length} quantized pixels differ; samples ${samples.join(", ")}`).toBe(0);
+      }
+    }
     expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });
     const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
     const table = Number(view.getBigUint64(24, true));
@@ -1065,12 +1081,13 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   await comparisonPage.close();
 });
 
-function decodeXtchPageLevels(book: Uint8Array): { width: number; height: number; levels: Uint8Array } {
+function decodeXtchPageLevels(book: Uint8Array, pageIndex = 0): { width: number; height: number; levels: Uint8Array } {
   const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
   const table = Number(view.getBigUint64(24, true));
-  const pageOffset = Number(view.getBigUint64(table, true));
-  const pageLength = view.getUint32(table + 8, true);
-  const width = view.getUint16(table + 12, true), height = view.getUint16(table + 14, true);
+  const pageTableEntry = table + pageIndex * 16;
+  const pageOffset = Number(view.getBigUint64(pageTableEntry, true));
+  const pageLength = view.getUint32(pageTableEntry + 8, true);
+  const width = view.getUint16(pageTableEntry + 12, true), height = view.getUint16(pageTableEntry + 14, true);
   const page = book.subarray(pageOffset, pageOffset + pageLength);
   const columnBytes = Math.ceil(height / 8), plane = width * columnBytes;
   const grayMap = [3, 1, 2, 0] as const, levels = new Uint8Array(width * height);

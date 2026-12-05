@@ -436,6 +436,9 @@ class HubAndroidRasterGolden {
                 """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
             }
             val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
+            if (case.id == "row-inner-recovery-x4-xtch") {
+                saveOrCompare("hub-android-row-inner-recovery-x4-xtch-book-v1.bin", book)
+            }
             val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
             val options = case.options
             var rowDetectionFallback: Boolean? = null
