@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 20:23 UTC
+**Updated:** 2026-12-05 20:28 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** validating offline PWA navigation and conversion in mobile browsers; continuing converter parity; Device Toolkit remains read-only
+**Phase:** validating offline PWA action-bar timing in WebKit and mobile Chromium; measuring cancellation cleanup; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** verify the offline PWA's collapsed mobile navigation, conversion/save flow, and latest WebKit run.
-- **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)); WebKit PWA failure annotations ([cbcb293](https://github.com/toshio2011/nooir-website/commit/cbcb293)).
-- **Unpublished changes:** PWA test opens the mobile menu and follows Resources; conversion helper uses mobile Convert → Save controls when present; `test:pwa:mobile` adds a 390×844 Chromium PWA run.
-- **Validation:** GitHub annotations from [47564062579](https://github.com/toshio2011/nooir-website/actions/runs/47564062579) identified the hidden-link test assumption. The updated desktop and mobile Chromium PWA tests pass **1/1 each** on Chromium **156.0.8078.79**, including offline PNG/PDF conversions and explicit mobile Save. WebKit CI on the intermediate `7b6e275` revision failed before the final selector/save changes; the current run will verify those changes. `cbcb293` publishes the GitHub reporter.
-- **Blockers and environment:** no local Playwright browser installation is available; GitHub CI is the WebKit runner. Physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
+- **Current task:** rerun WebKit PWA with viewport-driven action-bar waiting; preserve cancellation-memory evidence.
+- **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)); WebKit PWA failure annotations ([cbcb293](https://github.com/toshio2011/nooir-website/commit/cbcb293)); desktop/mobile Chromium PWA coverage ([6ffac77](https://github.com/toshio2011/nooir-website/commit/6ffac77)).
+- **Unpublished changes:** cancellation memory mode/evidence and PWA test now waits for the mobile action bar based on viewport width.
+- **Validation:** desktop and 390×844 Chromium PWA checks passed **1/1 each** on Chromium **156.0.8078.79**, including offline PNG/PDF conversion and explicit mobile Save. Mobile cancellation after first PDF page emitted no download; document heap changed **20.6→20.8 MiB** after GC and process-tree RSS was **633.0 MiB** baseline, **750.2 MiB** peak, **650.4 MiB** after cancellation.
+- **Blockers and environment:** WebKit run [47565198113](https://github.com/toshio2011/nooir-website/actions/runs/47565198113) passed mobile layout but failed because the test sampled the fixed action bar before its intersection-observer render; the new viewport branch waits for visibility. CI rerun is pending. No local Playwright browser installation; physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** publish the PWA test and mobile viewport additions; confirm GitHub's WebKit PWA/mobile checks, then continue converter parity and interrupted-workflow coverage. Device communication and physical acceptance remain separate gates.
+- **Next steps:** publish the action-bar wait and cancellation measurement, confirm WebKit PWA/mobile checks, then continue converter parity and interrupted-workflow coverage. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -57,7 +57,7 @@
 
 ## Unpublished changes and blockers
 
-- Memory measurement is published in `206d427`; the CI annotation reporter is published in `cbcb293`. Mobile PWA test and viewport additions are unpublished; desktop and mobile Chromium PWA suites pass locally. The `7b6e275` WebKit run failed on an intermediate aria-name selector before the final fix; current WebKit confirmation is pending. Across 36 compression cases, archive sizes differ by **41–1,176 bytes**, so smart compression remains disabled. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
+- Memory output-release measurements are published in `206d427`; CI PWA reporter in `cbcb293`; mobile Chromium PWA test in `6ffac77`. Cancellation memory mode and WebKit action-bar wait are unpublished; desktop/mobile Chromium PWA tests pass locally. Run `47565198113` exposed the action-bar timing issue in the previous revision; the rerun is pending. Across 36 compression cases, archive sizes differ by **41–1,176 bytes**, so smart compression remains disabled. Hub grouped EPUB 3 needs upstream viewport review; physical iPhone and stock-reader behavior remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -67,7 +67,7 @@
 
 ## Next steps
 
-1. Continue mobile interrupted-workflow and memory-pressure validation; preserve explicit Clear queue behavior for releasing source and preview references.
+1. Continue mobile interrupted-workflow and memory-pressure validation, including browser-background suspension and interrupted retry.
 2. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
 3. Confirm offline PWA/mobile behavior in the current WebKit run and record physical-iPhone status separately.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.

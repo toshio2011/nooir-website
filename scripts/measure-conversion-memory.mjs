@@ -5,7 +5,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { unzipSync } from "fflate";
 
 const pageCount = 100;
@@ -13,7 +13,9 @@ const pageWidth = 480;
 const pageHeight = 800;
 const chromiumPath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
 const appUrl = process.env.NOOIR_MEMORY_URL ?? "http://127.0.0.1:4178";
-const mobileMode = process.env.NOOIR_MEMORY_MODE === "mobile";
+const memoryMode = process.env.NOOIR_MEMORY_MODE ?? "desktop";
+const mobileMode = memoryMode === "mobile" || memoryMode === "mobile-cancel";
+const cancelMode = memoryMode === "mobile-cancel";
 const clearQueueMode = process.env.NOOIR_MEMORY_MODE === "desktop-clear";
 
 function makeNoisePdf() {
@@ -147,7 +149,18 @@ try {
   const cdp = await context.newCDPSession(page);
   let outputBytes = null;
   let inspectedPageImages = 0;
-  if (mobileMode) {
+  if (cancelMode) {
+    let downloadCount = 0;
+    page.on("download", () => { downloadCount++; });
+    await page.getByRole("tab", { name: /Activity Queue/ }).click();
+    const queueBar = page.locator(".mobile-action-bar");
+    await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+    const firstJob = page.locator(".activity-list li").first();
+    await expect(firstJob.locator("small")).toContainText("Rendered PDF page", { timeout: 180_000 });
+    await queueBar.getByRole("button", { name: "Cancel conversion" }).click();
+    await expect(firstJob).toContainText("Cancelled");
+    assert.equal(downloadCount, 0, "cancelling must not emit a partial download");
+  } else if (memoryMode === "mobile") {
     await page.getByRole("tab", { name: /Activity Queue/ }).click();
     const queueBar = page.locator(".mobile-action-bar");
     await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
@@ -195,7 +208,7 @@ try {
   });
   console.log(JSON.stringify({
     chromium: browser.version(),
-    mode: mobileMode ? "mobile-discard" : clearQueueMode ? "desktop-download-url-expiry-and-queue-clear" : "desktop-download-url-expiry",
+    mode: cancelMode ? "mobile-cancel" : memoryMode === "mobile" ? "mobile-discard" : clearQueueMode ? "desktop-download-url-expiry-and-queue-clear" : "desktop-download-url-expiry",
     phases,
     pageCount,
     pageDimensions: `${pageWidth}x${pageHeight}`,

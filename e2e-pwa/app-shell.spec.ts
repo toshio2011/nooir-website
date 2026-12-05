@@ -57,15 +57,17 @@ test("updates the local app shell and reopens offline without caching user conte
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();
   const convertAndSave = async () => {
-    const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
     const mobileActionBar = page.locator(".mobile-action-bar");
-    if (await mobileActionBar.isVisible()) {
+    if ((page.viewportSize()?.width ?? 1280) <= 700) {
+      await expect(mobileActionBar).toBeVisible();
+      const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
       await mobileActionBar.getByRole("button", { name: "Convert next item" }).click();
       await expect(mobileActionBar.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
       await mobileActionBar.getByRole("button", { name: "Save converted file" }).click();
-    } else {
-      await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+      return (await downloadWait).suggestedFilename();
     }
+    const downloadWait = page.waitForEvent("download", { timeout: 20_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
     return (await downloadWait).suggestedFilename();
   };
   const png = await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url));

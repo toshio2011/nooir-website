@@ -26,7 +26,8 @@
     "measure:hub-renderer": "bash scripts/generate-hub-raster-golden.sh && playwright test -g 'measures synthetic browser raster drift'",
     "measure:conversion-memory": "node scripts/measure-conversion-memory.mjs",
     "measure:conversion-memory:desktop-clear": "NOOIR_MEMORY_MODE=desktop-clear node scripts/measure-conversion-memory.mjs",
-    "measure:conversion-memory:mobile": "NOOIR_MEMORY_MODE=mobile node scripts/measure-conversion-memory.mjs"
+    "measure:conversion-memory:mobile": "NOOIR_MEMORY_MODE=mobile node scripts/measure-conversion-memory.mjs",
+    "measure:conversion-memory:cancel": "NOOIR_MEMORY_MODE=mobile-cancel node scripts/measure-conversion-memory.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
