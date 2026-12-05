@@ -72,6 +72,39 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("device workspace remembers local addresses and uses its synthetic adapter without contacting a reader", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await expect(page.getByText("Reader connections", { exact: true })).toBeVisible();
+
+  await page.getByLabel("Reader name").fill("Desk reader");
+  await page.getByLabel("Reader IP address or local hostname").fill("http://192.168.4.1/");
+  await page.getByLabel("Firmware profile · selected by you").selectOption("crossink");
+  await page.getByRole("button", { name: "Save reader" }).click();
+  const reader = page.locator(".saved-device-card");
+  await expect(reader).toContainText("Desk reader");
+  await expect(reader).toContainText("Saved · not connected");
+  await expect(reader.getByRole("link", { name: "Open Files" })).toHaveAttribute("href", "http://192.168.4.1/files");
+  await expect(reader).toContainText("does not distinguish CrossInk from CrossPoint");
+  await page.reload();
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await expect(page.locator(".saved-device-card")).toHaveCount(1);
+
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await expect(page.getByText("SIMULATION ONLY · no real reader is connected")).toBeVisible();
+  await expect(page.getByText("73% · synthetic")).toBeVisible();
+  await expect(page.getByText("Synthetic Sample.epub")).toBeVisible();
+  expect(requests.some((url) => /192\.168\.4\.1|crosspoint\.local|\/api\/(?:status|files)|ws:\/\//i.test(url))).toBe(false);
+
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-device-manager-mobile.png", import.meta.url).pathname, animations: "disabled" });
+  await page.getByRole("button", { name: "Remove saved address" }).click();
+  await expect(page.getByText("Saved readers will appear here.")).toBeVisible();
+});
+
 test("defers local tools until approached and avoids loading PDF.js for image conversion", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
@@ -362,6 +395,10 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   await settings.getByRole("button", { name: "Done" }).click();
   await page.locator("#converter-title").fill(golden.id);
   await page.locator("#converter-files").setInputFiles({ name: "hub-panel-grid-v1.png", mimeType: "image/png", buffer: png });
+  // Closing the native settings sheet can restore the document's old scroll
+  // position in Chromium. Bring the tools section back into view so its
+  // visibility-gated mobile action bar is mounted before invoking it.
+  await page.locator("#tools").scrollIntoViewIfNeeded();
   await page.getByRole("button", { name: "Convert next item" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: new URL("nooir-tools-mobile-panel-output.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
@@ -849,11 +886,16 @@ test("matches the device output matrix and preserves Hub settings defaults", asy
   await renderer.selectOption("ATKINSON");
   await expect(dither).toBeDisabled();
   await page.reload();
+  // BookTools is lazy-loaded when its section enters the viewport.
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   expect(await page.getByLabel("Rendering style · Nooir Hub").inputValue()).toBe("ATKINSON");
   await page.getByLabel("Rendering style · Nooir Hub").selectOption("LEGACY");
   const legacyDither = page.locator(".tool-control-grid").getByLabel(/Legacy dithering/);
   await legacyDither.uncheck();
   await page.reload();
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   await expect(page.locator(".tool-control-grid").getByLabel(/Legacy dithering/)).not.toBeChecked();
 
   const settings = page.locator("details.tool-settings").last();

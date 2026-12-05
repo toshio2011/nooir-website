@@ -536,3 +536,71 @@ select:disabled { color: var(--ink-muted); }
 
 .deferred-panel { min-width: 0; }
 .deferred-panel-status { margin: 0; padding: 14px 0; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
+
+.device-workspace { display: grid; gap: 18px; }
+.device-connect-panel, .device-directory-panel, .device-demo-panel { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 22px; background: var(--paper-light); box-shadow: 0 14px 42px rgb(39 42 37 / 5%); }
+.device-connect-body, .device-directory-panel, .device-demo-panel { padding: 22px; }
+.device-connect-body { display: grid; gap: 15px; }
+.device-security-note { border: 1px solid color-mix(in srgb, var(--moss-deep) 28%, var(--line)); border-radius: 14px; padding: 14px 16px; background: color-mix(in srgb, var(--moss) 12%, var(--paper-light)); }
+.device-security-note strong { color: var(--ink); font-size: 13px; }
+.device-security-note p { margin: 6px 0 0; color: var(--ink-soft); font-size: 12px; line-height: 1.65; }
+.device-address-form { display: grid; grid-template-columns: 1fr 1.35fr 1.1fr auto; align-items: end; gap: 12px; }
+.device-address-form label { display: grid; min-width: 0; }
+.device-address-form .field-label { margin-bottom: 7px; }
+.device-address-form input, .device-address-form select { width: 100%; min-height: 46px; border: 1px solid var(--line-strong); border-radius: 12px; padding: 0 12px; background: var(--paper); color: var(--ink); font: inherit; font-size: 13px; }
+.device-address-form .button { min-height: 46px; white-space: nowrap; }
+.device-local-note, .device-feedback { margin: 0; color: var(--ink-muted); font-size: 11px; line-height: 1.55; }
+.device-feedback { color: var(--moss-deep); }
+.device-directory-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; }
+.device-directory-heading .eyebrow { margin: 0 0 5px; }
+.device-directory-heading h3 { margin: 0; font-size: 22px; font-weight: 560; letter-spacing: -.035em; }
+.device-empty { margin: 0; border: 1px dashed var(--line-strong); border-radius: 13px; padding: 18px; color: var(--ink-muted); font-size: 12px; line-height: 1.6; }
+.saved-device-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.saved-device-card { min-width: 0; border: 1px solid var(--line); border-radius: 15px; padding: 16px; background: var(--paper); }
+.saved-device-title { display: flex; align-items: start; justify-content: space-between; gap: 12px; }
+.saved-device-title h4 { margin: 0 0 5px; font-size: 17px; font-weight: 600; }
+.saved-device-title code { color: var(--ink-muted); font: 11px var(--mono); overflow-wrap: anywhere; }
+.device-connection-state { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 99px; padding: 5px 9px; color: var(--ink-muted); font-size: 10px; }
+.saved-device-card > .quiet { margin: 12px 0; font-size: 11px; line-height: 1.6; }
+.device-page-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.device-page-links .button { min-height: 42px; padding: 9px 12px; font-size: 11px; }
+.device-capability-details { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 11px; }
+.device-capability-details summary, .supported-profiles-details > summary { min-height: 42px; color: var(--ink-soft); font-size: 12px; cursor: pointer; }
+.device-capability-details ul { display: flex; flex-wrap: wrap; gap: 7px; margin: 8px 0; padding: 0; list-style: none; }
+.device-capability-details li { border: 1px solid var(--line); border-radius: 99px; padding: 5px 8px; color: var(--ink-soft); font-size: 10px; }
+.device-capability-details .quiet { margin: 8px 0 0; font-size: 11px; line-height: 1.55; }
+.device-remove { margin-top: 11px; font-size: 11px; }
+.device-demo-panel > .quiet { max-width: 760px; margin: -7px 0 15px; font-size: 12px; line-height: 1.6; }
+.demo-banner { margin-bottom: 12px; }
+.demo-banner strong { color: var(--warning, #785b1e); }
+.demo-status-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.demo-status-grid > div { display: grid; min-width: 0; gap: 7px; border: 1px solid var(--line); border-radius: 12px; padding: 12px; }
+.demo-status-grid span { color: var(--ink-muted); font: 9px var(--mono); letter-spacing: .04em; text-transform: uppercase; }
+.demo-status-grid strong { color: var(--ink); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.demo-device-result h4 { margin: 17px 0 8px; font-size: 14px; }
+.demo-file-list { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+.demo-file-list li { display: grid; grid-template-columns: 56px minmax(0, 1fr) 50px; align-items: center; gap: 9px; border-bottom: 1px solid var(--line); padding: 9px 2px; }
+.demo-file-list span, .demo-file-list small { color: var(--ink-muted); font-size: 10px; }
+.demo-file-list strong { overflow: hidden; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.demo-device-result > .text-link { min-height: 42px; margin-top: 8px; }
+.supported-profiles-details { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 12px; }
+.supported-profiles-details > summary { font-weight: 560; }
+
+@media (max-width: 760px) {
+  .device-workspace { gap: 12px; }
+  .device-connect-panel, .device-directory-panel, .device-demo-panel { border-radius: 18px; }
+  .device-connect-body, .device-directory-panel, .device-demo-panel { padding: 16px; }
+  .device-address-form { grid-template-columns: 1fr; gap: 10px; }
+  .device-address-form .button { width: 100%; min-height: 50px; }
+  .device-address-form input, .device-address-form select { min-height: 50px; font-size: 16px; }
+  .saved-device-title { flex-direction: column; gap: 8px; }
+  .device-connection-state { align-self: start; }
+  .device-page-links { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .device-page-links .button { min-height: 46px; justify-content: center; padding-inline: 8px; text-align: center; }
+  .demo-status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 380px) {
+  .device-page-links { grid-template-columns: 1fr; }
+  .demo-status-grid { grid-template-columns: 1fr; }
+}

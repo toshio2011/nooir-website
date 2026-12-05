@@ -7,6 +7,7 @@ const hubRelease = "https://github.com/toshio2011/mihon-nooir/releases/tag/v1.0.
 const folioReleases = "https://github.com/toshio2011/folio-nooir/releases";
 const BookTools = lazy(() => import("./components/BookTools"));
 const Installer = lazy(() => import("./components/Installer"));
+const DeviceWorkspace = lazy(() => import("./components/DeviceWorkspace"));
 
 function LoadWhenNear({ children, label }: { children: ReactNode; label: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -232,23 +233,27 @@ function App() {
 
         <section id="devices" className="content-section section-shell device-section">
           <div className="section-heading">
-            <div><p className="eyebrow">06 · Supported devices</p><h2>Know your reader<br /><em>before you begin.</em></h2></div>
-            <p className="section-intro">Output profiles and firmware installation are separate. These entries describe verified Nooir Hub profiles and current installer maturity.</p>
+            <div><p className="eyebrow">06 · Devices</p><h2>Keep your reader<br /><em>close at hand.</em></h2></div>
+            <p className="section-intro">Save a reader address, open the firmware-owned tools, and see which device features are documented. A saved profile is not a live firmware or hardware identification.</p>
           </div>
-          <div className="device-table-wrap">
-            <table className="device-table">
-              <thead><tr><th scope="col">Device</th><th scope="col">Profile</th><th scope="col">Hardware capabilities</th><th scope="col">Firmware installer</th><th scope="col">Transfer route</th><th scope="col">Output profile</th></tr></thead>
-              <tbody>{deviceProfiles.map((device) => <tr key={device.id}>
-                <th scope="row">{device.name}</th>
-                <td>{device.platform}<br /><span className="quiet">{device.canvas}</span></td>
-                <td>{device.confirmedHardware.join(" · ")}</td>
-                <td><span className={`maturity maturity-${device.installerStatus}`}>{device.installerStatus === "candidate" ? "Candidate · disabled" : "Experimental · disabled"}</span><br /><span className="quiet">{device.installNote}</span></td>
-                <td>{device.transferNote}</td>
-                <td>{device.formats.join(" · ")}</td>
-              </tr>)}</tbody>
-            </table>
-          </div>
-          <p className="table-footnote">Resolution and format choices are output profiles, not hardware or firmware guarantees. The web installer does not flash any listed device until a device-specific installation and recovery plan is approved.</p>
+          <LoadWhenNear label="Device connections"><DeviceWorkspace /></LoadWhenNear>
+          <details className="supported-profiles-details">
+            <summary>Supported devices and conversion profiles</summary>
+            <div className="device-table-wrap">
+              <table className="device-table">
+                <thead><tr><th scope="col">Device</th><th scope="col">Profile</th><th scope="col">Hardware capabilities</th><th scope="col">Firmware installer</th><th scope="col">Transfer route</th><th scope="col">Output profile</th></tr></thead>
+                <tbody>{deviceProfiles.map((device) => <tr key={device.id}>
+                  <th scope="row">{device.name}</th>
+                  <td>{device.platform}<br /><span className="quiet">{device.canvas}</span></td>
+                  <td>{device.confirmedHardware.join(" · ")}</td>
+                  <td><span className={`maturity maturity-${device.installerStatus}`}>{device.installerStatus === "candidate" ? "Candidate · disabled" : "Experimental · disabled"}</span><br /><span className="quiet">{device.installNote}</span></td>
+                  <td>{device.transferNote}</td>
+                  <td>{device.formats.join(" · ")}</td>
+                </tr>)}</tbody>
+              </table>
+            </div>
+            <p className="table-footnote">Resolution and format choices are output profiles, not hardware or firmware guarantees. The web installer does not flash any listed device until a device-specific installation and recovery plan is approved.</p>
+          </details>
         </section>
 
         <section id="news" className="content-section section-shell news-section">
