@@ -5,7 +5,7 @@ import { getDemoReaderApi } from "../devices/mockReaderApi";
 import { MockTransfers } from "../devices/MockCompanionPanels";
 import WebBookConverter from "./WebBookConverter";
 
-type QueueState = "Queued" | "Working" | "Ready" | "Downloaded" | "Shared" | "Error" | "Cancelled";
+type QueueState = "Queued" | "Working" | "Ready" | "Downloaded" | "Shared" | "Error" | "Cancelled" | "Discarded";
 type QueueItem = { id: string; file: File; state: QueueState; progress: number; message?: string };
 type Preview = { width: number; height: number; pixels: ArrayBuffer };
 type ConversionDetails = { format?: string; pageCount?: number; width?: number; height?: number; previews?: Preview[]; originalPreview?: ArrayBuffer };
@@ -311,6 +311,16 @@ export default function BookTools() {
     void processQueue(retryQueue);
   }
 
+  function discardLastExport() {
+    if (!lastExport) return;
+    const discarded = lastExport;
+    setQueue((old) => old.map((item) => item.id === discarded.queueId
+      ? { ...item, state: "Discarded", progress: 0, message: `Discarded ${discarded.name}; temporary output released.` }
+      : item));
+    setLastExport(null);
+    setShareMessage("Export released from temporary memory.");
+  }
+
   async function processQueue(items: QueueItem[] = queue) {
     if (busy) return;
     const runId = ++runIdRef.current;
@@ -408,6 +418,7 @@ export default function BookTools() {
   }
 
   const queuedCount = queue.filter((item) => item.state === "Queued").length;
+  const retryableItem = queue.find((item) => item.state === "Error" || item.state === "Cancelled" || item.state === "Discarded");
   return (
     <div className="book-tools-shell" ref={toolsShellRef}>
       <div className="tools-tabs" role="tablist" aria-label="Nooir Tools">
@@ -555,7 +566,7 @@ export default function BookTools() {
             <p role="status">Converted file is ready. Save it or share it with an installed app.</p>
             <button type="button" className="button button-primary full-width" onClick={saveLastExport}>Save converted file</button>
             {shareSupported && <button type="button" className="button button-secondary full-width" onClick={() => void shareLastExport()}>Share file…</button>}
-            <button type="button" className="text-link" onClick={() => { setLastExport(null); setShareMessage("Export released from temporary memory."); }}>Discard temporary export</button>
+            <button type="button" className="text-link" onClick={discardLastExport}>Discard temporary export</button>
             {shareMessage && <small role="status">{shareMessage}</small>}
           </div> : <>
             <div className="mobile-action-caption"><span>Nooir Tools</span><strong>{queuedCount ? `${queuedCount} ready in queue` : "Choose a book to begin"}</strong></div>
@@ -592,7 +603,7 @@ export default function BookTools() {
           <div className="activity-line"><strong>{item.file.name}</strong><span>{item.state}</span></div>
           <progress max="1" value={item.progress} aria-label={item.file.name + " conversion progress"} />
           <small>{item.message || (item.state === "Queued" ? "Waiting for conversion." : item.state)}</small>
-          {!busy && (item.state === "Error" || item.state === "Cancelled") && <button className="button button-secondary" type="button" aria-label={`Retry conversion of ${item.file.name}`} onClick={() => retryConversion(item.id)}>Retry conversion</button>}
+          {!busy && (item.state === "Error" || item.state === "Cancelled" || item.state === "Discarded") && <button className="button button-secondary" type="button" aria-label={`Retry conversion of ${item.file.name}`} onClick={() => retryConversion(item.id)}>Retry conversion</button>}
         </li>)}</ul>}
         <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
         {toolsInView && <div className="mobile-action-bar" id="mobile-step-queue-action">
@@ -604,8 +615,11 @@ export default function BookTools() {
             <p role="status">Converted file is ready. Save it or share it with an installed app.</p>
             <button type="button" className="button button-primary full-width" onClick={saveLastExport}>Save converted file</button>
             {shareSupported && <button type="button" className="button button-secondary full-width" onClick={() => void shareLastExport()}>Share file…</button>}
-            <button type="button" className="text-link" onClick={() => { setLastExport(null); setShareMessage("Export released from temporary memory."); }}>Discard temporary export</button>
+            <button type="button" className="text-link" onClick={discardLastExport}>Discard temporary export</button>
             {shareMessage && <small role="status">{shareMessage}</small>}
+          </div> : retryableItem ? <div className="mobile-export-actions">
+            <div className="mobile-action-caption"><span>Activity Queue</span><strong>{retryableItem.file.name} can be retried</strong></div>
+            <button type="button" className="button button-primary full-width" aria-label={`Retry conversion of ${retryableItem.file.name}`} onClick={() => retryConversion(retryableItem.id)}>Retry conversion</button>
           </div> : <>
             <div className="mobile-action-caption"><span>Activity Queue</span><strong>{queuedCount ? `${queuedCount} ready to convert` : "No queued items"}</strong></div>
             <button type="button" className="button button-primary full-width" disabled={queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>

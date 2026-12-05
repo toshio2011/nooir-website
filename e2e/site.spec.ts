@@ -1509,6 +1509,34 @@ test("mobile Activity Queue can save an actual conversion result without switchi
   await expect(page.locator(".activity-list li").first()).toContainText("Downloaded");
 });
 
+test("mobile Activity Queue discard releases output and allows a retry", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  await page.locator("#converter-files").setInputFiles({ name: "queue-discard.png", mimeType: "image/png", buffer: Buffer.from(png) });
+  const downloaded: string[] = [];
+  page.on("download", (download) => downloaded.push(download.suggestedFilename()));
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  const queueBar = page.locator(".mobile-action-bar");
+  await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+  await expect(queueBar.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+  await expect(queueBar.getByRole("button", { name: "Save converted file" })).toBeVisible();
+  await queueBar.getByRole("button", { name: "Discard temporary export" }).click();
+  await expect(page.getByRole("button", { name: "Save converted file" })).toHaveCount(0);
+  const job = page.locator(".activity-list li").first();
+  await expect(job).toContainText("Discarded");
+  await expect(job).toContainText("temporary output released");
+  const retry = page.locator(".mobile-action-bar").getByRole("button", { name: "Retry conversion of queue-discard.png" });
+  await expect(job.getByRole("button", { name: "Retry conversion of queue-discard.png" })).toBeVisible();
+  await expect(retry).toBeVisible();
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-discarded-export.png", import.meta.url).pathname, animations: "disabled" });
+  await retry.click();
+  await expect(job).toContainText("Ready", { timeout: 20_000 });
+  await expect(job).toContainText("ready to save queue-discard.xtch");
+  expect(downloaded).toEqual([]);
+});
+
 test("imports an image-led EPUB in spine order without remote resource access", async ({ page }) => {
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const epub = zipSync({
