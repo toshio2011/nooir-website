@@ -1,4 +1,5 @@
-import { Inflate, zlibSync } from "fflate";
+import { Inflate } from "fflate";
+import { deflate as pakoDeflate } from "pako";
 
 const SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const MAX_ENCODED = 32 * 1024 * 1024;
@@ -150,7 +151,10 @@ export function repackPngLosslessly(png: Uint8Array): Uint8Array | null {
       compressedCursor += part.length;
     }
     const scanlines = inflateStrictZlib(compressed);
-    const recompressed = zlibSync(scanlines, { level: 9 });
+    // Java's Hub path uses DeflaterOutputStream with BEST_COMPRESSION. Pako's
+    // zlib wrapper yields the same stream as that pinned Deflater; fflate's
+    // valid zlib stream can differ in length and bytes for unchanged pixels.
+    const recompressed = pakoDeflate(scanlines, { level: 9 });
 
     let outputLength = SIGNATURE.length + recompressed.length + 12;
     for (const chunk of chunks) {

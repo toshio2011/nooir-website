@@ -194,6 +194,11 @@ test("Chromium Canvas JPEG candidates match Hub Android bytes and smart-mode cho
       expect(jpeg.byteLength, `${group.directory}/${jpeg.name} size`).toBe(expected.byteLength);
       expect(createHash("sha256").update(bytes).digest("hex"), `${group.directory}/${jpeg.name} SHA-256`).toBe(expected.sha256);
     }
+    for (const expected of group.golden.candidates.filter(({ name }) => name === "png-lossless")) {
+      const actual = result.candidateImages.find(({ name }) => name === expected.name)!;
+      expect(actual.byteLength, `${group.directory}/${expected.name} size`).toBe(expected.byteLength);
+      expect(actual.sha256, `${group.directory}/${expected.name} SHA-256`).toBe(expected.sha256);
+    }
     expect(result.choices, group.directory).toEqual(group.golden.choices.map(({ mode, selected }) => ({ mode, selected })));
     for (const archive of result.archives) {
       const android = group.golden.archiveSizes.find(({ mode, format }) => mode === archive.mode && format === archive.format)!;

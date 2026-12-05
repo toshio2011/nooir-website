@@ -41,7 +41,8 @@ The source and output profiles are listed in [DEVICE-CATALOG.md](DEVICE-CATALOG.
 - The former 100,069-pixel difference was measured against the Hub desktop Java2D renderer. The changed browser path now matches Android on the 613 × 1017 X4/XTCH fixture at 0 / 384,000 output pixels; it differs from the desktop Java2D output by 99,102 pixels (maximum shade difference 85). These are separate platform adapters; the Android reference is authoritative for the Android conversion workflow.
 - PDF.js core and worker load only when a PDF is processed. For XTC/XTCH/EPUB conversion, rendered PDF pages stream one at a time through the conversion worker; XTC modes skip unnecessary page-PNG encoding, and the temporary PDF canvas is released after each page. The archive-only PDF → CBZ path still holds generated members until ZIP packaging. This lowers peak page-buffer use but does not implement Hub's text-aware/reflow PDF paths.
 - EPUB image import follows OPF spine order and local image references. It refuses to silently discard visible text, external resources or unsupported package data.
-- EPUB 2/3 and CBZ archive member parity has been demonstrated on the checked-in synthetic goldens. EPUB import coverage, broader worker-source cases, compression-size parity and real device-reader acceptance remain incomplete.
+- `src/tools/pngLosslessRepack.ts` ports Hub's experimental scanline-preserving PNG repacker. Its zlib recompression uses Pako 2.2.0 at level 9 to match Java `DeflaterOutputStream`; Chromium reproduces the pinned Android PNG candidate bytes for baseline, alpha and line-art fixtures, including exact SHA-256. The repacker remains disconnected from the conversion workflow.
+- EPUB 2/3 and CBZ archive member parity has been demonstrated on the checked-in synthetic goldens. EPUB import coverage, broader worker-source cases, smart-compression profile coverage and real device-reader acceptance remain incomplete.
 
 ## Bounds and cancellation
 
