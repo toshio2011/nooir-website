@@ -42,8 +42,13 @@ fun main() {
         val (name, format, pagesPerXhtml) = case
         val output = ByteArrayOutputStream()
         check(BookArchiveWriter.write(format, inputs.asSequence(), output, meta, pagesPerXhtml) == inputs.size)
+        val archiveBytes = output.toByteArray()
+        System.getProperty("nooir.dumpEpubArchives")?.takeIf { it.isNotBlank() }?.let { directory ->
+            File(directory).mkdirs()
+            File(directory, "$name.epub").writeBytes(archiveBytes)
+        }
         val entries = mutableListOf<Pair<String, ByteArray>>()
-        ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+        ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 entries += entry.name to zip.readBytes()

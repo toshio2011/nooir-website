@@ -32,8 +32,13 @@ fun main() {
         ArchivePage("Chapter <Two>", jpg, 257, 129, imageType = ArchiveImageType.JPEG),
     )
     check(BookArchiveWriter.write(ExportFormat.CBZ, pages, output, metadata) == 2)
+    val archiveBytes = output.toByteArray()
+    System.getProperty("nooir.dumpCbzArchive")?.takeIf { it.isNotBlank() }?.let { path ->
+        File(path).parentFile?.mkdirs()
+        File(path).writeBytes(archiveBytes)
+    }
     val entries = mutableListOf<Pair<String, ByteArray>>()
-    ZipInputStream(ByteArrayInputStream(output.toByteArray())).use { zip ->
+    ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
         while (true) {
             val entry = zip.nextEntry ?: break
             entries += entry.name to zip.readBytes()
