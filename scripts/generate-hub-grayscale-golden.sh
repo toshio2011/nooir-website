@@ -25,6 +25,7 @@ trap 'rm -rf "$tmp"' EXIT
 "$compiler" \
   "$hub_root/overlay/app/src/main/java/dev/nooir/bridge/XtcCodec.kt" \
   "$hub_root/overlay/app/src/main/java/dev/nooir/bridge/GrayscaleConverter.kt" \
+  "$hub_root/overlay/app/src/main/java/dev/nooir/bridge/XtcBookPreview.kt" \
   "$website_root/tests/parity/HubGrayscaleGolden.kt" \
   -include-runtime -d "$tmp/hub-grayscale-golden.jar"
 java -jar "$tmp/hub-grayscale-golden.jar" > "$website_root/tests/fixtures/hub-grayscale-golden.json"

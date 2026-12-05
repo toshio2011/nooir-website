@@ -26,7 +26,21 @@ describe("Nooir Hub XTC and XTCH compatibility", () => {
       expect(toHex(page.levels), golden.name + " grayscale").toBe(golden.levelsHex);
       expect(toHex(encodeXtcPage(page, format)), golden.name + " encoded page").toBe(golden.pageHex);
       if (golden.bookHex) {
-        expect(toHex(writeXtcBook(format, [page], hubGolden.title, 0)), golden.name + " full file").toBe(golden.bookHex);
+        const book = fromHex(golden.bookHex);
+        const secondPage = { width: page.width, height: page.height, levels: Uint8Array.from(page.levels, (level) => golden.depth === 1 ? 1 - level : 3 - level) };
+        expect(toHex(writeXtcBook(format, [page, secondPage], hubGolden.title, 0)), golden.name + " full file").toBe(golden.bookHex);
+        const hubReader = golden.readerInspection;
+        expect(hubReader).toMatchObject({ format, pageCount: 2 });
+        const inspected = inspectXtcBook(book);
+        expect(inspected).toMatchObject({ format, pageCount: hubReader.pageCount, title: hubGolden.title, width: hubReader.pages[0]!.width, height: hubReader.pages[0]!.height });
+        const grayScale = golden.depth === 1 ? 255 : 85;
+        expect(hubReader.pages[0]!.levelsHex).toBe(golden.levelsHex);
+        expect(inspected.thumbnails).toHaveLength(hubReader.pages.length);
+        for (const [index, hubPage] of hubReader.pages.entries()) {
+          expect(inspected.thumbnails[index]!.width).toBe(hubPage.width);
+          expect(inspected.thumbnails[index]!.height).toBe(hubPage.height);
+          expect([...inspected.thumbnails[index]!.pixels]).toEqual([...fromHex(hubPage.levelsHex)].map((level) => level * grayScale));
+        }
       }
     }
   });

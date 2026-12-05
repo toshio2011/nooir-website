@@ -1,6 +1,7 @@
 import dev.nooir.bridge.BookMetadata
 import dev.nooir.bridge.GrayscaleConverter
 import dev.nooir.bridge.QuantizedPage
+import dev.nooir.bridge.XtcBookPreview
 import dev.nooir.bridge.XtcCodec
 import dev.nooir.bridge.XtcFormat
 import java.io.ByteArrayOutputStream
@@ -14,7 +15,17 @@ private data class GoldenCase(
     val page: QuantizedPage,
     val pageBytes: ByteArray,
     val bookBytes: ByteArray?,
+    val readerInspection: ReaderInspection?,
 )
+private data class ReaderPage(val width: Int, val height: Int, val levels: ByteArray)
+private data class ReaderInspection(val format: String, val pageCount: Int, val pages: List<ReaderPage>) {
+    fun toJson(): String {
+        val encodedPages = pages.joinToString(",") { page ->
+            """{"width":${page.width},"height":${page.height},"levelsHex":"${page.levels.toHex()}"}"""
+        }
+        return """{"format":"$format","pageCount":$pageCount,"pages":[$encodedPages]}"""
+    }
+}
 
 private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
@@ -39,18 +50,38 @@ fun main() {
             for ((algorithm, dither) in variants) {
                 val page = GrayscaleConverter.quantize(width, height, luminance, depth, algorithm, dither)
                 val bytes = XtcCodec.encodePage(page)
+                val secondLevels = ByteArray(page.levels.size) { index ->
+                    val level = page.levels[index].toInt() and 255
+                    (if (depth == 1) 1 - level else 3 - level).toByte()
+                }
+                val secondPage = QuantizedPage(width, height, secondLevels, depth)
                 val book = if (algorithm == "LEGACY" && dither) {
                     val out = ByteArrayOutputStream()
                     XtcCodec.write(
                         if (depth == 1) XtcFormat.XTC else XtcFormat.XTCH,
-                        sequenceOf(page), out, spool,
+                        sequenceOf(page, secondPage), out, spool,
                         metadata = BookMetadata(title = title, creationUnixSeconds = 0),
                     )
                     out.toByteArray()
                 } else null
+                val reader = book?.let { bytes ->
+                    val file = File.createTempFile("nooir-hub-reader-", ".xtc")
+                    try {
+                        file.writeBytes(bytes)
+                        val preview = XtcBookPreview(file)
+                        val decodedPages = (0 until preview.pageCount).map { index ->
+                            val decoded = preview.page(index)
+                            ReaderPage(decoded.width, decoded.height, decoded.levels)
+                        }
+                        ReaderInspection(preview.format.name, preview.pageCount, decodedPages)
+                    } finally {
+                        file.delete()
+                    }
+                }
                 cases += GoldenCase(
                     "${if (depth == 1) "xtc" else "xtch"}-${algorithm.lowercase()}-${if (dither) "on" else "off"}",
                     depth, algorithm, dither, page, bytes, book,
+                    reader,
                 )
             }
         }
@@ -64,7 +95,8 @@ fun main() {
         println("  \"cases\": [")
         cases.forEachIndexed { index, item ->
             val comma = if (index == cases.lastIndex) "" else ","
-            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"}}$comma")
+            val reader = item.readerInspection?.toJson() ?: "null"
+            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"readerInspection\":$reader}$comma")
         }
         println("  ]")
         println("}")

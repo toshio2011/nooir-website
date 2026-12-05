@@ -19,6 +19,7 @@
     "test:webkit-smart-compression": "PLAYWRIGHT_BROWSERS_PATH=/tmp/nooir-playwright-browsers playwright test --config=webkit-smart-compression.playwright.config.ts",
     "test:all": "npm run test && npm run build && npm run test:e2e",
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
+    "test:hub-xtc-inspector-parity": "bash scripts/test-hub-xtc-inspector-parity.sh",
     "test:hub-compression-parity": "bash scripts/test-hub-smart-compression-parity.sh",
     "test:hub-cbz-writer-parity": "bash scripts/test-hub-cbz-writer-parity.sh",
     "test:hub-epub-writer-parity": "bash scripts/test-hub-epub-writer-parity.sh",

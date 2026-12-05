@@ -1,19 +1,19 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 21:54 UTC
+**Updated:** 2026-12-05 22:06 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** Android/Chromium row recovery parity validated; WebKit raster source isolated for diagnostic rerun; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
 - **Current task:** isolate the mobile WebKit/Android inner-recovery raster delta. Then continue row/recovery boundaries and EPUB/CBZ/compression parity; keep smart compression scoped.
-- **Completed:** the Android/Chromium writer matrix now covers **12** XTC/XTCH cases, including the 600-pixel thumbnail cap; focused settings-to-download exports match Hub for grid, inner recovery and textured fallback. The unpublished diagnostic adds Android's raw pre-quantization first-row frame and compares WebKit Canvas sampling at low/medium/high quality.
-- **Unpublished source:** local commit `875b360` adds the raster-stage fixture and diagnostic. It is not pushed. GitHub Actions has not run this diagnostic.
-- **Validation:** Android/Robolectric **9/9**; Hub geometry **6/6** from the prior focused checkpoint; Chromium mobile row export **1/1**, including a low-quality Canvas raw-frame assertion against Android; production build passed. WebKit CI [47572978075](https://github.com/toshio2011/nooir-website/actions/runs/47572978075) failed before the new diagnostic with **86,990/384,000** quantized pixels different on the inner-recovery X4/XTCH first page. No full regression was repeated.
-- **Blockers and environment:** `gh auth status` reports the configured `GH_TOKEN` is invalid; `git push` cannot prompt, so the diagnostic cannot reach CI or the assigned remote. Local WebKit binaries are absent after prior HTTP 403 downloads; no private preview portal or physical iPhone is available. Physical iPhone, browser memory/suspension and device-reader acceptance remain unvalidated. Java2D's separate **99,102/384,000** pixel delta is unchanged.
+- **Completed:** the Android/Chromium writer matrix covers **12** XTC/XTCH cases, including the 600-pixel thumbnail cap; focused settings-to-download exports match Hub for grid, inner recovery and textured fallback. New finished-file inspection checks now compare browser XTC/XTCH previews with Hub's `XtcBookPreview` output on both formats.
+- **Unpublished source:** local commit `875b360` adds the WebKit raster-stage fixture/diagnostic. The current local work adds the pinned Hub reader golden and `test:hub-xtc-inspector-parity`; none of these local checkpoints is pushed. GitHub Actions has not run the WebKit raw diagnostic.
+- **Validation:** Android/Robolectric **9/9**; Hub geometry **6/6** from the prior focused checkpoint; Chromium mobile row export **1/1**, including a low-quality Canvas raw-frame assertion against Android; Hub XTC inspector parity **9/9**; production build passed. WebKit CI [47572978075](https://github.com/toshio2011/nooir-website/actions/runs/47572978075) failed before the new diagnostic with **86,990/384,000** quantized pixels different on the inner-recovery X4/XTCH first page. No full regression was repeated.
+- **Blockers and environment:** the public GitHub API is readable, but `gh auth status` reports the configured `GH_TOKEN` is invalid and HTTPS push cannot prompt. An environment draft now requests `NOOIR_WEBSITE_WRITE_TOKEN` scoped to `github.com` and `api.github.com`; it requires user review/publication and secure value entry. No token value was read or placed in source. Local WebKit binaries are absent after prior HTTP 403 downloads; no private preview portal or physical iPhone is available. Physical iPhone, browser memory/suspension and device-reader acceptance remain unvalidated. Java2D's separate **99,102/384,000** pixel delta is unchanged.
 - **Dependencies:** Master/C3 secure transport, device identity and recovery-plan reviews remain pending; they do not block conversion work. No new response or contract change was confirmed in this checkpoint.
-- **Next steps:** after valid GitHub authentication is restored, publish the diagnostic and rerun the WebKit case to capture its per-quality pre-quantization deltas; use those measurements to choose a browser-specific Android-compatible sampler or explicitly keep the affected path gated. Continue independent EPUB/CBZ and compression parity.
-- **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
+- **Next steps:** after the environment draft is published with working GitHub write auth, push the local checkpoints and rerun WebKit to capture its per-quality pre-quantization deltas. Use those measurements to choose a browser-specific Android-compatible sampler or keep the affected path gated. Continue independent EPUB/CBZ and compression parity.
+- **Approval decisions:** environment owner must review/publish the GitHub-auth draft and enter its value securely before remote publication. No approval was requested for synthetic local checks. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
 
