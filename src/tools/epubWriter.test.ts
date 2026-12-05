@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { unzipSync } from "fflate";
 import { createHubNameUuid } from "./hubUuid";
 import { writeHubCompatibleEpub, type HubEpubVersion } from "./epubWriter";
+import { readImagePagesFromEpub } from "./epubImages";
 import type { HubArchiveMetadata, HubCompatibleCbzPage } from "./cbzWriter";
 
 const fixtures = new URL("../../tests/fixtures/", import.meta.url);
@@ -45,6 +46,10 @@ describe("pinned MihonNooir EPUB 2/3 writer parity", () => {
       expect(first).toMatchObject({ name: "mimetype", method: 0, extraLength: 0 });
       expect(new TextDecoder().decode(first.body)).toBe("application/epub+zip");
       const archive = unzipSync(bytes);
+      const importedPages = readImagePagesFromEpub(archive);
+      expect(importedPages.map(([path]) => path)).toEqual(pages.map((_page, index) => `OEBPS/images/p${String(index + 1).padStart(5, "0")}.${pages[index]!.imageType === "JPEG" ? "jpg" : "png"}`));
+      expect(importedPages.map(([, content]) => createHash("sha256").update(content).digest("hex")))
+        .toEqual(pages.map((page) => createHash("sha256").update(page.bytes).digest("hex")));
       const golden = new URL(`${item.name}/`, goldens);
       const order = readFileSync(new URL("entry-order.txt", golden), "utf8").trimEnd().split("\n");
       const digests = readFileSync(new URL("entry-digests.tsv", golden), "utf8").trimEnd().split("\n");

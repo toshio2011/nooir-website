@@ -21,6 +21,11 @@ describe("image-led EPUB import", () => {
     expect(pages.map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
   });
 
+  it("keeps image pages when XHTML has alternative text but no visible body prose", () => {
+    const epub = fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt='Page 1'/></body></html>");
+    expect(readImagePagesFromEpub(unzipSync(epub)).map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
+  });
+
   it("rejects visible prose instead of silently dropping it", () => {
     const epub = fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><p>Important text</p><img src='../images/one.png'/></body></html>");
     expect(() => readImagePagesFromEpub(unzipSync(epub)))

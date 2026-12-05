@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 16:53 UTC
+**Updated:** 2026-12-05 16:58 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** EPUB 2/3 writer parity; Device Toolkit remains read-only
 
@@ -14,6 +14,7 @@
 - Added thin one-pixel strokes over a textured synthetic page. Browser selections matched Hub (JPEG 95 for HIGH/BALANCED, JPEG 88 for SMALL); observed dark recall remained 1.0, so the dark-detail threshold boundary itself still needs a loss fixture.
 - Ported Hub's CBZ archive writer and moved web CBZ conversion through the selected profile rasterizer before packaging. Pinned Hub source generates a two-page synthetic golden with ordered member names, hashes, cover/chapter metadata, and Nooir metadata. The worker integration remains a narrow default grayscale path; EPUB output, smart compression and device-reader behavior are still open.
 - Ported the pinned Hub EPUB 2 and EPUB 3 archive writers, including chapter/page grouping, metadata, fixed-layout documents, navigation, first-entry storage, and Java UUID v3 default identifiers. Five direct Kotlin goldens cover exact member order and contents; the production worker now packages profile-rendered pages through the port. EPUB/CBZ metadata editing, reader compatibility and full-book compression parity remain open.
+- A writer-to-import round trip found that the image-led EPUB parser incorrectly treated image alternative text as visible prose. It now keeps the page image and ignores `alt` as non-visible metadata while continuing to reject actual body prose. All five Hub-writer goldens round-trip through OPF spine order with page bytes unchanged.
 - Fflate level-6 measurement matches its level-6 EPUB ZIP writer. It measures 4 bytes for a repetitive fixture where Hub Java `Deflater` measures 5. CBZ uses level 1 and compression-only level 9, so target writer measurements still need adapters. Smart compression remains unverified and disabled.
 - Published ZIP preflight (`e414d8b`) and the expiring encrypted backup journal (`9f43148`) remain in the assigned branch. The journal is not connected to live device reads or backup export.
 
@@ -26,14 +27,14 @@
 - `npx playwright test e2e/smart-compression.spec.ts`: **1/1** Chromium candidate decode/selection test across all three synthetic profiles.
 - `npm run test:hub-cbz-writer-parity`: pinned Hub `BookArchiveWriter.kt` passed with a **4-member** golden (49,756 bytes total). TypeScript CBZ writer parity tests passed **2/2**; Chromium worker CBZ test and selectable-format CBZ test passed **1/1 each**. Full Vitest passed **120/120 across 20 files** and production build passed.
 - `npm run test:hub-epub-writer-parity`: both pinned Hub writers generated five synthetic goldens totaling **407,972 bytes**; the browser matched entry order and every member size/SHA-256. EPUB writer unit tests passed **7/7**, including chapter grouping, page links, ZIP first-entry storage, malformed input and the Java-derived default identifier.
-- Full Vitest passed **127/127 across 21 files**, production build passed, and targeted Chromium worker/export-format checks passed **2/2**. Playwright lists the new WebKit EPUB test; local browser downloads previously returned HTTP 403, so execution is pending the branch WebKit CI run. CI emulation is not physical iPhone validation.
+- Full Vitest passed **128/128 across 21 files**, production build passed, and targeted Chromium EPUB export/import checks passed **2/2**. EPUB 2/3 writer/import tests pass **12/12**. WebKit run [47544827629](https://github.com/toshio2011/nooir-website/actions/runs/47544827629) passed its mobile browser and Android candidate jobs, including the EPUB worker test. CI emulation is not physical iPhone validation.
 - The published WebKit run for `54a9187` passed the mobile WebKit and Android candidate jobs. No new WebKit or physical-device result is claimed for the current unpushed EPUB change.
 - Published archive flow evidence remains **5/5** targeted Chromium tests; the backup IndexedDB flow remains **1/1** synthetic Chromium test. No browser-visible UI changed in the compression primitive follow-ups.
 - No simulator, physical reader, phone or firmware write/backup/recovery was used. Test logs/traces are summarized, not separately archived.
 
 ## Unpublished changes and blockers
 
-- Unpublished changes add the EPUB 2/3 Hub writer port and five generated synthetic parity goldens, exact default-ID matching, EPUB worker output, Chromium format checks and a WebKit worker test. The pinned source and local suite pass; WebKit CI for this change is pending. EPUB checking-tool, device-reader and larger multi-chapter inputs remain unverified.
+- Unpublished changes add Hub-writer EPUB round-trip assertions and correct image-alt handling in image-only EPUB import. The published writer checkpoint is `d124ff2`; writer/WebKit CI passed. EPUBCheck, stock-reader behavior and larger worker inputs remain unverified.
 - CBZ profile-raster coverage remains one worker fixture and one mixed PNG/JPEG writer golden; expanded image/EPUB/PDF chapter and cover source coverage remains incomplete. Smart compression remains disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.

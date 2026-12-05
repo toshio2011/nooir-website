@@ -95,7 +95,6 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
       if (!selected) throw new Error("An EPUB illustration has no usable local raster image.");
       images.push(selected);
       if (images.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
-      if (String(node["@_alt"] ?? "").trim()) visibleText = true;
       return;
     }
     const body = inBody || tag === "body";
