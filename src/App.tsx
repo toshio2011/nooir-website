@@ -1,12 +1,36 @@
-import { useEffect, useState } from "react";
-import BookTools from "./components/BookTools";
-import Installer from "./components/Installer";
+import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import ResourceCatalog from "./components/ResourceCatalog";
 import { deviceProfiles } from "./deviceCatalog";
 import { loadReleaseNotes, type PublicRelease } from "./installer/releases";
 
 const hubRelease = "https://github.com/toshio2011/mihon-nooir/releases/tag/v1.0.22";
 const folioReleases = "https://github.com/toshio2011/folio-nooir/releases";
+const BookTools = lazy(() => import("./components/BookTools"));
+const Installer = lazy(() => import("./components/Installer"));
+
+function LoadWhenNear({ children, label }: { children: ReactNode; label: string }) {
+  const hostRef = useRef<HTMLDivElement>(null);
+  const [load, setLoad] = useState(false);
+
+  useEffect(() => {
+    const host = hostRef.current;
+    if (!host) return;
+    if (typeof IntersectionObserver === "undefined") { setLoad(true); return; }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      setLoad(true);
+      observer.disconnect();
+    }, { rootMargin: "320px 0px" });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
+
+  return <div ref={hostRef} className="deferred-panel" aria-busy={!load}>
+    {load
+      ? <Suspense fallback={<p className="deferred-panel-status" role="status">Loading {label}…</p>}>{children}</Suspense>
+      : <p className="deferred-panel-status">{label} load locally when you approach this section.</p>}
+  </div>;
+}
 
 const guides = [
   ["Nooir Tools quick start", "https://github.com/toshio2011/mihon-nooir/blob/main/docs/NOOIR_TOOLS_QUICK_START.md"],
@@ -150,7 +174,7 @@ function App() {
             <div><p className="eyebrow">01 · Folio Nooir</p><h2>Make your reader<br /><em>feel like yours.</em></h2></div>
             <p className="section-intro">Browse firmware releases, check your device profile and see what the installer can safely verify.</p>
           </div>
-          <Installer />
+          <LoadWhenNear label="The firmware installer"><Installer /></LoadWhenNear>
         </section>
 
         <section id="tools" className="content-section section-shell tools-section">
@@ -158,7 +182,7 @@ function App() {
             <div><p className="eyebrow">02 · Nooir Tools Web Edition</p><h2>Your books stay<br /><em>on your device.</em></h2></div>
             <p className="section-intro">Convert and inspect books in your browser. Files are processed locally; this site does not upload books to a Nooir server.</p>
           </div>
-          <BookTools />
+          <LoadWhenNear label="Nooir Tools"><BookTools /></LoadWhenNear>
         </section>
 
         <section id="try" className="dark-feature section-shell">

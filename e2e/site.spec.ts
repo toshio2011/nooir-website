@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
@@ -18,6 +18,18 @@ type HubPanelGolden = { hubCommit: string; panelGrid: { rtl: { regions: number[]
 const hubGolden = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-grayscale-golden.json", import.meta.url), "utf8")) as HubGolden;
 const panelGolden = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-panel-golden-v1.json", import.meta.url), "utf8")) as HubPanelGolden;
 const hubPanelFixture = readPanelFixtures();
+
+async function openTools(page: Page): Promise<void> {
+  await page.goto("/#tools");
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
+}
+
+async function openInstaller(page: Page): Promise<void> {
+  await page.goto("/#install");
+  await page.locator("#install").scrollIntoViewIfNeeded();
+  await expect(page.locator("#installer-device")).toBeVisible();
+}
 
 function makeBlankPdf(pageCount: number): Buffer {
   const objects: string[] = [];
@@ -60,6 +72,26 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("defers local tools until approached and avoids loading PDF.js for image conversion", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.goto("/");
+  await expect(page.getByText(/Nooir Tools load locally when you approach this section/)).toBeAttached();
+  expect(requests.some((url) => /\/src\/components\/BookTools\.tsx/.test(url))).toBe(false);
+
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
+  expect(requests.some((url) => /\/src\/components\/BookTools\.tsx/.test(url))).toBe(true);
+
+  const png = await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url));
+  await page.locator("#converter-files").setInputFiles({ name: "lazy-image.png", mimeType: "image/png", buffer: png });
+  const downloadPromise = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("lazy-image.xtch");
+  expect(requests.filter((url) => /pdfjs-dist|pdf\.worker|pdfProcessor/i.test(url))).toEqual([]);
+});
+
 test("captures the responsive homepage for visual review", async ({ page }) => {
   await page.route("https://api.github.com/**", (route) => route.fulfill({
     status: 200,
@@ -85,7 +117,7 @@ test("captures the responsive homepage for visual review", async ({ page }) => {
 });
 
 test("compares Hub and browser grayscale pages side by side", async ({ page }) => {
-  const cases = hubGolden.cases.filter((item) => item.name === "xtc-legacy-on" || item.name === "xtch-bayer_8x8-on");
+  const cases = hubGolden.cases;
   const input = { width: hubGolden.width, height: hubGolden.height, luminanceHex: hubGolden.luminanceHex, cases, modulePath: "/src/tools/xtc.ts" };
   await page.setViewportSize({ width: 1100, height: 820 });
   await page.goto("/");
@@ -219,6 +251,138 @@ test("worker converts Hub panel geometry into Android-parity XTCH frames", async
   expect(differences).toBe(0);
 });
 
+test("matches Android Hub writer output across profile, format, order and settings combinations", async ({ page }) => {
+  test.setTimeout(90_000);
+  const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    hubCommit: string;
+    cases: Array<{
+      id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
+      rightToLeft: boolean; orientation: string; showFullPageBeforeSplits: boolean; contextPeekPercent: number;
+      enlargeOversizedSplits: boolean; minimumScreenFillPercent: number; keepChapterFirstPageWhole: boolean;
+      dither: boolean; renderAlgorithm: string;
+      outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
+      normalizedBookSha256: string;
+    }>;
+  };
+  const sourceNames = [...new Set(matrix.cases.map((item) => item.source))];
+  const sourceFiles = Object.fromEntries(await Promise.all(sourceNames.map(async (name) => [
+    name, Buffer.from(await readFile(new URL(`../tests/fixtures/${name}`, import.meta.url))).toString("base64"),
+  ])));
+  await page.goto("/");
+  const actual = await page.evaluate(async ({ cases, sourceFiles }) => {
+    const decode = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+    const digest = async (bytes: Uint8Array) => {
+      const copy = new Uint8Array(bytes.byteLength); copy.set(bytes);
+      return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", copy.buffer as ArrayBuffer)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    };
+    const results = [];
+    for (const item of cases) {
+      const source = decode(sourceFiles[item.source]!);
+      const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+      try {
+        const converted = await new Promise<{ bytes: Uint8Array; details: { pageCount: number; width: number; height: number } }>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error(`Hub parity worker timed out for ${item.id}.`)), 30_000);
+          worker.addEventListener("message", (event: MessageEvent) => {
+            if (event.data.id !== item.id) return;
+            if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+            if (event.data.type === "result") { clearTimeout(timeout); resolve({ bytes: new Uint8Array(event.data.bytes), details: event.data.details }); }
+          });
+          worker.postMessage({
+            id: item.id, action: "convert",
+            file: new File([source], item.source, { type: "image/png" }),
+            device: item.device, format: item.format, title: item.id, dither: item.dither, renderAlgorithm: item.renderAlgorithm,
+            manga: {
+              layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: item.rightToLeft,
+              orientation: item.orientation, overlapPercent: 0, panelMode: "PANEL_BY_PANEL",
+              showFullPageBeforeSplits: item.showFullPageBeforeSplits, contextPeekPercent: item.contextPeekPercent,
+              enlargeOversizedSplits: item.enlargeOversizedSplits, minimumScreenFillPercent: item.minimumScreenFillPercent,
+              keepChapterFirstPageWhole: item.keepChapterFirstPageWhole,
+            },
+          });
+        });
+        const bytes = converted.bytes;
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const magic = new TextDecoder().decode(bytes.subarray(0, 4));
+        const format = magic === "XTC\0" ? "XTC" : magic === "XTCH" ? "XTCH" : "unknown";
+        const count = view.getUint16(6, true), table = Number(view.getBigUint64(24, true));
+        const outputPages = [];
+        for (let index = 0; index < count; index++) {
+          const at = table + index * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+          outputPages.push({ index, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: await digest(bytes.subarray(offset, offset + length)) });
+        }
+        const canonical = bytes.slice();
+        canonical.fill(0, 296, 300);
+        results.push({
+          id: item.id, format, width: converted.details.width, height: converted.details.height,
+          pageCount: converted.details.pageCount, outputPages, normalizedBookSha256: await digest(canonical),
+        });
+      } finally { worker.terminate(); }
+    }
+    return results;
+  }, { cases: matrix.cases, sourceFiles });
+  expect(actual).toHaveLength(matrix.cases.length);
+  for (const item of matrix.cases) {
+    const converted = actual.find((result) => result.id === item.id)!;
+    expect(converted.format).toBe(item.format);
+    expect(converted.width).toBe(item.width);
+    expect(converted.height).toBe(item.height);
+    expect(converted.pageCount).toBe(item.outputPages.length);
+    expect(converted.outputPages).toEqual(item.outputPages);
+    expect(converted.normalizedBookSha256).toBe(item.normalizedBookSha256);
+  }
+});
+
+test("mobile panel controls produce the Android X4 XTCH golden file", async ({ page }) => {
+  test.setTimeout(45_000);
+  const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{
+      id: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
+      dither: boolean; renderAlgorithm: string;
+      outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
+      normalizedBookSha256: string;
+    }>;
+  };
+  const golden = matrix.cases.find((item) => item.id === "panel-grid-x4-xtch-rtl-default-legacy")!;
+  const png = await readFile(new URL("../tests/fixtures/hub-panel-grid-v1.png", import.meta.url));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  const tools = page.locator("#tools");
+  await tools.scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
+  await page.locator("button.mobile-settings-launch").click();
+  const settings = page.getByRole("dialog", { name: "Conversion settings" });
+  await settings.locator("summary").click();
+  await settings.getByLabel("Panel mode").selectOption("PANEL_BY_PANEL");
+  await settings.getByLabel("Context Peek").selectOption("4");
+  await settings.getByLabel("Show full page before panel frames").check();
+  await settings.getByLabel("Keep chapter opening page whole").uncheck();
+  const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await page.screenshot({ path: new URL("nooir-tools-mobile-panel-settings.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
+  await settings.getByRole("button", { name: "Done" }).click();
+  await page.locator("#converter-title").fill(golden.id);
+  await page.locator("#converter-files").setInputFiles({ name: "hub-panel-grid-v1.png", mimeType: "image/png", buffer: png });
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
+  await page.screenshot({ path: new URL("nooir-tools-mobile-panel-output.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save converted file" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
+  const path = await download.path();
+  const book = new Uint8Array(await readFile(path!));
+  expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });
+  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+  const table = Number(view.getBigUint64(24, true));
+  const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, index) => {
+    const at = table + index * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+    return { index, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
+  });
+  expect(pageHashes).toEqual(golden.outputPages);
+  const canonical = book.slice(); canonical.fill(0, 296, 300);
+  expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
+});
+
 test("matches Android inner-row recovery pixels, coordinates, order and XTCH pages", async ({ page }) => {
   test.setTimeout(90_000);
   const source = await readFile(new URL("../tests/fixtures/hub-inner-recovery-source-v1.png", import.meta.url));
@@ -227,6 +391,7 @@ test("matches Android inner-row recovery pixels, coordinates, order and XTCH pag
   };
   const sourcePlan = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-source-plan-v1.json", import.meta.url), "utf8"));
   const recoveryPlan = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-plan-v1.json", import.meta.url), "utf8"));
+  const recoveryLtrPlan = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-plan-ltr-v1.json", import.meta.url), "utf8"));
   const androidExport = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-export-v1.json", import.meta.url), "utf8")) as {
     candidateRow: number[]; sourceFrames: number[][]; outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
   };
@@ -282,6 +447,8 @@ test("matches Android inner-row recovery pixels, coordinates, order and XTCH pag
     const mainSourceRegions = runHubSourceRegions(mainPlan, thumbWidth, thumbHeight, bitmap.width, bitmap.height, 0);
     const recovery = recoverHubInnerPanels(bitmap, row, true);
     if (!recovery?.sourceRegions) throw new Error("Pinned Hub second-look detector rejected the synthetic recovery row.");
+    const recoveryLtr = recoverHubInnerPanels(bitmap, row, false);
+    if (!recoveryLtr?.sourceRegions) throw new Error("Pinned Hub second-look detector rejected the synthetic LTR recovery row.");
     const recoveredPlan = {
       width: recovery.thumbnail.width,
       height: recovery.thumbnail.height,
@@ -290,6 +457,15 @@ test("matches Android inner-row recovery pixels, coordinates, order and XTCH pag
       reason: recovery.plan.reason,
       regions: recovery.plan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
       sourceRegions: recovery.sourceRegions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
+    };
+    const recoveredLtrPlan = {
+      width: recoveryLtr.thumbnail.width,
+      height: recoveryLtr.thumbnail.height,
+      fallback: recoveryLtr.plan.usedFullPageFallback,
+      preserveSingleFrame: recoveryLtr.plan.preserveSingleFrame,
+      reason: recoveryLtr.plan.reason,
+      regions: recoveryLtr.plan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
+      sourceRegions: recoveryLtr.sourceRegions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
     };
 
     const options = {
@@ -353,6 +529,7 @@ test("matches Android inner-row recovery pixels, coordinates, order and XTCH pag
         regions: mainPlan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
         sourceRegions: mainSourceRegions.map(({ left, top, right, bottom }) => [left, top, right, bottom]) },
       recoveryPlan: recoveredPlan,
+      recoveryLtrPlan: recoveredLtrPlan,
       candidateRows: candidates,
       frameRegions,
       androidPreview: previewUrl(decodeBase64(androidGrayBase64), recovery.thumbnail.width, recovery.thumbnail.height),
@@ -368,6 +545,7 @@ test("matches Android inner-row recovery pixels, coordinates, order and XTCH pag
   expect(observed.recoveryGraySha).toBe(androidGraySha);
   expect(observed.mainPlan).toEqual(sourcePlan);
   expect(observed.recoveryPlan).toEqual(recoveryPlan);
+  expect(observed.recoveryLtrPlan).toEqual(recoveryLtrPlan);
   expect(observed.candidateRows).toEqual([androidExport.candidateRow]);
   expect(observed.frameRegions).toEqual(androidExport.sourceFrames);
 
@@ -461,7 +639,7 @@ test("measures synthetic browser raster drift against Hub's X4 XTCH preview", as
   const androidPageBytes = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-page-bytes-xtch-x4-v1.bin", import.meta.url)));
   const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-book-xtch-x4-v1.bin", import.meta.url)));
   const androidSourceSha256 = (await readFile(new URL("../tests/fixtures/hub-android-decoded-source-rgba.sha256", import.meta.url), "utf8")).trim();
-  await page.goto("/#tools");
+  await openTools(page);
   await expect(page.locator("#converter-device")).toHaveValue("x4");
   await expect(page.locator("#converter-format")).toHaveValue("XTCH");
   await page.locator("#converter-files").setInputFiles({
@@ -613,7 +791,7 @@ test("mobile navigation opens and reaches the converter", async ({ page }) => {
 });
 
 test("converts a local CBZ in the worker and inspects the finished XTC bytes", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const cbz = zipSync({ "001.png": png, "002.png": png });
   await page.locator("#converter-files").setInputFiles({
@@ -646,7 +824,7 @@ test("converts a local CBZ in the worker and inspects the finished XTC bytes", a
 });
 
 test("matches the device output matrix and preserves Hub settings defaults", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   const device = page.getByLabel("Device profile");
   const format = page.getByLabel("Output format");
   const expectedFormats: Record<string, string[]> = {
@@ -681,17 +859,17 @@ test("matches the device output matrix and preserves Hub settings defaults", asy
   const settings = page.locator("details.tool-settings").last();
   await settings.locator("summary").click();
   const selects = await settings.locator("select").evaluateAll((items) => items.map((item) => (item as HTMLSelectElement).value));
-  expect(selects).toEqual(["manga", "auto", "off", "portrait", "8", "50", "1", "clockwise"]);
+  expect(selects).toEqual(["OFF", "RTL", "0", "auto", "auto-fit", "0", "50", "1", "clockwise"]);
   const checks = settings.locator('input[type="checkbox"]');
   expect(await checks.evaluateAll((items) => items.map((item) => (item as HTMLInputElement).checked))).toEqual([
-    false, true, true, false, false, true, true, false, false,
+    false, true, false, true, true, true, false, false,
   ]);
   await expect(settings.locator("select, input[type=checkbox]")).toHaveCount(17);
-  await expect(settings.locator("select:disabled, input[type=checkbox]:disabled")).toHaveCount(17);
+  await expect(settings.locator("select:disabled, input[type=checkbox]:disabled")).toHaveCount(14);
 });
 
 test("exports synthetic image inputs in each selectable Hub output format", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const outputs = ["XTC", "XTCH", "EPUB2", "EPUB3", "CBZ"] as const;
   for (const selectedFormat of outputs) {
@@ -724,7 +902,13 @@ test("exports synthetic image inputs in each selectable Hub output format", asyn
 });
 
 test("renders a synthetic local PDF to XTC and inspects the downloaded pages", async ({ page }) => {
-  await page.goto("/#tools");
+  const pdfRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/pdfjs-dist|pdf\.worker|pdfProcessor/i.test(request.url())) pdfRequests.push(request.url());
+  });
+  await openTools(page);
+  await page.locator("#tools").scrollIntoViewIfNeeded();
+  await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   await page.getByLabel("Output format").selectOption("XTC");
   const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
   await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
@@ -742,10 +926,11 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
   await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
   await page.locator('section[aria-label="Inspect XTC / XTCH output"] input[type="file"]').setInputFiles(path!);
   await expect(page.getByText(/XTC · 2 pages · 480 × 800px/)).toBeVisible({ timeout: 15_000 });
+  expect(pdfRequests.length).toBeGreaterThan(0);
 });
 
 test("reports a malformed local PDF without emitting output", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   await page.locator("#converter-files").setInputFiles({
     name: "broken.pdf", mimeType: "application/pdf", buffer: Buffer.from("not a PDF"),
   });
@@ -759,7 +944,7 @@ test("reports a malformed local PDF without emitting output", async ({ page }) =
 });
 
 test("cancels a PDF conversion without partial output or starting later queue items", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const largePdf = makeBlankPdf(100);
   await page.locator("#converter-files").setInputFiles([
@@ -786,7 +971,7 @@ test("imports an image-led EPUB in spine order without remote resource access", 
     "OPS/text/chapter.xhtml": Buffer.from("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/page.png' alt=''/></body></html>"),
     "OPS/images/page.png": png,
   });
-  await page.goto("/#tools");
+  await openTools(page);
   const toolsShell = page.locator(".book-tools-shell");
   await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
   await expect(toolsShell).toBeInViewport();
@@ -804,7 +989,7 @@ test("imports an image-led EPUB in spine order without remote resource access", 
 });
 
 test("compression-only preserves archive members byte-for-byte", async ({ page }) => {
-  await page.goto("/#tools");
+  await openTools(page);
   await page.getByLabel("Output format").selectOption("COMPRESS");
   const original = new Uint8Array([1, 7, 3, 9, 5]);
   const archive = zipSync({ "assets/readme.bin": original });
@@ -825,7 +1010,7 @@ test("extracts manually supplied public CORS pages into a local EPUB", async ({ 
     headers: { "access-control-allow-origin": "http://127.0.0.1:4173" },
     body: "<!doctype html><html><head><title>Example chapter</title></head><body><article><h1>Example chapter</h1><p>This chapter contains enough public text for the browser reader to extract and save it locally.</p><p>A second paragraph stays in order.</p></article></body></html>",
   }));
-  await page.goto("/#tools");
+  await openTools(page);
   await page.getByRole("tab", { name: "Web links / novels" }).click();
   await page.getByLabel(/Public HTTPS links/).fill("https://stories.example/novel/chapter-1");
   const waitDownload = page.waitForEvent("download");
@@ -847,7 +1032,7 @@ test("installation actions remain disabled while the release key is unconfigured
       body: "Test release", assets: [],
     }]),
   }));
-  await page.goto("/#install");
+  await openInstaller(page);
   await expect(page.getByRole("button", { name: /No firmware BIN in this release/ })).toBeDisabled();
   await expect(page.getByText(/does not contain the signed nooir-release-manifest.json asset/i)).toBeVisible();
 });
@@ -867,7 +1052,7 @@ test("offers independent manual BIN download and checks the saved file against G
       ],
     }]),
   }));
-  await page.goto("/#install");
+  await openInstaller(page);
   const link = page.getByRole("link", { name: /Download firmware.bin from GitHub/ });
   await expect(link).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/releases/download/synthetic-manual/firmware.bin");
   await expect(page.getByRole("link", { name: /download SHA256SUMS.txt/ })).toBeVisible();
@@ -892,7 +1077,7 @@ test("mobile book workflow supports portrait, landscape, preview gestures, save 
       (window as Window & { __nooirSharedName?: string }).__nooirSharedName = data.files?.[0]?.name;
     } });
   });
-  await page.goto("/#tools");
+  await openTools(page);
   const toolsShell = page.locator(".book-tools-shell");
   await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
   await expect(toolsShell).toBeInViewport();
@@ -911,8 +1096,10 @@ test("mobile book workflow supports portrait, landscape, preview gestures, save 
   await page.locator(".mobile-workflow button").nth(3).click();
   const settings = page.getByRole("dialog", { name: "Conversion settings" });
   await expect(settings).toBeVisible();
-  await settings.getByText("Advanced Hub settings · prototype").click();
-  await expect(settings.getByLabel("Panel mode")).toBeDisabled();
+  await settings.getByText("Verified panel settings · XTC / XTCH").click();
+  await expect(settings.getByLabel("Panel mode")).toBeEnabled();
+  await settings.getByLabel("Panel mode").selectOption("PANEL_BY_PANEL");
+  await expect(settings.getByLabel("Context Peek")).toBeEnabled();
   const settingsDone = settings.getByRole("button", { name: "Done" });
   await settingsDone.focus();
   await settingsDone.press("Enter");

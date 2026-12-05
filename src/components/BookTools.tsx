@@ -11,6 +11,13 @@ type CompletedPreview = { name: string; format: XtcFormat; pages: Preview[]; wid
 type LastExport = { queueId: string; blob: Blob; name: string; mime: string };
 type WorkerResult = { type: "progress"; value: number; message: string } | { type: "result"; name: string; mime: string; bytes: ArrayBuffer; details: unknown } | { type: "error"; message: string };
 type RenderPrefs = { dither: boolean; renderAlgorithm: GrayMode };
+type PanelPrefs = {
+  panelMode: "OFF" | "PANEL_BY_PANEL";
+  rightToLeft: boolean;
+  contextPeekPercent: 0 | 4;
+  showFullPageBeforeSplits: boolean;
+  keepChapterFirstPageWhole: boolean;
+};
 type WorkflowStep = "input" | "device" | "output" | "settings" | "preview" | "convert" | "queue";
 
 const MAX_MOBILE_QUEUE_BYTES = 128 * 1024 * 1024;
@@ -26,6 +33,23 @@ function readRenderPrefs(): RenderPrefs {
     const modes: GrayMode[] = ["LEGACY", "FLOYD_STEINBERG", "ATKINSON", "BAYER_8X8", "THRESHOLD"];
     return { dither: value?.dither !== false, renderAlgorithm: modes.includes(value?.renderAlgorithm as GrayMode) ? value!.renderAlgorithm! : "LEGACY" };
   } catch { return { dither: true, renderAlgorithm: "LEGACY" }; }
+}
+
+function readPanelPrefs(): PanelPrefs {
+  const defaults: PanelPrefs = {
+    panelMode: "OFF", rightToLeft: true, contextPeekPercent: 0,
+    showFullPageBeforeSplits: false, keepChapterFirstPageWhole: true,
+  };
+  try {
+    const value = JSON.parse(localStorage.getItem("nooir-panel-settings-v1") || "null") as Partial<PanelPrefs> | null;
+    return {
+      panelMode: value?.panelMode === "PANEL_BY_PANEL" ? "PANEL_BY_PANEL" : "OFF",
+      rightToLeft: value?.rightToLeft !== false,
+      contextPeekPercent: value?.contextPeekPercent === 4 ? 4 : 0,
+      showFullPageBeforeSplits: value?.showFullPageBeforeSplits === true,
+      keepChapterFirstPageWhole: value?.keepChapterFirstPageWhole !== false,
+    };
+  } catch { return defaults; }
 }
 
 const deviceLabels: Record<DeviceId, string> = {
@@ -77,6 +101,7 @@ export default function BookTools() {
   const [renderPrefs] = useState(readRenderPrefs);
   const [dither, setDither] = useState(renderPrefs.dither);
   const [renderAlgorithm, setRenderAlgorithm] = useState<GrayMode>(renderPrefs.renderAlgorithm);
+  const [panelPrefs, setPanelPrefs] = useState<PanelPrefs>(readPanelPrefs);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [busy, setBusy] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -144,6 +169,11 @@ export default function BookTools() {
     try { localStorage.setItem("nooir-render-settings-v1", JSON.stringify({ dither, renderAlgorithm } satisfies RenderPrefs)); }
     catch { /* Private browsing may disable local settings persistence. */ }
   }, [dither, renderAlgorithm]);
+
+  useEffect(() => {
+    try { localStorage.setItem("nooir-panel-settings-v1", JSON.stringify(panelPrefs)); }
+    catch { /* Private browsing may disable local settings persistence. */ }
+  }, [panelPrefs]);
 
   function addFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -232,7 +262,24 @@ export default function BookTools() {
         setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state: "Error", message: "Conversion worker stopped unexpectedly." } : entry));
         finish();
       });
-      worker.postMessage({ id: item.id, action: "convert", file: item.file, device, format, title: title || item.file.name.replace(/\.[^.]+$/, ""), dither, renderAlgorithm });
+      worker.postMessage({
+        id: item.id, action: "convert", file: item.file, device, format,
+        title: title || item.file.name.replace(/\.[^.]+$/, ""), dither, renderAlgorithm,
+        manga: {
+          layout: panelPrefs.panelMode === "PANEL_BY_PANEL" ? "PAGED" : "AUTO",
+          cropWhiteMargins: false,
+          splitSpreads: panelPrefs.panelMode === "OFF",
+          rightToLeft: panelPrefs.rightToLeft,
+          orientation: "AUTO_FIT",
+          overlapPercent: panelPrefs.panelMode === "PANEL_BY_PANEL" ? 0 : 8,
+          panelMode: panelPrefs.panelMode,
+          showFullPageBeforeSplits: panelPrefs.showFullPageBeforeSplits,
+          contextPeekPercent: panelPrefs.contextPeekPercent,
+          enlargeOversizedSplits: true,
+          minimumScreenFillPercent: 50,
+          keepChapterFirstPageWhole: panelPrefs.keepChapterFirstPageWhole,
+        },
+      });
     });
     if (settleWorkerRef.current === finishThisWorker) settleWorkerRef.current = null;
     if (workerRef.current === worker) {
@@ -409,52 +456,45 @@ export default function BookTools() {
           <div className="sheet-grab-handle" aria-hidden="true" />
           <div className="sheet-heading"><div><p className="eyebrow">NOOIR HUB SETTINGS</p><h2 id="mobile-settings-title">Conversion settings</h2></div><button className="icon-button" type="button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}>×</button></div>
           <div className="sheet-content">
-          <p className="quiet">The active rendering choices preserve the current Hub reference defaults. Advanced controls remain locked until Android recovery and broader output parity pass.</p>
+          <p className="quiet">Panel-by-panel, reading order, Context Peek and page overview are enabled for the synthetic device/settings cases that now match Android Hub output. The selected verified panel workflow uses Paged layout, Auto Fit and 0% overlap.</p>
           <label className="field-label" htmlFor="mobile-render-style">Rendering style</label>
           <select id="mobile-render-style" value={renderAlgorithm} onChange={(event) => setRenderAlgorithm(event.target.value as GrayMode)}>
             <option value="LEGACY">Hub legacy · Floyd–Steinberg</option><option value="FLOYD_STEINBERG">Floyd–Steinberg</option><option value="ATKINSON">Atkinson</option><option value="BAYER_8X8">Bayer 8 × 8</option><option value="THRESHOLD">Threshold</option>
           </select>
           <label className="tool-toggle mobile-dither-setting"><input type="checkbox" checked={dither} disabled={renderAlgorithm !== "LEGACY"} onChange={(event) => setDither(event.target.checked)} /> Legacy dithering {renderAlgorithm === "LEGACY" ? (dither ? "· Floyd–Steinberg (Hub default)" : "· threshold") : "· Hub legacy only"}</label>
           <details className="tool-settings mobile-advanced-settings">
-            <summary>Advanced Hub settings · prototype</summary>
-            <p className="quiet">Raw new-profile defaults: Manga · Auto · whole page · 8% overlap · RTL · crop margins off · cover on · Context Peek off · 50% minimum fill.</p>
-            <div className="reference-settings">
-              <label>Preset<select disabled defaultValue="manga"><option value="manga">Manga</option><option>Manhwa</option><option>Manhua</option></select></label>
-              <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged</option><option>Webtoon</option></select></label>
-              <label>Panel mode<select disabled defaultValue="off"><option value="off">Off · whole page</option><option>Row by Row</option><option>Panel by Panel</option></select></label>
-              <label>Panel orientation<select disabled defaultValue="portrait"><option value="portrait">Portrait</option><option>Landscape</option><option>Auto Fit</option></select></label>
-              <label>Overlap<select disabled defaultValue="8"><option value="0">0%</option><option value="8">8%</option></select></label>
-              <label>EPUB pages per XHTML<select disabled defaultValue="1"><option value="1">1 · Hub default</option><option value="0">Whole chapter</option></select></label>
-              <label className="reference-check"><input type="checkbox" disabled /> Crop white margins</label>
-              <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Split manga spreads · RTL</label>
-              <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Enlarge oversized panels · 50% fill</label>
-              <label className="reference-check"><input type="checkbox" disabled /> Context Peek</label>
-              <label className="reference-check"><input type="checkbox" disabled /> Show full page before splits</label>
+            <summary>Verified panel settings · XTC / XTCH</summary>
+            <div className="reference-settings verified-settings">
+              <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
+              <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+              <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+              <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
+              <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
             </div>
-            <p className="quiet">These options are shown for workflow continuity. They are not enabled or passed to the worker until verified against Hub.</p>
+            <p className="quiet">Verified profile: Paged layout, Auto Fit, 0% overlap, margin crop off, oversized-panel enlargement on at the Hub default 50% fill. Row mode, Webtoon, spread splitting and other settings remain prototypes.</p>
           </details>
           </div>
           <button className="button button-primary full-width sheet-done" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
         </dialog>
-        <div className="notice notice-muted tool-honesty"><strong>Browser conversion prototype · Hub parity pending:</strong> PDF pages → XTC, XTCH, image EPUB 2/3 or CBZ; image-led EPUB → XTC/XTCH; CBZ / image ZIP and raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Reflowable text EPUBs are detected and rejected without losing text. Work stays on-device and is bounded to 128 MiB inputs, 256 MiB expanded/temp data, 300 output pages and 40 megapixels per conversion. Android parity is exact on the current synthetic raster and seven-frame panel fixtures. Panel options remain locked while Android's second-look recovery and broader settings/device fixtures are unverified; EPUB/PDF behavior and smart compression also remain prototypes.</div>
+        <div className="notice notice-muted tool-honesty"><strong>Local conversion · Hub parity in progress:</strong> PDF pages → XTC, XTCH, image EPUB 2/3 or CBZ; image-led EPUB → XTC/XTCH; CBZ / image ZIP and raster images → XTC, XTCH, EPUB 2, EPUB 3 or CBZ; ZIP compression-only. Verified panel controls cover Android/Chromium synthetic X3 XTC and X4/X4 Pro XTCH cases, including order, overview and Context Peek. Other decoder, page-style, archive-writer and reader-compatibility paths remain prototypes. Work stays on-device and is bounded to 128 MiB inputs, 256 MiB expanded/temp data, 300 output pages and 40 megapixels per conversion.</div>
         <details className="tool-settings">
-          <summary>More conversion settings · Nooir Hub reference</summary>
-          <p className="quiet">Values below mirror Hub's raw new-profile defaults (Manga · Auto · whole page · 8% overlap · RTL · crop margins off · cover on · color off · Context Peek off · 50% minimum fill). The Kotlin/JS geometry and worker path have synthetic Android parity coverage, but settings stay read-only until the remaining recovery and multi-device goldens pass.</p>
+          <summary>Verified panel settings and remaining Hub prototypes</summary>
+          <p className="quiet">Hub defaults are whole-page mode, RTL, Context Peek off, no overview, chapter opening page whole and 50% minimum screen fill. Panel-by-panel uses the validated Paged + Auto Fit + 0% overlap path.</p>
           <div className="reference-settings">
-            <label>Preset<select disabled defaultValue="manga"><option value="manga">Manga</option><option>Manhwa</option><option>Manhua</option></select></label>
-            <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged</option><option>Webtoon</option></select></label>
-            <label>Panel mode<select disabled defaultValue="off"><option value="off">Off · whole page</option><option>Row by Row</option><option>Panel by Panel</option></select></label>
-            <label>Panel orientation<select disabled defaultValue="portrait"><option value="portrait">Portrait</option><option>Landscape</option><option>Auto Fit</option></select></label>
-            <label>Overlap<select disabled defaultValue="8"><option value="0">0%</option><option value="8">8%</option></select></label>
+            <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
+            <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+            <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+            <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
+            <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
+            <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged · prototype</option><option>Webtoon · prototype</option></select></label>
+            <label>Panel orientation<select disabled defaultValue="auto-fit"><option value="auto-fit">Auto Fit · verified workflow</option><option>Portrait · prototype</option><option>Landscape · prototype</option></select></label>
+            <label>Overlap<select disabled defaultValue="0"><option value="0">0% · verified workflow</option><option value="8">8% · prototype</option></select></label>
             <label>Contrast<select disabled defaultValue="50"><option value="50">50 · neutral</option><option>55</option><option>60</option></select></label>
             <label>EPUB pages per XHTML<select disabled defaultValue="1"><option value="1">1 · Hub default</option><option value="0">Whole chapter</option></select></label>
             <label>Landscape rotation<select disabled defaultValue="clockwise"><option value="clockwise">Clockwise</option><option>Counterclockwise</option></select></label>
-            <label className="reference-check"><input type="checkbox" disabled /> Crop white margins · off by default</label>
-            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Split manga spreads · RTL reading order</label>
-            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Enlarge oversized panels · minimum screen fill 50%</label>
-            <label className="reference-check"><input type="checkbox" disabled /> Context Peek · 0%</label>
-            <label className="reference-check"><input type="checkbox" disabled /> Show full page before panel splits</label>
-            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Keep chapter opening page whole</label>
+            <label className="reference-check"><input type="checkbox" disabled /> Crop white margins · prototype</label>
+            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Split manga spreads · prototype</label>
+            <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Enlarge oversized panels · 50% fill · prototype</label>
             <label className="reference-check"><input type="checkbox" disabled defaultChecked /> Include cover · EPUB color off</label>
             <label className="reference-check"><input type="checkbox" disabled /> Extended XTC metadata · off</label>
             <label className="reference-check"><input type="checkbox" disabled /> Panel diagnostics · off</label>

@@ -41,6 +41,16 @@ class HubAndroidRasterGolden {
         .apply { mkdirs() }
     private val updateGoldens = System.getProperty("nooir.updateGoldens") == "true"
 
+    private data class WriterParityCase(
+        val id: String,
+        val source: String,
+        val device: String,
+        val format: String,
+        val width: Int,
+        val height: Int,
+        val options: MangaConversionOptions,
+    )
+
     @Test fun bitmapFactoryCanvasPageAndCompleteXtchMatchCheckedAndroidBytes() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
@@ -235,10 +245,18 @@ class HubAndroidRasterGolden {
             row.width, row.height, 1)
         val innerSourceRegions = innerLocalRegions.map { it.copy(left = it.left + row.left,
             top = it.top + row.top, right = it.right + row.left, bottom = it.bottom + row.top) }
+        val innerLtrPlan = PanelDetectionCore.detect(width, height, gray, false, false)
+        val innerLtrLocalRegions = PanelDetectionCore.sourceRegions(innerLtrPlan, width, height,
+            row.width, row.height, 1)
+        val innerLtrSourceRegions = innerLtrLocalRegions.map { it.copy(left = it.left + row.left,
+            top = it.top + row.top, right = it.right + row.left, bottom = it.bottom + row.top) }
         saveOrCompare("hub-android-inner-recovery-thumbnail-rgba-v1.bin", rgba)
         saveOrCompare("hub-android-inner-recovery-thumbnail-gray-v1.bin", gray)
         saveOrCompare("hub-android-inner-recovery-plan-v1.json", planArtifact(
             width, height, innerPlan, innerSourceRegions,
+        ).toByteArray())
+        saveOrCompare("hub-android-inner-recovery-plan-ltr-v1.json", planArtifact(
+            width, height, innerLtrPlan, innerLtrSourceRegions,
         ).toByteArray())
         thumbnail.recycle()
 
@@ -272,11 +290,74 @@ class HubAndroidRasterGolden {
         source.recycle()
     }
 
-    private fun writeBook(pages: List<QuantizedPage>, title: String): ByteArray {
+    @Test fun recoveryAndPanelWriterSettingsMatrixMatchesAndroidAcrossProfilesAndFormats() {
+        val recovery = MangaConversionOptions(
+            preset = "Custom", layout = "PAGED", cropWhiteMargins = false,
+            splitSpreads = false, rightToLeft = true, dither = false,
+            orientation = "AUTO_FIT", overlapPercent = 0, includeCover = false,
+            panelMode = "PANEL_BY_PANEL", showFullPageBeforeSplits = false,
+            keepChapterFirstPageWhole = false, renderAlgorithm = "THRESHOLD",
+            enlargeOversizedSplits = false,
+        )
+        val cases = listOf(
+            WriterParityCase("recovery-x3-xtc-ltr-overview", "hub-inner-recovery-source-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    rightToLeft = false, showFullPageBeforeSplits = true,
+                    contextPeekPercent = 4,
+                )),
+            WriterParityCase("recovery-x4pro-xtch-rtl-enlarged", "hub-inner-recovery-source-v1.png",
+                "x4pro", "XTCH", 480, 800, recovery.copy(
+                    enlargeOversizedSplits = true, minimumScreenFillPercent = 65,
+                )),
+            WriterParityCase("recovery-x4-xtch-first-page-whole", "hub-inner-recovery-source-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(keepChapterFirstPageWhole = true)),
+            WriterParityCase("panel-grid-x3-xtc-rtl-overview-peek", "hub-panel-grid-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    contextPeekPercent = 4, showFullPageBeforeSplits = true,
+                )),
+            WriterParityCase("panel-grid-x3-xtc-ltr-overview-peek", "hub-panel-grid-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    rightToLeft = false, contextPeekPercent = 4, showFullPageBeforeSplits = true,
+                )),
+            WriterParityCase("panel-grid-x4-xtch-rtl-overview-peek", "hub-panel-grid-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    contextPeekPercent = 4, showFullPageBeforeSplits = true,
+                    enlargeOversizedSplits = true,
+                )),
+            WriterParityCase("panel-grid-x4-xtch-rtl-default-legacy", "hub-panel-grid-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    contextPeekPercent = 4, showFullPageBeforeSplits = true,
+                    enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
+                )),
+        )
+        val artifacts = cases.map { case ->
+            val sourceBytes = File(fixtures, case.source).readBytes()
+            val uri = Uri.parse("content://nooir.test/${case.id}.png")
+            Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+                .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+            val depth = if (case.format == "XTC") 1 else 2
+            val pages = AndroidPageSource(RuntimeEnvironment.getApplication())
+                .pages(listOf(uri), case.width, case.height, depth, case.options, fixedFramebuffer = true)
+                .toList()
+            val encoded = pages.mapIndexed { index, page ->
+                val bytes = XtcCodec.encodePage(page)
+                """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
+            }
+            val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
+            val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
+            val options = case.options
+            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
+        }
+        val matrix = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","cases":[${artifacts.joinToString(",")}]}
+""".trimIndent() + "\n"
+        saveOrCompare("hub-android-writer-parity-matrix-v1.json", matrix.toByteArray())
+    }
+
+    private fun writeBook(pages: List<QuantizedPage>, title: String, format: XtcFormat = XtcFormat.XTCH): ByteArray {
         val spool = File(output, "spool").apply { mkdirs() }
         val bytes = ByteArrayOutputStream()
         XtcCodec.write(
-            XtcFormat.XTCH, pages.asSequence(), bytes, spool,
+            format, pages.asSequence(), bytes, spool,
             metadata = BookMetadata(title = title, creationUnixSeconds = 0),
         )
         return bytes.toByteArray()

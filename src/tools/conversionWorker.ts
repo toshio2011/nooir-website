@@ -1,6 +1,5 @@
 import { zipSync, unzipSync, type Zippable } from "fflate";
-import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
-import { assertInputSize, assertOutputBounds, assertZipBounds, MAX_EXPANDED_BYTES, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
+import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
@@ -37,7 +36,7 @@ function mimeFor(name: string): string {
   return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/png";
 }
 function safeName(name: string): string { return name.replace(/[^a-zA-Z0-9_. -]/g, "_"); }
-type RasterPage = { page: QuantizedPage; png: Uint8Array; originalPreview?: Uint8Array };
+type RasterPage = { page: QuantizedPage; png?: Uint8Array; originalPreview?: Uint8Array; frameIndex: number; frameCount: number };
 type RasterFrameOptions = HubMangaOptions & { landscapeClockwise: boolean; contrast: number };
 const defaultMangaOptions: RasterFrameOptions = {
   layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
@@ -129,7 +128,7 @@ function drawFrame(
   return { canvas, context };
 }
 
-async function rasterFrames(
+async function* rasterFrames(
   data: Uint8Array,
   size: { width: number; height: number },
   format: string,
@@ -137,7 +136,8 @@ async function rasterFrames(
   renderAlgorithm: GrayMode,
   options: RasterFrameOptions,
   includeOriginalPreview = false,
-): Promise<RasterPage[]> {
+  includeArchivePage = false,
+): AsyncGenerator<RasterPage> {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a browser with image decoding and canvas rendering in workers.");
   const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
   try {
@@ -168,7 +168,6 @@ async function rasterFrames(
     };
     const frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
       thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options, recoverInnerPanels);
-    const results: RasterPage[] = [];
     for (let frameIndex = 0; frameIndex < frames.length; frameIndex++) {
       const plannedFrame = frames[frameIndex]!;
       const frame = plannedFrame.trimMode === "none" ? plannedFrame : {
@@ -182,77 +181,34 @@ async function rasterFrames(
       const page = quantizeGray(size.width, size.height, gray, format === "XTC" ? 1 : 2, renderAlgorithm, dither);
       // Rebuild the PNG from the actual quantized result consumed by the XTC writer.
       const depth = format === "XTC" ? 1 : 2, max = depth === 1 ? 1 : 3;
-      const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
-      if (!pngContext) throw new Error("Browser preview canvas could not be created.");
-      const output = new Uint8ClampedArray(page.levels.length * 4);
-      for (let i = 0; i < page.levels.length; i++) {
-        const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
-        output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+      let png: Uint8Array | undefined;
+      if (includeArchivePage) {
+        const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
+        if (!pngContext) throw new Error("Browser archive canvas could not be created.");
+        const output = new Uint8ClampedArray(page.levels.length * 4);
+        for (let i = 0; i < page.levels.length; i++) {
+          const value = Math.round(page.levels[i]! * 255 / max), p = i * 4;
+          output[p] = value; output[p + 1] = value; output[p + 2] = value; output[p + 3] = 255;
+        }
+        pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
+        png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
       }
-      pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
-      const png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
       let originalPreview: Uint8Array | undefined;
       if (includeOriginalPreview && frameIndex === 0) {
         const original = drawFrame(bitmap, size, { region: { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, landscape: false, overview: true, trimMode: "none" }, options);
         originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
       }
-      results.push({ page, png, originalPreview });
+      yield { page, png, originalPreview, frameIndex, frameCount: frames.length };
     }
-    return results;
   } finally { bitmap.close(); }
 }
 async function renderPdf(data: Uint8Array, size: { width: number; height: number }, id: string): Promise<Record<string, Uint8Array>> {
-  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
-  const loading = pdfjs.getDocument({
-    data,
-    useSystemFonts: true,
-    enableXfa: false,
-    maxImageSize: 16_000_000,
-    stopAtErrors: true,
-  });
-  let document: Awaited<typeof loading.promise> | undefined;
-  try {
-    document = await loading.promise;
-    assertOutputBounds(document.numPages, size.width, size.height);
-    if (typeof OffscreenCanvas === "undefined") throw new Error("PDF conversion requires a browser with worker canvas support.");
-    const pages: Record<string, Uint8Array> = {};
-    let encodedBytes = 0;
-    for (let index = 1; index <= document.numPages; index++) {
-      const page = await document.getPage(index);
-      try {
-        const original = page.getViewport({ scale: 1 });
-        const scale = Math.min(size.width / original.width, size.height / original.height);
-        const viewport = page.getViewport({ scale });
-        const canvas = new OffscreenCanvas(size.width, size.height);
-        const context = canvas.getContext("2d", { alpha: false });
-        if (!context) throw new Error("Browser PDF canvas could not be created.");
-        context.fillStyle = "white";
-        context.fillRect(0, 0, size.width, size.height);
-        const left = (size.width - viewport.width) / 2;
-        const top = (size.height - viewport.height) / 2;
-        await page.render({
-          canvas: null,
-          canvasContext: context as unknown as CanvasRenderingContext2D,
-          viewport,
-          transform: [1, 0, 0, 1, left, top],
-          background: "#ffffff",
-          annotationMode: pdfjs.AnnotationMode.DISABLE,
-        }).promise;
-        const png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
-        encodedBytes += png.length;
-        if (encodedBytes > MAX_EXPANDED_BYTES) throw new Error("Rendered PDF pages exceed the 256 MiB temporary-data limit.");
-        pages[`page-${String(index).padStart(4, "0")}.png`] = png;
-        send({ id, type: "progress", value: index / document.numPages, message: `Rendered PDF page ${index} of ${document.numPages}` });
-      } finally { page.cleanup(); }
-    }
-    return pages;
-  } catch (error) {
-    if (error instanceof Error && /PDF|page|canvas|megapixel|MiB|300/.test(error.message)) throw error;
-    throw new Error("PDF could not be rendered. Check that it is not damaged, password-protected, or using unsupported interactive content.");
-  } finally {
-    await loading.destroy();
-  }
+  const { renderPdfPages } = await import("./pdfProcessor");
+  return renderPdfPages(data, size, (value, message) => send({ id, type: "progress", value, message }));
+}
+async function openPdfStream(data: Uint8Array, size: { width: number; height: number }, id: string) {
+  const { openPdfPageStream } = await import("./pdfProcessor");
+  return openPdfPageStream(data, size, (value, message) => send({ id, type: "progress", value, message }));
 }
 function pagePreview(page: QuantizedPage, depth: number): { width: number; height: number; pixels: ArrayBuffer } {
   const copy = page.levels.slice();
@@ -294,8 +250,9 @@ async function convert(req: ConvertRequest): Promise<void> {
   const pdfInput = /\.pdf$/i.test(req.file.name);
   if (epubInput && !["XTC", "XTCH"].includes(req.format)) throw new Error("Hub-compatible EPUB import currently exports XTC or XTCH only.");
   if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");
-  let files: Record<string, Uint8Array>;
+  let files: Record<string, Uint8Array> = {};
   let entries: Array<[string, Uint8Array]> | undefined;
+  let pdfPageStream: Awaited<ReturnType<typeof openPdfStream>> | undefined;
   if (imageInput) files = { [req.file.name]: input };
   else if (epubInput) {
     assertZipBounds(input);
@@ -303,8 +260,12 @@ async function convert(req: ConvertRequest): Promise<void> {
     entries = readImagePagesFromEpub(files);
   }
   else if (pdfInput) {
-    files = await renderPdf(input, profiles[req.device]!, req.id);
-    entries = Object.entries(files);
+    if (req.format === "CBZ" || req.format === "COMPRESS") {
+      files = await renderPdf(input, profiles[req.device]!, req.id);
+      entries = Object.entries(files);
+    } else {
+      pdfPageStream = await openPdfStream(input, profiles[req.device]!, req.id);
+    }
   }
   else {
     if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
@@ -318,8 +279,9 @@ async function convert(req: ConvertRequest): Promise<void> {
     return;
   }
   entries ??= sortedImages(files);
-  if (!entries.length) throw new Error("No supported raster images were found in the archive.");
-  if (entries.length > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
+  const inputPageCount = pdfPageStream?.pageCount ?? entries.length;
+  if (!inputPageCount) throw new Error("No supported raster images were found in the archive.");
+  if (inputPageCount > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
   if (req.format === "CBZ") {
     const outFiles: Record<string, Uint8Array> = {};
     entries.forEach(([name, bytes], i) => { outFiles[String(i + 1).padStart(4, "0") + "_" + safeName(name.split("/").pop() || "page.png")] = bytes; });
@@ -332,10 +294,16 @@ async function convert(req: ConvertRequest): Promise<void> {
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
   const baseMangaOptions = mangaOptions(req.manga);
   const pages: QuantizedPage[] = [], epubPages: { name: string; bytes: Uint8Array }[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
+  const writesXtc = req.format === "XTC" || req.format === "XTCH";
+  const writesImageEpub = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3";
   let originalPreview: Uint8Array | undefined;
-  let pixels = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const [sourceName, bytes] = entries[i]!;
+  let pixels = 0, outputPageCount = 0;
+  const sourceEntries = pdfPageStream?.pages ?? (async function* (): AsyncGenerator<[string, Uint8Array]> {
+    for (const entry of entries!) yield entry;
+  })();
+  let sourceIndex = 0;
+  for await (const [sourceName, bytes] of sourceEntries) {
+    const i = sourceIndex++;
     const basename = sourceName.substring(sourceName.lastIndexOf("/") + 1).split(".").slice(0, -1).join(".").toLowerCase();
     let sourceOptions: RasterFrameOptions = basename === "cover" || basename === "frontcover" || basename === "folder"
       ? { ...baseMangaOptions, panelMode: "OFF", layout: "PAGED", splitSpreads: false, cropWhiteMargins: false, orientation: "PORTRAIT", overlapPercent: 0 }
@@ -343,21 +311,26 @@ async function convert(req: ConvertRequest): Promise<void> {
     if (i === 0 && sourceOptions.keepChapterFirstPageWhole) {
       sourceOptions = { ...sourceOptions, panelMode: "OFF", splitSpreads: false, cropWhiteMargins: false, layout: "PAGED" };
     }
-    const outputFrames = await rasterFrames(bytes, target, req.format, req.dither, req.renderAlgorithm, sourceOptions, i === 0);
-    if (i === 0) originalPreview = outputFrames[0]?.originalPreview;
-    if (!outputFrames.length) throw new Error("Hub conversion produced no output frames for a source page.");
-    for (let frameIndex = 0; frameIndex < outputFrames.length; frameIndex++) {
-      const result = outputFrames[frameIndex]!;
+    let framesRendered = 0;
+    for await (const result of rasterFrames(bytes, target, req.format, req.dither,
+      req.renderAlgorithm, sourceOptions, i === 0, writesImageEpub)) {
+      framesRendered++;
+      if (i === 0 && result.frameIndex === 0) originalPreview = result.originalPreview;
       pixels += target.width * target.height;
       if (pixels > MAX_OUTPUT_PIXELS) throw new Error("Book exceeds the 40 megapixel memory limit.");
-      if (pages.length >= MAX_OUTPUT_PAGES) throw new Error("Conversion exceeds the 300 output-page limit.");
-      pages.push(result.page);
-      epubPages.push({ name: sourceName + `#frame-${frameIndex + 1}`, bytes: result.png });
+      outputPageCount++;
+      if (outputPageCount > MAX_OUTPUT_PAGES) throw new Error("Conversion exceeds the 300 output-page limit.");
+      if (writesXtc) pages.push(result.page);
+      if (writesImageEpub) {
+        if (!result.png) throw new Error("EPUB page image could not be encoded.");
+        epubPages.push({ name: sourceName + `#frame-${result.frameIndex + 1}`, bytes: result.png });
+      }
       if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
-      send({ id: req.id, type: "progress", value: (i + (frameIndex + 1) / outputFrames.length) / entries.length,
-        message: outputFrames.length === 1 ? `Rendered source page ${i + 1} of ${entries.length}`
-          : `Rendered output page ${pages.length} from source page ${i + 1} of ${entries.length}` });
+      send({ id: req.id, type: "progress", value: (i + (result.frameIndex + 1) / result.frameCount) / inputPageCount,
+        message: result.frameCount === 1 ? `Rendered source page ${i + 1} of ${inputPageCount}`
+          : `Rendered output page ${outputPageCount} from source page ${i + 1} of ${inputPageCount}` });
     }
+    if (!framesRendered) throw new Error("Hub conversion produced no output frames for a source page.");
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
@@ -368,7 +341,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   const outputBuffer = copyArrayBuffer(output);
   const originalBuffer = originalPreview ? copyArrayBuffer(originalPreview) : undefined;
-  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: pages.length, width: target.width, height: target.height, previews, originalPreview: originalBuffer } }, [outputBuffer, ...previews.map((p) => p.pixels), ...(originalBuffer ? [originalBuffer] : [])]);
+  send({ id: req.id, type: "result", name, mime, bytes: outputBuffer, details: { format: req.format, pageCount: outputPageCount, width: target.width, height: target.height, previews, originalPreview: originalBuffer } }, [outputBuffer, ...previews.map((p) => p.pixels), ...(originalBuffer ? [originalBuffer] : [])]);
 }
 async function handle(req: Request): Promise<void> {
   try {

@@ -533,3 +533,6 @@ select:disabled { color: var(--ink-muted); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+.deferred-panel { min-width: 0; }
+.deferred-panel-status { margin: 0; padding: 14px 0; color: var(--ink-muted); font-size: 13px; line-height: 1.5; }
