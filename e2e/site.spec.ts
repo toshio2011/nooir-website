@@ -465,7 +465,8 @@ test("matches Android Hub writer output across profile, format, order and settin
     hubCommit: string;
     cases: Array<{
       id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
-      panelMode: "ROW_BY_ROW" | "PANEL_BY_PANEL"; sourceFrames: number[][];
+      panelMode: "ROW_BY_ROW" | "PANEL_BY_PANEL"; overlapPercent: number;
+      rowDetectionFallback: boolean | null; sourceFrames: number[][];
       rightToLeft: boolean; orientation: string; showFullPageBeforeSplits: boolean; contextPeekPercent: number;
       enlargeOversizedSplits: boolean; minimumScreenFillPercent: number; keepChapterFirstPageWhole: boolean;
       dither: boolean; renderAlgorithm: string;
@@ -487,6 +488,36 @@ test("matches Android Hub writer output across profile, format, order and settin
     const results = [];
     for (const item of cases) {
       const source = decode(sourceFiles[item.source]!);
+      let rowDetectionFallback: boolean | null = null;
+      let sourceFrames: number[][] = [];
+      if (item.panelMode === "ROW_BY_ROW") {
+        const { runHubRowDetection, runHubSourceRegions } = await import("../src/tools/hubPanel");
+        const bitmap = await createImageBitmap(new Blob([source]));
+        try {
+          const scale = Math.min(1, 600 / bitmap.width, 900 / bitmap.height);
+          const thumbWidth = Math.max(1, Math.trunc(bitmap.width * scale));
+          const thumbHeight = Math.max(1, Math.trunc(bitmap.height * scale));
+          const canvas = new OffscreenCanvas(thumbWidth, thumbHeight);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Could not make the synthetic Android row thumbnail.");
+          context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "low";
+          context.drawImage(bitmap, 0, 0, thumbWidth, thumbHeight);
+          const rgba = context.getImageData(0, 0, thumbWidth, thumbHeight).data;
+          const gray = new Uint8Array(thumbWidth * thumbHeight);
+          for (let index = 0; index < gray.length; index++) {
+            const offset = index * 4, alpha = rgba[offset + 3]!;
+            const luminance = Math.trunc((rgba[offset]! * 299 + rgba[offset + 1]! * 587 + rgba[offset + 2]! * 114) / 1000);
+            gray[index] = Math.trunc((luminance * alpha + 255 * (255 - alpha)) / 255);
+          }
+          const plan = runHubRowDetection(gray, thumbWidth, thumbHeight);
+          rowDetectionFallback = plan.usedFullPageFallback;
+          const rows = runHubSourceRegions(plan, thumbWidth, thumbHeight, bitmap.width, bitmap.height, item.overlapPercent);
+          const frames = item.showFullPageBeforeSplits && rows.length > 1
+            ? [{ left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, ...rows]
+            : rows;
+          sourceFrames = frames.map(({ left, top, right, bottom }) => [left, top, right, bottom]);
+        } finally { bitmap.close(); }
+      }
       const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
       try {
         const converted = await new Promise<{ bytes: Uint8Array; details: { pageCount: number; width: number; height: number } }>((resolve, reject) => {
@@ -502,7 +533,7 @@ test("matches Android Hub writer output across profile, format, order and settin
             device: item.device, format: item.format, title: item.id, dither: item.dither, renderAlgorithm: item.renderAlgorithm,
             manga: {
               layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: item.rightToLeft,
-              orientation: item.orientation, overlapPercent: item.panelMode === "ROW_BY_ROW" ? 8 : 0, panelMode: item.panelMode,
+              orientation: item.orientation, overlapPercent: item.overlapPercent, panelMode: item.panelMode,
               showFullPageBeforeSplits: item.showFullPageBeforeSplits, contextPeekPercent: item.contextPeekPercent,
               enlargeOversizedSplits: item.enlargeOversizedSplits, minimumScreenFillPercent: item.minimumScreenFillPercent,
               keepChapterFirstPageWhole: item.keepChapterFirstPageWhole,
@@ -524,6 +555,7 @@ test("matches Android Hub writer output across profile, format, order and settin
         results.push({
           id: item.id, format, width: converted.details.width, height: converted.details.height,
           pageCount: converted.details.pageCount, outputPages, normalizedBookSha256: await digest(canonical),
+          rowDetectionFallback, sourceFrames,
         });
       } finally { worker.terminate(); }
     }
@@ -538,6 +570,8 @@ test("matches Android Hub writer output across profile, format, order and settin
     expect(converted.pageCount).toBe(item.outputPages.length);
     expect(converted.outputPages).toEqual(item.outputPages);
     expect(converted.normalizedBookSha256).toBe(item.normalizedBookSha256);
+    expect(converted.rowDetectionFallback).toBe(item.rowDetectionFallback);
+    expect(converted.sourceFrames).toEqual(item.sourceFrames);
   }
 });
 

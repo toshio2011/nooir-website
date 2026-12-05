@@ -399,6 +399,13 @@ class HubAndroidRasterGolden {
                     contextPeekPercent = 0, showFullPageBeforeSplits = false,
                     enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
                 ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("row-textured-x4-xtch-rtl-autofit", "hub-render-source-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    rightToLeft = true, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8, contextPeekPercent = 0,
+                    showFullPageBeforeSplits = false, enlargeOversizedSplits = true,
+                    dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
         )
         val artifacts = cases.map { case ->
             val sourceBytes = File(fixtures, case.source).readBytes()
@@ -416,6 +423,7 @@ class HubAndroidRasterGolden {
             val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
             val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
             val options = case.options
+            var rowDetectionFallback: Boolean? = null
             val sourceFrames = if (case.panelMode == "ROW_BY_ROW") {
                 val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
                     ?: error("Could not decode ${case.source} for Android row-coordinate evidence")
@@ -434,7 +442,7 @@ class HubAndroidRasterGolden {
                             ((luminance * alpha + 255 * (255 - alpha)) / 255).toByte()
                         }
                         val plan = PanelDetectionCore.detectRows(thumbWidth, thumbHeight, gray)
-                        check(!plan.usedFullPageFallback) { "Android row fixture ${case.id} fell back: ${plan.reason}" }
+                        rowDetectionFallback = plan.usedFullPageFallback
                         val rows = PanelDetectionCore.sourceRegions(plan, thumbWidth, thumbHeight, decoded.width, decoded.height,
                             PanelDetectionCore.overlapPaddingPercent(options.overlapPercent))
                         val frames = if (options.showFullPageBeforeSplits && rows.size > 1)
@@ -445,7 +453,7 @@ class HubAndroidRasterGolden {
                     } finally { if (thumb !== decoded) thumb.recycle() }
                 } finally { decoded.recycle() }
             } else "[]"
-            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","sourceFrames":$sourceFrames,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
+            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","overlapPercent":${options.overlapPercent},"showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","rowDetectionFallback":$rowDetectionFallback,"sourceFrames":$sourceFrames,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
         }
         val matrix = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","cases":[${artifacts.joinToString(",")}]}
 """.trimIndent() + "\n"

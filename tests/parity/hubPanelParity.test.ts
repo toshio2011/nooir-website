@@ -43,15 +43,19 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
     const plan = runHubRowDetection(grid.grayscale, grid.width, grid.height);
     expect(plan.usedFullPageFallback).toBe(false);
     const sourceFrames = runHubSourceRegions(plan, grid.width, grid.height, grid.width, grid.height, 8).map(tuple);
-    const rowCases = (writerMatrix as { cases: Array<{ id: string; panelMode?: string; showFullPageBeforeSplits?: boolean; sourceFrames?: number[][] }> })
+    const rowCases = (writerMatrix as { cases: Array<{ id: string; source: string; panelMode?: string; showFullPageBeforeSplits?: boolean; sourceFrames?: number[][]; rowDetectionFallback?: boolean | null }> })
       .cases.filter((item) => item.panelMode === "ROW_BY_ROW");
-    expect(rowCases.map((item) => item.id)).toEqual([
+    const gridCases = rowCases.filter((item) => item.source === "hub-panel-grid-v1.png");
+    expect(gridCases.map((item) => item.id)).toEqual([
       "row-grid-x3-xtc-ltr", "row-grid-x4-xtch-rtl-autofit",
     ]);
-    for (const item of rowCases) {
+    for (const item of gridCases) {
       const expected = item.showFullPageBeforeSplits ? [[0, 0, grid.width, grid.height], ...sourceFrames] : sourceFrames;
       expect(item.sourceFrames).toEqual(expected);
     }
+    const textured = rowCases.find((item) => item.id === "row-textured-x4-xtch-rtl-autofit");
+    expect(textured?.rowDetectionFallback).toBe(true);
+    expect(textured?.sourceFrames).toEqual([[0, 0, 613, 1017]]);
   });
 
   it("matches Hub's exact vertical and horizontal safe slicing boundaries", () => {
