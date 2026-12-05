@@ -23,7 +23,9 @@
     "test:hub-png-repack-parity": "bash scripts/generate-hub-png-repack-golden.sh && npm run test -- src/tools/pngLosslessRepack.test.ts",
     "test:android-parity": "bash scripts/test-hub-android-raster.sh",
     "measure:hub-renderer": "bash scripts/generate-hub-raster-golden.sh && playwright test -g 'measures synthetic browser raster drift'",
-    "measure:conversion-memory": "node scripts/measure-conversion-memory.mjs"
+    "measure:conversion-memory": "node scripts/measure-conversion-memory.mjs",
+    "measure:conversion-memory:desktop-clear": "NOOIR_MEMORY_MODE=desktop-clear node scripts/measure-conversion-memory.mjs",
+    "measure:conversion-memory:mobile": "NOOIR_MEMORY_MODE=mobile node scripts/measure-conversion-memory.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",

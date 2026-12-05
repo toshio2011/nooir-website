@@ -13,6 +13,8 @@ const pageWidth = 480;
 const pageHeight = 800;
 const chromiumPath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
 const appUrl = process.env.NOOIR_MEMORY_URL ?? "http://127.0.0.1:4178";
+const mobileMode = process.env.NOOIR_MEMORY_MODE === "mobile";
+const clearQueueMode = process.env.NOOIR_MEMORY_MODE === "desktop-clear";
 
 function makeNoisePdf() {
   const chunks = [Buffer.from("%PDF-1.4\n", "ascii")];
@@ -108,6 +110,7 @@ try {
   browser = await chromium.connect(server.wsEndpoint());
   context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
+  if (mobileMode) await page.setViewportSize({ width: 390, height: 844 });
   const browserPid = server.process().pid;
   const samplePhase = async () => ({
     rssMiB: +(browserTreeRssKiB(browserPid) / 1024).toFixed(1),
@@ -141,18 +144,43 @@ try {
     samples++;
   }, 50);
   const startedAt = Date.now();
-  const downloadPromise = page.waitForEvent("download", { timeout: 180_000 });
-  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
-  const download = await downloadPromise;
-  const outputPath = join(outputDirectory, "synthetic.epub");
-  await download.saveAs(outputPath);
+  const cdp = await context.newCDPSession(page);
+  let outputBytes = null;
+  let inspectedPageImages = 0;
+  if (mobileMode) {
+    await page.getByRole("tab", { name: /Activity Queue/ }).click();
+    const queueBar = page.locator(".mobile-action-bar");
+    await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+    await queueBar.getByText("Converted file is ready. Save it or share it with an installed app.").waitFor({ state: "visible", timeout: 180_000 });
+    await queueBar.getByRole("button", { name: "Discard temporary export" }).click();
+    await page.locator(".activity-list li").first().getByText(/temporary output released/).waitFor({ state: "visible" });
+  } else {
+    const downloadPromise = page.waitForEvent("download", { timeout: 180_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadPromise;
+    const outputPath = join(outputDirectory, "synthetic.epub");
+    await download.saveAs(outputPath);
+    const output = await readFile(outputPath);
+    const archive = unzipSync(output);
+    inspectedPageImages = Object.keys(archive).filter((name) => /^OEBPS\/images\/p\d+\.png$/.test(name)).length;
+    assert.equal(inspectedPageImages, pageCount, "EPUB must contain every synthetic page");
+    outputBytes = (await stat(outputPath)).size;
+  }
   clearInterval(sampler);
   sampler = undefined;
 
-  const output = await readFile(outputPath);
-  const archive = unzipSync(output);
-  const pageImages = Object.keys(archive).filter((name) => /^OEBPS\/images\/p\d+\.png$/.test(name));
-  assert.equal(pageImages.length, pageCount, "EPUB must contain every synthetic page");
+  const peakAfterConversionKiB = peakKiB;
+  if (!mobileMode) await page.waitForTimeout(30_500);
+  await cdp.send("HeapProfiler.collectGarbage");
+  const afterRelease = await samplePhase();
+  let afterQueueClear = null;
+  if (clearQueueMode) {
+    await page.getByRole("tab", { name: "Universal Book Converter" }).click();
+    await page.getByRole("button", { name: "Clear queue" }).click();
+    await cdp.send("HeapProfiler.collectGarbage");
+    afterQueueClear = await samplePhase();
+  }
+  await cdp.detach();
   const documentHeap = await page.evaluate(() => {
     clearInterval(window.__nooirMemoryTracker.timer);
     const samples = window.__nooirMemoryTracker.samples.filter(Number.isFinite);
@@ -165,19 +193,20 @@ try {
       finalBytes: values.at(-1) ?? null,
     };
   });
-  const finalKiB = browserTreeRssKiB(browserPid);
   console.log(JSON.stringify({
     chromium: browser.version(),
+    mode: mobileMode ? "mobile-discard" : clearQueueMode ? "desktop-download-url-expiry-and-queue-clear" : "desktop-download-url-expiry",
     phases,
     pageCount,
     pageDimensions: `${pageWidth}x${pageHeight}`,
     inputBytes: pdf.byteLength,
-    outputBytes: (await stat(outputPath)).size,
-    inspectedPageImages: pageImages.length,
+    outputBytes,
+    inspectedPageImages,
     baselineBrowserTreeRssMiB: +(baselineKiB / 1024).toFixed(1),
-    peakBrowserTreeRssMiB: +(peakKiB / 1024).toFixed(1),
-    finalBrowserTreeRssMiB: +(finalKiB / 1024).toFixed(1),
-    peakIncreaseMiB: +((peakKiB - baselineKiB) / 1024).toFixed(1),
+    peakBrowserTreeRssMiB: +(peakAfterConversionKiB / 1024).toFixed(1),
+    peakIncreaseMiB: +((peakAfterConversionKiB - baselineKiB) / 1024).toFixed(1),
+    afterRelease,
+    afterQueueClear,
     mainDocumentHeap: {
       samples: documentHeap.samples,
       baselineMiB: documentHeap.baselineBytes === null ? null : +(documentHeap.baselineBytes / 1024 / 1024).toFixed(1),
