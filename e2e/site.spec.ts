@@ -1455,7 +1455,7 @@ test("stops an image archive before exceeding the 40-megapixel output budget", a
   expect(downloaded).toEqual([]);
 });
 
-test("cancels a PDF conversion without partial output or starting later queue items", async ({ page }) => {
+test("cancels and retries a PDF conversion without partial output or starting later queue items", async ({ page }) => {
   await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const largePdf = makeBlankPdf(100);
@@ -1470,6 +1470,14 @@ test("cancels a PDF conversion without partial output or starting later queue it
   await expect(page.locator(".activity-list li").first().locator("small")).toContainText("Rendered PDF page", { timeout: 20_000 });
   await page.getByRole("button", { name: "Cancel processing" }).click();
   await expect(page.locator(".activity-list li").first()).toContainText("Cancelled");
+  await expect(page.locator(".activity-list li").nth(1)).toContainText("Queued");
+  expect(downloaded).toEqual([]);
+
+  const firstJob = page.locator(".activity-list li").first();
+  await firstJob.getByRole("button", { name: "Retry conversion of long-book.pdf" }).click();
+  await expect(firstJob.locator("small")).toContainText("Rendered PDF page", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Cancel processing" }).click();
+  await expect(firstJob).toContainText("Cancelled");
   await expect(page.locator(".activity-list li").nth(1)).toContainText("Queued");
   expect(downloaded).toEqual([]);
 });

@@ -302,11 +302,20 @@ export default function BookTools() {
     }
   }
 
-  async function processQueue() {
+  function retryConversion(itemId: string) {
+    if (busy) return;
+    const retryQueue = queue.map((item) => item.id === itemId
+      ? { ...item, state: "Queued" as const, progress: 0, message: "Retrying from the original local file." }
+      : item);
+    setQueue(retryQueue);
+    void processQueue(retryQueue);
+  }
+
+  async function processQueue(items: QueueItem[] = queue) {
     if (busy) return;
     const runId = ++runIdRef.current;
     setBusy(true);
-    const pending = queue.filter((item) => item.state === "Queued");
+    const pending = items.filter((item) => item.state === "Queued");
     for (const item of pending) {
       if (runId !== runIdRef.current) break;
       await runItem(item);
@@ -583,6 +592,7 @@ export default function BookTools() {
           <div className="activity-line"><strong>{item.file.name}</strong><span>{item.state}</span></div>
           <progress max="1" value={item.progress} aria-label={item.file.name + " conversion progress"} />
           <small>{item.message || (item.state === "Queued" ? "Waiting for conversion." : item.state)}</small>
+          {!busy && (item.state === "Error" || item.state === "Cancelled") && <button className="button button-secondary" type="button" aria-label={`Retry conversion of ${item.file.name}`} onClick={() => retryConversion(item.id)}>Retry conversion</button>}
         </li>)}</ul>}
         <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
         {showDemoTransferQueue && <MockTransfers api={getDemoReaderApi()} />}

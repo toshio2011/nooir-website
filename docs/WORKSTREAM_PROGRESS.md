@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 18:10 UTC
+**Updated:** 2026-12-05 18:12 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** Hub archive parity and conversion input safety; Device Toolkit remains read-only
+**Phase:** Hub archive parity and recoverable mobile conversion workflow; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** reject invalid compression-only input before reading or packaging it, while preserving archive contents for ZIP, CBZ and EPUB workflows.
-- **Completed and published:** `NooirDesktopCli.withInput` behavior at pinned Hub commit `b5edb30235bdf7bb431b03434e708ee856158dbb` is ported without changing the raster engine (`cabe1c0`). Synthetic CBZ checks cover cover ordering, chapter bookmarks, root-page fallback naming, and the Hub opening-page rule. Chapter names survive CBZ-to-EPUB3 export navigation (`ab8fe92`).
-- **Unpublished changes:** worker now rejects loose images and PDFs when Compression only is selected; a Chromium regression test confirms no archive/download is produced. ZIP/CBZ/EPUB archive paths are unchanged.
-- **Validation:** published worker checkpoint has Vitest **130/130**, Chromium E2E **41/41**, focused CBZ/EPUB **3/3**, and production build passed. WebKit Actions run [47551261063](https://github.com/toshio2011/nooir-website/actions/runs/47551261063) succeeded for `cabe1c0`; local chapter navigation passed **1/1**. Compression regression passes **3/3** and the post-guard production build passes. Local WebKit downloads remain blocked with HTTP 403. Local logs/traces are not separately archived; Actions retains test artifacts.
+- **Current task:** let users retry a canceled or failed local conversion from its retained file without reselecting it.
+- **Completed and published:** pinned Hub archive chapter behavior is ported without changing the raster engine (`cabe1c0`); chapter names survive CBZ-to-EPUB3 navigation (`ab8fe92`). The compression-only guard and archive regression coverage are published at `181c892`.
+- **Unpublished changes:** Activity Queue now exposes Retry conversion for Error/Cancelled items and restarts the original local input through the normal queue flow. The cancellation regression now cancels, retries, then cancels again while confirming later queue items remain queued.
+- **Validation:** base published worker checks include Vitest **130/130**, Chromium E2E **41/41**, focused CBZ/EPUB **3/3**, and production build passed. WebKit Actions run [47551261063](https://github.com/toshio2011/nooir-website/actions/runs/47551261063) succeeded for the `cabe1c0` worker code. Compression tests passed **3/3** after `181c892`; retry/cancel Chromium test passed **1/1**, and production build passed. Local WebKit downloads remain blocked with HTTP 403. Local logs/traces are not separately archived; Actions retains test artifacts.
 - **Blockers and environment:** Cloud has no local WebKit binary (browser downloads return HTTP 403), no HTTP preview portal, and no physical iPhone. Desktop Java2D still differs from Android on **99,102/384,000** quantized pixels; browser output matches the Android reference exactly. Archive-level ZIP size deltas are measured and explained, not byte-identical.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** publish this input-validation fix and evidence, then continue conversion cancellation/import lifecycle and bounded-memory work. Device communication and physical acceptance remain separate gates.
+- **Next steps:** publish the retry path and focused evidence, then continue mobile background/interruption handling and bounded-memory work. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -54,7 +54,7 @@
 
 ## Unpublished changes and blockers
 
-- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Hub's ZIP chapter/cover input mapping is published at `cabe1c0`, with current-code WebKit Actions passing. The test-only EPUB navigation check is published at `ab8fe92`. The compression-only guard and regression remain unpublished. Hub's grouped EPUB 3 mode needs upstream viewport review before web exposure; measured mobile heap usage, stock-reader behavior and larger inputs remain unverified.
+- Source-matrix tests were published at `d2f3e3b`: synthetic PDF and image-led EPUB convert to EPUB3 and CBZ in **4/4** targeted Chromium checks. Hub's ZIP chapter/cover input mapping is published at `cabe1c0`, with current-code WebKit Actions passing. The EPUB navigation test is published at `ab8fe92`; the compression-only input guard is published at `181c892`. The queue retry path remains unpublished. Hub's grouped EPUB 3 mode needs upstream viewport review before web exposure; measured mobile heap usage, stock-reader behavior and larger inputs remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -64,8 +64,8 @@
 
 ## Next steps
 
-1. Publish the compression input guard with the three-case regression and build evidence.
-2. Continue conversion interruption and mobile-sized memory validation using synthetic inputs.
+1. Publish the queue retry path with cancellation/retry evidence and build result.
+2. Continue mobile background/interruption and mobile-sized memory validation using synthetic inputs.
 3. Extend archive chapter coverage across formats while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 4. Keep smart compression disabled until Android/browser candidate choices and complete book sizes match.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
