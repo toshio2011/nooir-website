@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { DeviceId } from "../deviceCatalog";
 import type { GrayMode, XtcFormat, XtcInspection } from "../tools/xtc";
+import { getDemoReaderApi } from "../devices/mockReaderApi";
+import { MockTransfers } from "../devices/MockCompanionPanels";
 import WebBookConverter from "./WebBookConverter";
 
 type QueueState = "Queued" | "Working" | "Ready" | "Downloaded" | "Shared" | "Error" | "Cancelled";
@@ -98,6 +100,8 @@ export default function BookTools() {
   const [device, setDevice] = useState<DeviceId>("x4");
   const [format, setFormat] = useState<string>("XTCH");
   const [title, setTitle] = useState("");
+  const [queueToDemoReader, setQueueToDemoReader] = useState(false);
+  const [showDemoTransferQueue, setShowDemoTransferQueue] = useState(false);
   const [renderPrefs] = useState(readRenderPrefs);
   const [dither, setDither] = useState(renderPrefs.dither);
   const [renderAlgorithm, setRenderAlgorithm] = useState<GrayMode>(renderPrefs.renderAlgorithm);
@@ -238,6 +242,16 @@ export default function BookTools() {
             window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
           }
           const details = result.details as ConversionDetails;
+          let transferNote = "";
+          if (queueToDemoReader) {
+            try {
+              getDemoReaderApi().enqueueTransfer(result.name, result.bytes.byteLength, "/Books");
+              setShowDemoTransferQueue(true);
+              transferNote = " · also queued in local metadata-only reader simulation";
+            } catch (error) {
+              transferNote = ` · simulation queue: ${error instanceof Error ? error.message : "could not add item"}`;
+            }
+          }
           if (details.previews?.length && details.width && details.height && details.originalPreview) {
             if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
             const sourceUrl = URL.createObjectURL(new Blob([details.originalPreview], { type: "image/png" }));
@@ -252,7 +266,7 @@ export default function BookTools() {
             });
           }
           const state: QueueState = mobile ? "Ready" : "Downloaded";
-          const outcome = mobile ? `Converted · ready to save ${result.name}` : `Saved ${result.name}`;
+          const outcome = (mobile ? `Converted · ready to save ${result.name}` : `Saved ${result.name}`) + transferNote;
           setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, state, progress: 1, message: details.pageCount ? `${details.pageCount} pages · ${outcome}` : outcome } : entry));
           setIsBackgrounded(false);
           finish();
@@ -431,6 +445,8 @@ export default function BookTools() {
             <select id="converter-format" value={formatsFor(device).some(([value]) => value === format) ? format : "EPUB3"} onChange={(event) => setFormat(event.target.value)}>
               {formatsFor(device).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
+            <label className="tool-toggle simulated-device-handoff"><input type="checkbox" checked={queueToDemoReader} onChange={(event) => setQueueToDemoReader(event.target.checked)} /> Add output to simulated reader queue</label>
+            <p className="field-hint simulated-handoff-hint">Metadata-only simulation for Activity Queue. It does not transfer file bytes or contact a device; the converted download remains available.</p>
           </div>
           <div>
             <label className="field-label" htmlFor="converter-title">Book title</label>
@@ -569,6 +585,7 @@ export default function BookTools() {
           <small>{item.message || (item.state === "Queued" ? "Waiting for conversion." : item.state)}</small>
         </li>)}</ul>}
         <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
+        {showDemoTransferQueue && <MockTransfers api={getDemoReaderApi()} />}
       </section>}
       {tab === "inspect" && <section className="tool-pane" aria-label="Inspect XTC / XTCH output">
         <h3>Inspect a finished XTC / XTCH file</h3>

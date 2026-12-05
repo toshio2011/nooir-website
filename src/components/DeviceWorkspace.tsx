@@ -1,7 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   createSavedDevice,
-  demoDeviceAdapter,
   firmwareProfiles,
   loadSavedDevices,
   saveDevices,
@@ -9,7 +8,12 @@ import {
   type FirmwareProfileId,
   type SavedDevice,
 } from "../devices/deviceConnection";
-import { MockFileSystem, type FileSort, type MockFileEntry } from "../devices/mockFileSystem";
+import { type FileSort, type MockFileEntry } from "../devices/mockFileSystem";
+import { getDemoReaderApi, type MockReaderApi } from "../devices/mockReaderApi";
+import { MockBookshelf, MockJournal, MockReaderSettings, MockTransfers } from "../devices/MockCompanionPanels";
+
+const noSubscribe = () => () => {};
+const noRevision = () => 0;
 
 function getStoredDevices(): SavedDevice[] {
   try { return loadSavedDevices(window.localStorage); }
@@ -28,8 +32,8 @@ export default function DeviceWorkspace() {
   const [profileId, setProfileId] = useState<FirmwareProfileId>("folio-nooir");
   const [message, setMessage] = useState("");
   const [demo, setDemo] = useState<DeviceSnapshot | null>(null);
-  const [fileSystem, setFileSystem] = useState<MockFileSystem | null>(null);
-  const [, setFileSystemRevision] = useState(0);
+  const [readerApi, setReaderApi] = useState<MockReaderApi | null>(null);
+  const [companionTab, setCompanionTab] = useState<"files" | "bookshelf" | "journal" | "settings">("files");
   const [mockPath, setMockPath] = useState("/Books");
   const [mockQuery, setMockQuery] = useState("");
   const [mockType, setMockType] = useState<"all" | "files" | "folders">("all");
@@ -43,6 +47,9 @@ export default function DeviceWorkspace() {
   const [demoLoading, setDemoLoading] = useState(false);
 
   const selectedProfile = firmwareProfiles.find((profile) => profile.id === profileId)!;
+  const apiRevision = useSyncExternalStore(readerApi?.subscribe ?? noSubscribe, readerApi?.getRevision ?? noRevision, noRevision);
+  void apiRevision;
+  const fileSystem = readerApi?.files ?? null;
 
   function submitDevice(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -74,9 +81,10 @@ export default function DeviceWorkspace() {
     setDemoLoading(true);
     setMessage("");
     try {
-      const snapshot = await demoDeviceAdapter.connect();
+      const localApi = getDemoReaderApi();
+      const snapshot = await localApi.connect();
       setDemo(snapshot);
-      setFileSystem(new MockFileSystem(5000));
+      setReaderApi(localApi);
       setMockPath("/Books");
       setMockPage(0);
       setSelectedPaths([]);
@@ -89,12 +97,11 @@ export default function DeviceWorkspace() {
 
   function clearDemo() {
     setDemo(null);
-    setFileSystem(null);
+    setReaderApi(null);
     setSelectedPaths([]);
   }
 
   function showFileResult(text: string) {
-    setFileSystemRevision((revision) => revision + 1);
     setSelectedPaths([]);
     setFileMessage(text);
   }
@@ -126,7 +133,6 @@ export default function DeviceWorkspace() {
       for (const path of selectedPaths) { fileSystem.move(path, destinationPath); moved++; }
       showFileResult(`Moved ${moved} item${moved === 1 ? "" : "s"} in the simulation.`);
     } catch (error) {
-      setFileSystemRevision((revision) => revision + 1);
       setSelectedPaths([]);
       setFileMessage(`${moved} item${moved === 1 ? "" : "s"} moved before the next item failed: ${error instanceof Error ? error.message : "operation failed"}`);
     }
@@ -227,6 +233,10 @@ export default function DeviceWorkspace() {
               <div><span>Connection</span><strong>{demo.network}</strong></div>
               <div><span>Capabilities</span><strong>{demo.capabilities.length} fixture entries</strong></div>
             </div>
+            <nav className="companion-tabs" role="tablist" aria-label="Simulated Folio companion">
+              {(["files", "bookshelf", "journal", "settings"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={companionTab === tab} onClick={() => setCompanionTab(tab)}>{tab === "files" ? "Files & transfers" : tab === "bookshelf" ? "Bookshelf" : tab === "journal" ? "Reading Journal" : "Settings"}</button>)}
+            </nav>
+            {companionTab === "files" ? <div role="tabpanel" aria-label="Files and transfers">
             <section className="mock-file-manager" aria-label="Synthetic file manager">
               <div className="device-directory-heading"><div><p className="eyebrow">SIMULATED STORAGE</p><h4>Browse files</h4></div><span className="pill pill-muted">5,000 generated books</span></div>
               <p className="quiet">Every row and operation here is generated in memory. This is not connected to a reader.</p>
@@ -252,6 +262,12 @@ export default function DeviceWorkspace() {
               {fileMessage && <p className="device-feedback" role="status">{fileMessage}</p>}
               <p className="quiet">Direct upload, download, and transfer progress are unavailable here; use the reader’s own Files page or manual transfer until a secure device API is approved.</p>
             </section>
+              <MockTransfers api={readerApi!} />
+            </div> : <div role="tabpanel" aria-label={companionTab === "bookshelf" ? "Bookshelf" : companionTab === "journal" ? "Reading Journal" : "Reader Settings"}>
+              {companionTab === "bookshelf" && <MockBookshelf api={readerApi!} />}
+              {companionTab === "journal" && <MockJournal api={readerApi!} />}
+              {companionTab === "settings" && <MockReaderSettings api={readerApi!} />}
+            </div>}
             <button className="text-link" type="button" onClick={clearDemo}>Close simulation</button>
           </div>}
       </div>

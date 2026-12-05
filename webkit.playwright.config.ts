@@ -14,7 +14,7 @@ export default defineConfig({
     hasTouch: true,
   },
   webServer: {
-    command: "npm run dev -- --host 0.0.0.0 --port 4175 --strictPort",
+    command: "npm run dev -- --host 0.0.0.0 --port 4175 --strictPort --bypass-lock",
     url: "http://127.0.0.1:4175",
     reuseExistingServer: !process.env.CI,
     timeout: 30_000,

@@ -106,6 +106,18 @@ export class MockFileSystem {
     return entry;
   }
 
+  addFile(parentPathInput: string, rawName: string, sizeBytes: number): MockFileEntry {
+    const parentPath = normalizePath(parentPathInput);
+    this.requireFolder(parentPath);
+    const name = validateName(rawName);
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || sizeBytes > 512 * 1024 * 1024) throw new Error("The simulated file size is outside the supported range.");
+    const path = join(parentPath, name);
+    if (this.entries.has(path)) throw new Error("A file or folder with that name already exists.");
+    const entry: MockFileEntry = { name, path, sizeBytes, directory: false };
+    this.entries.set(path, entry);
+    return entry;
+  }
+
   rename(pathInput: string, rawName: string): MockFileEntry {
     const path = normalizePath(pathInput);
     const existing = this.entries.get(path);

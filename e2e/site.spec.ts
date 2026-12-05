@@ -426,10 +426,10 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   await settings.getByRole("button", { name: "Done" }).click();
   await page.locator("#converter-title").fill(golden.id);
   await page.locator("#converter-files").setInputFiles({ name: "hub-panel-grid-v1.png", mimeType: "image/png", buffer: png });
-  // Closing the native settings sheet can restore the document's old scroll
-  // position in Chromium. Bring the tools section back into view so its
-  // visibility-gated mobile action bar is mounted before invoking it.
-  await page.locator("#tools").scrollIntoViewIfNeeded();
+  const toolsShell = page.locator(".book-tools-shell");
+  await toolsShell.evaluate((element) => element.scrollIntoView({ block: "start", behavior: "auto" }));
+  await expect(toolsShell).toBeInViewport();
+  await expect(page.locator(".mobile-action-bar")).toBeVisible();
   await page.getByRole("button", { name: "Convert next item" }).click();
   await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
   await page.screenshot({ path: new URL("nooir-tools-mobile-panel-output.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
@@ -856,6 +856,94 @@ test("mobile navigation opens and reaches the converter", async ({ page }) => {
   await page.getByRole("navigation", { name: "Main navigation" }).getByRole("link", { name: "Book tools" }).click();
   await expect(page.getByRole("heading", { name: /Your books stay/ })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
+});
+
+test("mock bookshelf, journal and settings preserve device-shaped state locally", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await page.getByRole("tab", { name: "Bookshelf" }).click();
+
+  const shelf = page.getByRole("region", { name: "Simulated bookshelf" });
+  await expect(shelf.getByText("200 sample books")).toBeVisible();
+  await expect(shelf.getByText("Page 1 of 5 · 40 loaded")).toBeVisible();
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shelf.getByRole("button", { name: "Next", exact: true }).click();
+  await expect(shelf.getByText("Page 2 of 5 · 40 loaded")).toBeVisible();
+  await shelf.getByRole("button", { name: "Previous" }).click();
+  await shelf.screenshot({ path: new URL("../docs/screenshots/nooir-bookshelf-mobile.png", import.meta.url).pathname, animations: "disabled" });
+  await shelf.getByRole("button", { name: /A Field Note/ }).click();
+  await shelf.getByLabel("Title").fill("Updated synthetic title");
+  await shelf.getByLabel("Author").fill("Local test author");
+  await shelf.getByRole("button", { name: "Save reader metadata" }).click();
+  await expect(shelf.getByRole("status")).toContainText("The book file was not changed");
+
+  const readingForm = shelf.locator(".book-editor-form").nth(1);
+  await readingForm.locator("select").first().selectOption("On Hold");
+  await readingForm.locator('input[type="number"]').fill("42");
+  await readingForm.locator('input[type="date"]').nth(0).fill("2026-12-02");
+  await readingForm.locator('input[type="date"]').nth(1).fill("2026-12-04");
+  await readingForm.getByRole("button", { name: "Save reading state" }).click();
+  await expect(shelf.getByRole("status")).toContainText("Page position and reading history were preserved");
+  await expect(shelf.getByText("Position: page 48 of 72")).toBeVisible();
+
+  await shelf.getByLabel("Rating").selectOption("5");
+  await shelf.getByLabel("Favorite").check();
+  await shelf.getByLabel("Tags").fill("local, fixture");
+  await shelf.getByLabel("Collections").fill("Browser test");
+  await shelf.getByLabel("Review").fill("Synthetic local review");
+  await shelf.getByRole("button", { name: "Save personal details" }).click();
+  await expect(shelf.getByRole("status")).toContainText("this browser only");
+
+  await page.getByRole("tab", { name: "Reading Journal" }).click();
+  const journal = page.getByRole("region", { name: "Simulated reading journal" });
+  await journal.screenshot({ path: new URL("../docs/screenshots/nooir-reading-journal-mobile.png", import.meta.url).pathname, animations: "disabled" });
+  await expect(journal.getByText("Reading history")).toBeVisible();
+  await journal.getByRole("button", { name: "monthly" }).click();
+  const journalDownload = page.waitForEvent("download");
+  await journal.getByRole("button", { name: "Export journal JSON" }).click();
+  expect((await journalDownload).suggestedFilename()).toBe("nooir-demo-journal.json");
+
+  await page.getByRole("tab", { name: "Settings" }).click();
+  const settings = page.getByRole("region", { name: "Simulated reader settings" });
+  await settings.getByLabel("Font size").selectOption("3");
+  await settings.getByLabel("Interface theme").selectOption("4");
+  await settings.getByRole("button", { name: "Save settings locally" }).click();
+  await expect(settings.getByRole("status")).toContainText("locally");
+  expect(requests.some((url) => /192\.168\.|\.local\/(api|files)|\/api\/(book|stats|settings)/i.test(url))).toBe(false);
+});
+
+test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await openTools(page);
+  const handoff = page.getByLabel("Add output to simulated reader queue");
+  await expect(handoff).not.toBeChecked();
+  await handoff.check();
+  await page.locator("#converter-files").setInputFiles({
+    name: "synthetic-page.png", mimeType: "image/png",
+    buffer: await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)),
+  });
+  const downloadWait = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  expect((await downloadWait).suggestedFilename()).toBe("synthetic-page.xtch");
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li small")).toContainText("metadata-only reader simulation");
+  const transfers = page.getByRole("region", { name: "Simulated transfer queue" });
+  await expect(transfers).toContainText("synthetic-page.xtch");
+  await transfers.getByRole("button", { name: "Start" }).click();
+  await transfers.getByRole("button", { name: "Cancel" }).click();
+  await expect(transfers).toContainText("Cancelled");
+  await transfers.getByRole("button", { name: "Retry" }).click();
+  await transfers.getByRole("button", { name: "Start" }).click();
+  await expect(transfers).toContainText("Complete", { timeout: 5_000 });
+  await expect(transfers).toContainText("No file bytes were transmitted");
+  expect(requests.some((url) => /192\.168\.|\.local\/(api|files)|\/api\/upload/i.test(url))).toBe(false);
 });
 
 test("converts a local CBZ in the worker and inspects the finished XTC bytes", async ({ page }) => {

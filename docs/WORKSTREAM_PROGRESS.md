@@ -2,55 +2,69 @@
 
 **Updated:** 2026-12-05 UTC  
 **Branch:** `codex/nooir-tools-parity`  
-**Phase:** e-reader companion mocked file management and adapter implementation
+**Phase:** local-only e-reader companion expansion and secure transport proposal
 
-## Current task and unpublished work
+## Current task and development phase
 
-- Audited Folio Nooir, MihonNooir Send to Device, CrossPoint Reader, and CrossInk source. Pinned SHAs, API inventory, transfer behavior, browser limits, and firmware handoff needs are in [DEVICE_COMPANION_RESEARCH.md](DEVICE_COMPANION_RESEARCH.md).
-- Added a lazy-loaded Devices workspace with a shared profile/capability registry, locally saved reader addresses, explicit manual profile choice, and links to firmware-owned pages. The page states that it has not connected to or identified a reader.
-- Added a strictly synthetic adapter and sample status/file listing. It makes no network call; battery, storage, and capabilities shown there are labeled synthetic. Address validation rejects public IPs, public dotted hostnames, credentials, paths, HTTPS and arbitrary ports.
-- Added a synthetic file manager with a generated 5,000-book library, 50-row pages, case-insensitive search, name/size/type sorting, file/folder filters, multi-select, folder creation, rename, move and confirmed recursive delete. Filename collisions and unsafe paths are rejected. The UI caps rendered rows and keeps all sample operations in memory.
-- Added unit and Chromium checks for local address persistence, profile limits, fixture behavior and absence of device traffic. Fixed two lazy-loading/scroll sequencing issues in existing Chromium tests.
-- Updated generated mobile/desktop screenshots and validation notes. All device and book examples remain synthetic.
+Continue the official website roadmap independently of firmware implementation. The companion now has a shared capability-aware simulated reader API for Bookshelf, reader metadata and reading-state editing, browser-local personal details, Reading Journal/statistics, To-Do, reader settings and a mock transfer queue. Live device API calls and writes remain disabled.
 
-These changes are on the development branch only. The file workspace is a model and UI prototype, not a live file manager. No device request, upload/download, transfer queue, firmware write, resource distribution or public deployment was added.
+## Completed in this checkpoint
+
+- Expanded the mock device adapter into a shared reader API with typed Folio/CrossPoint/CrossInk capability profiles and fail-closed checks for every supported mock operation.
+- Added a 200-entry generated Bookshelf fixture with 40-entry pages, grid/list modes, search, status/collection filters and sorting. The UI renders only the current page; fixture book text and cover art are generated, with no copied book content.
+- Added separate forms for Folio-shaped title/author/synopsis metadata overrides and reading status, progress, start date and finish date. Device date keys remain timezone-free, `0` stays unset, and reading position, counters and daily aggregates survive partial edits. Progress reset is explicit and separately confirmed.
+- Added browser-local ratings, favorites, tags, collections and reviews. These fields are labeled as local overlays because the audited device API does not own them. Local highlights/notes and To-Do edits are synthetic; Reading Journal includes daily/weekly/monthly/yearly summaries, a calendar, reading history and JSON exports.
+- Added capability-labeled sample controls for Folio typography, theme, sleep-screen and status bar settings. Font and wallpaper file management is not represented as functional.
+- Added a shared transfer queue with progress, cancel, retry, interruption and collision rejection. No file bytes are persisted or sent; the mock creates a file metadata row only after simulated completion.
+- Added an opt-in Nooir Tools handoff to the same local transfer queue. The converted file remains available through the existing download/share path. The UI describes the handoff as metadata-only simulation.
+- Added [DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md](DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md), an owner-review proposal for secure transport, pairing, authenticated identity, versioned capabilities, privacy, bounded transfers and failure semantics. Linked it from [DEVICE_COMPANION_RESEARCH.md](DEVICE_COMPANION_RESEARCH.md); no firmware API was changed.
+- Captured generated mobile review screenshots for Bookshelf and Reading Journal. Existing device manager, Nooir Tools portrait/landscape and converter parity evidence was refreshed by the full Chromium run.
+- Updated the WebKit Playwright server command to bypass stale Vite process-lock records while retaining its fixed strict port.
 
 ## Latest validation
 
-- `npm run test:all`: passed — 58 Vitest tests, TypeScript/Vite production build, and 25 Chromium tests.
-- `npm run test:pwa`: passed — 1/1 Chromium lifecycle test for shell update, offline reopen and private-content exclusion.
-- `npm run test:hub-parity`: passed — 5/5 Kotlin/JS versus JVM geometry tests.
-- `npm run test:android-parity`: passed — 5/5 Robolectric Android golden tests.
+- `npm run test:all`: passed — **68 Vitest tests**, TypeScript/Vite build, and **27 Chromium browser tests**.
+- New Chromium checks pass for Bookshelf paging (200 generated entries), metadata/status/date and local-overlay edits, journal export, settings, no reader requests, and Nooir Tools conversion → simulated queue → cancellation → retry → completion.
+- `npm run test:pwa`: passed — 1 Chromium test for shell update, offline reopen and private-content exclusion.
+- `npm run test:hub-parity`: passed — 5/5 Kotlin/JS versus JVM geometry tests from pinned MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb`.
+- `npm run test:android-parity`: passed — 5/5 Android/Robolectric raster tests.
 - `VITE_BASE_PATH=/nooir-website/ npm run build`: passed for GitHub Pages path output.
-- The new device-workspace browser test confirms no requests to the saved reader address, HTTP device APIs or WebSocket are made.
-- Synthetic filesystem unit/browser coverage exercises 5,000 entries, 50/100-row page bounds, page navigation, filtering, sorting, create/rename/move/delete and collision/path rejection.
-- Android Bitmap/Canvas and Chromium still match exactly on the tested synthetic raster and recovery fixtures. Hub desktop Java2D differs by 99,102/384,000 pixels on its X4 fixture; the documented renderer comparison remains platform-specific.
-- Existing WebKit CI emulation passed in Actions run [47480664139](https://github.com/toshio2011/nooir-website/actions/runs/47480664139). It is not a physical iPhone result and predates this device-workspace checkpoint.
+- Full Chromium run still measures exact Android Bitmap/Canvas output parity: **0 / 384,000** page pixels differ. The pinned Hub desktop Java2D comparison remains platform-specific at **99,102 / 384,000** differing pixels (maximum shade difference 85); it is recorded separately and not described as Android parity.
+- Screenshots contain only generated data: [mobile Bookshelf](screenshots/nooir-bookshelf-mobile.png), [mobile Reading Journal](screenshots/nooir-reading-journal-mobile.png), [mobile device manager](screenshots/nooir-device-manager-mobile.png), [Nooir Tools portrait](screenshots/nooir-tools-mobile-portrait.png), and [Nooir Tools landscape](screenshots/nooir-tools-mobile-landscape.png). Existing Hub/Android raster and inner-panel recovery screenshots remain in the same directory.
+- Local `npm run test:webkit` could not launch because `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh` is missing. The earlier WebKit CI emulation run [47480664139](https://github.com/toshio2011/nooir-website/actions/runs/47480664139) passed before this companion checkpoint; it is not evidence for the latest code or a physical iPhone. A current supported-browser CI run is still needed.
 
-## Remaining roadmap items
+## Unpublished changes
 
-- **Devices and files:** finish mock transfer state, interruption/retry and stale-cache cases; build a shared local-book handoff from Nooir Tools. Implement real paginated file APIs, upload/download, transfer progress/cancellation and collision/overwrite rules only after an approved firmware trust and capability contract.
-- **Bookshelf and journal:** build synthetic fixtures and shared read models before wiring any Folio sidecar, reading-state, stats or To-Do API. Preserve device date keys, position, history and counters. Tags, collections, ratings, favorites and reviews are not present in the audited device API and must not be presented as device-persisted fields.
-- **Settings:** add only firmware settings that a versioned capability contract can verify; the current built-in UI links are the supported fallback.
-- **Nooir Tools:** continue broader Android recovery geometries and profile/settings combinations, image decoding and render parity, EPUB/CBZ writers, compression and full exported-file validation. Keep options that lack golden parity marked as prototypes.
-- **Mobile/PWA:** continue bounded-memory, stale/offline and interrupted-workflow handling and iOS WebKit CI coverage. Physical Android/iPhone acceptance is still separate.
-- **Resources and firmware:** reconcile C3 signing, trust, compatibility and provenance. Keep production catalog entries empty, flashing locked and first-install/recovery plans device-specific.
+At report time, this checkpoint is in the local worktree and has not yet been pushed. It includes the companion API/screens, Nooir Tools simulated handoff, contract proposal, updated test evidence and screenshots. No private archive, credential, real firmware image or copyrighted test book was added.
+
+## Remaining roadmap items and blockers
+
+- **Secure device communication:** the audited firmware APIs still use unauthenticated local HTTP and plain WebSocket. C3/master must review and accept the transport, pairing/trust-anchor ownership, revocation, identity proof and capability contract before the website can add any live read or write path. The hosted site continues to provide firmware-owned UI links as the manual fallback.
+- **Identity and compatibility:** Folio lacks a stable family field in the audited status response; CrossPoint and CrossInk share a `firmwareFamily` value. A selected profile, address or processor identity is not sufficient for compatibility.
+- **Real file management and transfers:** mock APIs cover paging and queue states only. Authenticated file browse, upload/download, retry, verification, overwrite and settings operations remain gated on the accepted contract and an emulator. The website has not sent a device request.
+- **Reading model:** actual Folio metadata override, reading state, stats and To-Do can only be connected after C3 accepts the API trust/versioning gates. Ratings, favorites, tags, collections, reviews and clippings remain local overlays unless their owner accepts a firmware model.
+- **Nooir Tools parity:** continue broader Hub image decode/resampling, panel recovery geometries, settings combinations, EPUB/PDF/CBZ writer, compression and complete exported-file validation work. Do not enable controls without golden parity.
+- **Mobile/PWA:** continue bounded-memory review for large libraries/conversions, interrupted workflows, update lifecycle and current iOS WebKit CI. Physical iPhone and physical reader acceptance are separate and unavailable in this workspace.
+- **Resources and firmware:** production resource catalog remains empty pending C3 package bytes/signatures/trust anchors and compatibility acceptance. Firmware flashing remains locked pending separate device-specific install/recovery approval. Public deployment remains disabled.
 
 ## Blockers and workspace issues
 
-- Hosted HTTPS cannot fetch Folio/CrossPoint/CrossInk's unauthenticated local HTTP APIs or `ws://` upload service. Broad CORS does not fix mixed-content blocking or provide authentication. UDP discovery is not available to website JavaScript.
-- The audited firmware web server has no authentication. Before direct device operations, C3/master must choose a browser-compatible transport and trust/pairing model, explicit origin policy, and versioned capability/identity schema. The current status response cannot distinguish CrossInk from CrossPoint; Folio does not expose a stable family field.
-- Physical reader and iPhone Safari testing are not available in this workspace. Local Playwright WebKit is still absent at `/tmp/nooir-playwright-browsers/webkit-2388/pw_run.sh`; prior download returned HTTP 403. Chromium and Android/Robolectric runners are available.
-- No C3 firmware changes are included. The firmware-side security and identity items are recorded for handoff in the research document.
+- Local WebKit browser download is unavailable in this workspace; the Playwright binary path above is absent. Earlier attempt to fetch the browser returned HTTP 403. The WebKit config now bypasses Vite's stale lock check, but local execution remains blocked by the absent binary.
+- The browser-based development run displays GitHub releases as unavailable (`Failed to fetch`) in this environment. Release discovery fails closed and manual BIN download remains independently gated by verified metadata.
+- No physical reader or iPhone Safari is available. Chromium/Robolectric validation does not establish physical-device acceptance.
+- Environment versions: Node 24 LTS, npm 11, Python 3.12 and Git. Dependency lockfile remains `package-lock.json`.
 
-## Dependencies, next steps and approval
+## Dependencies, next steps and decisions
 
-- **Pinned references:** Folio Nooir `ecdcecc6cb1e0ba13879494039ae4e7558a49900`; MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb`; CrossPoint `68d2bc00c167d9f02d485093dff67446fdb1e9c4`; CrossInk `d53849e1c620b7d600d9fe02b544fdf1534d4f51`.
-- **Cross-workstream contracts:** C3 AssetCatalog `198e4f7a31742481584e4f0c8cdf2850325e514a`; device-aware OTA contract `f3003eb9acda7989ea0ed58388a0a69155474937`; master coordination `40c627b93a5b9da4056b15c3af9bbfd85290d82d`.
-- **Next implementation:** add mocked transfer progress/cancellation/retry and stale-listing fixtures; connect Nooir Tools to a local simulated destination. Continue reading models and conversion work independently of firmware security planning.
-- **Approval required later:** public deployment and physical firmware writes remain separately gated. C3/master acceptance is required before enabling any live device API or write path; production resources also await the signed package/catalog acceptance gates.
+- **C3/master review requested:** choose the secure browser transport path; define pairing, key/trust lifecycle, identity claims, API schema/version, per-operation capabilities and transfer acknowledgement semantics. Review the proposal before any firmware-side work.
+- **C3/resource workstream:** keep the accepted AssetCatalog contract in view; no production catalog entries or direct install are added here.
+- **Next website work:** add a mock server for the accepted transport contract, then verify unknown identity, invalid/expired/revoked pairing, missing capability, stale revisions, partial transfer, collision, disconnect and retry. Continue BookTools/Hub parity and browser performance work in parallel.
+- **Approval requested from user now:** none. Public deployment and physical firmware writes remain separately gated under the existing approvals.
 
-## Evidence
+## Source references
 
-- New mobile device workspace review: [nooir-device-manager-mobile.png](screenshots/nooir-device-manager-mobile.png).
-- Refreshed screenshot set and test logs are tracked with this development checkpoint. Device mock, screenshot and conversion fixtures contain no real device response, private book or credential.
+- Folio Nooir `ecdcecc6cb1e0ba13879494039ae4e7558a49900`
+- MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb`
+- CrossPoint `68d2bc00c167d9f02d485093dff67446fdb1e9c4`
+- CrossInk `d53849e1c620b7d600d9fe02b544fdf1534d4f51`
+- C3 AssetCatalog `198e4f7a31742481584e4f0c8cdf2850325e514a`

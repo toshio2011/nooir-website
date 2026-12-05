@@ -37,6 +37,8 @@ The website's shared profile registry, local address book, firmware-page links a
 
 ## C3 / master integration needed before live browser management
 
+The website's proposed transport, pairing, identity, capability and operation-safety contract is documented separately in [DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md](DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md). It is a request for C3/master review, not an accepted firmware API or a website implementation.
+
 The development branch records this handoff for the device/API owner:
 
 1. Choose a browser-compatible trust/transport plan for a hosted HTTPS PWA to a local, resource-constrained reader. Resolve HTTP mixed content, origin restrictions, local-network permission prompts, iOS Safari, and authentication together; a permissive CORS header alone is not a security plan.

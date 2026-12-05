@@ -1,5 +1,10 @@
 export type FirmwareProfileId = "folio-nooir" | "crosspoint" | "crossink" | "unknown";
 
+export type DeviceCapability =
+  | "status.read" | "files.read" | "files.write" | "library.recent.read" | "book.metadata.override"
+  | "reading.state.update" | "reading.stats.read" | "reading.stats.export" | "todo.read" | "todo.write"
+  | "settings.read" | "settings.write" | "fonts.read" | "fonts.write" | "statusbar.settings" | "firmware.ui.open";
+
 export type FirmwarePage = {
   label: string;
   path: string;
@@ -9,6 +14,7 @@ export type FirmwareProfile = {
   id: FirmwareProfileId;
   label: string;
   statusIdentity: string;
+  capabilities: readonly DeviceCapability[];
   pages: readonly FirmwarePage[];
   knownCapabilities: readonly string[];
   limitation: string;
@@ -19,6 +25,7 @@ export const firmwareProfiles: readonly FirmwareProfile[] = [
     id: "folio-nooir",
     label: "Folio Nooir",
     statusIdentity: "Current status response omits a stable firmwareFamily field; selecting this profile does not identify the running firmware.",
+    capabilities: ["status.read", "files.read", "files.write", "library.recent.read", "book.metadata.override", "reading.state.update", "reading.stats.read", "reading.stats.export", "todo.read", "todo.write", "settings.read", "settings.write", "fonts.read", "fonts.write"],
     pages: [
       { label: "Files", path: "/files" }, { label: "Bookshelf", path: "/library" },
       { label: "Reading stats", path: "/stats" }, { label: "Settings", path: "/settings" },
@@ -31,6 +38,7 @@ export const firmwareProfiles: readonly FirmwareProfile[] = [
     id: "crosspoint",
     label: "CrossPoint Reader",
     statusIdentity: "Status may report firmwareFamily=crosspoint; this is a protocol hint, not authenticated hardware identity.",
+    capabilities: ["status.read", "files.read", "files.write", "settings.read", "settings.write", "fonts.read", "fonts.write"],
     pages: [{ label: "Files", path: "/files" }, { label: "Settings", path: "/settings" }, { label: "Fonts", path: "/fonts" }],
     knownCapabilities: ["Files and WebDAV", "Reader settings, Wi-Fi and OPDS", "Fonts and WebSocket file upload"],
     limitation: "No matching Folio bookshelf, journal or book-metadata API was found in the audited web-server routes.",
@@ -39,6 +47,7 @@ export const firmwareProfiles: readonly FirmwareProfile[] = [
     id: "crossink",
     label: "CrossInk",
     statusIdentity: "Audited source also reports firmwareFamily=crosspoint; the status field does not distinguish CrossInk from CrossPoint.",
+    capabilities: ["status.read", "files.read", "files.write", "settings.read", "settings.write", "fonts.read", "fonts.write", "statusbar.settings"],
     pages: [{ label: "Files", path: "/files" }, { label: "Settings", path: "/settings" }, { label: "Fonts", path: "/fonts" }],
     knownCapabilities: ["Files and WebDAV", "Reader settings and status-bar settings", "Fonts and WebSocket file upload"],
     limitation: "No matching Folio bookshelf, journal or book-metadata API was found in the audited web-server routes.",
@@ -47,6 +56,7 @@ export const firmwareProfiles: readonly FirmwareProfile[] = [
     id: "unknown",
     label: "Other / not sure",
     statusIdentity: "Unknown. Do not infer firmware or device identity from a processor name or a user-selected profile.",
+    capabilities: ["firmware.ui.open"],
     pages: [{ label: "Device home", path: "/" }],
     knownCapabilities: ["Firmware-owned web UI, if available"],
     limitation: "Only open a device address shown by the reader and inspect its own interface.",
@@ -169,12 +179,13 @@ export type DeviceSnapshot = {
   batteryPercent: number;
   storageTotalBytes: number;
   storageFreeBytes: number;
-  capabilities: readonly string[];
+  capabilities: readonly DeviceCapability[];
 };
 
 export interface DeviceAdapter {
   readonly id: string;
   readonly profileId: FirmwareProfileId;
+  readonly capabilities: readonly DeviceCapability[];
   connect(): Promise<DeviceSnapshot>;
   listFiles(path: string): Promise<readonly DeviceFileEntry[]>;
 }
@@ -183,6 +194,7 @@ export interface DeviceAdapter {
 export const demoDeviceAdapter: DeviceAdapter = {
   id: "synthetic-reader-demo",
   profileId: "folio-nooir",
+  capabilities: firmwareProfiles[0]!.capabilities,
   async connect() {
     await Promise.resolve();
     return {
@@ -195,7 +207,7 @@ export const demoDeviceAdapter: DeviceAdapter = {
       batteryPercent: 73,
       storageTotalBytes: 8 * 1024 * 1024 * 1024,
       storageFreeBytes: 5 * 1024 * 1024 * 1024,
-      capabilities: ["status.read", "files.list", "files.transfer", "bookshelf.read", "book.metadata", "reading.stats"],
+      capabilities: firmwareProfiles[0]!.capabilities,
     };
   },
   async listFiles(path) {

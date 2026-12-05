@@ -1,0 +1,527 @@
+import {
+  firmwareProfiles,
+  type DeviceCapability,
+  type DeviceSnapshot,
+  type FirmwareProfileId,
+} from "./deviceConnection";
+import { MockFileSystem } from "./mockFileSystem";
+
+export type ReadingStatus = "New" | "Reading" | "On Hold" | "Finished";
+export type DeviceDateKey = number;
+export type BookSort = "title" | "author" | "progress" | "rating";
+export type StatsPeriod = "daily" | "weekly" | "monthly" | "yearly";
+
+export type MockBook = {
+  path: string;
+  title: string;
+  author: string;
+  synopsis: string;
+  status: ReadingStatus;
+  progress: number;
+  startDate: DeviceDateKey;
+  finishDate: DeviceDateKey;
+  rating: number | null;
+  favorite: boolean;
+  tags: string[];
+  collections: string[];
+  review: string;
+  currentPage: number;
+  totalPages: number;
+  readingSeconds: number;
+  sessions: number;
+  pagesTurned: number;
+  lastOpenedDate: DeviceDateKey;
+  coverTone: number;
+};
+
+export type BookMetadataPatch = Partial<Pick<MockBook, "title" | "author" | "synopsis">>;
+export type ReadingStatePatch = Partial<Pick<MockBook, "status" | "progress" | "startDate" | "finishDate">>;
+export type PersonalBookPatch = Partial<Pick<MockBook, "rating" | "favorite" | "tags" | "collections" | "review">>;
+
+export type ReadingDay = { date: DeviceDateKey; seconds: number; sessions: number; pages: number };
+export type ReadingClip = { id: string; bookPath: string; quote: string; note: string; date: DeviceDateKey; page: number };
+export type MockTodo = { id: string; title: string; done: boolean; priority: number };
+
+export type MockReaderSettings = {
+  uiTheme: number;
+  fontFamily: number;
+  fontSize: number;
+  sleepScreen: number;
+  statusBarBattery: boolean;
+  statusBarBookProgressPercentage: boolean;
+  statusBarClock: number;
+};
+
+export type TransferState = "Queued" | "Transferring" | "Complete" | "Cancelled" | "Interrupted" | "Error";
+export type MockTransfer = {
+  id: string;
+  name: string;
+  sizeBytes: number;
+  destination: string;
+  state: TransferState;
+  progress: number;
+  attempts: number;
+  message: string;
+};
+
+export type BookPage = { books: readonly MockBook[]; total: number; page: number; pageSize: number };
+export type StatsSummary = {
+  period: StatsPeriod;
+  date: DeviceDateKey;
+  seconds: number;
+  sessions: number;
+  pages: number;
+  activeDays: number;
+  currentStreak: number;
+  longestStreak: number;
+  booksStarted: number;
+  booksFinished: number;
+  days: readonly ReadingDay[];
+};
+
+export const MOCK_READER_STORAGE_KEY = "nooir-reader-companion-demo-v2";
+export const MOCK_READER_TODAY = 20261205;
+export const MAX_BOOK_PAGE_SIZE = 100;
+export const MOCK_BOOKSHELF_PAGE_SIZE = 40;
+const MAX_MOCK_BOOKS = 500;
+const datePattern = /^(\d{4})(\d{2})(\d{2})$/;
+type StorageLike = Pick<Storage, "getItem" | "setItem" | "removeItem">;
+
+type PersistedDemoState = {
+  version: 2;
+  books: MockBook[];
+  days: ReadingDay[];
+  clips: ReadingClip[];
+  todos: MockTodo[];
+  settings: MockReaderSettings;
+};
+
+const defaultBooks: MockBook[] = [
+  {
+    path: "/Books/Synthetic Sample.epub", title: "A Field Note", author: "M. Hart",
+    synopsis: "A generated sample book for exercising the reader companion. It contains no copied text.",
+    status: "Reading", progress: 68, startDate: 20261202, finishDate: 0,
+    rating: 4, favorite: true, tags: ["sample", "essay"], collections: ["Field Notes"],
+    review: "A synthetic review used for interface testing.", currentPage: 48, totalPages: 72,
+    readingSeconds: 4200, sessions: 3, pagesTurned: 48, lastOpenedDate: 20261205, coverTone: 1,
+  },
+  {
+    path: "/Books/Large sample collection/Synthetic book 00001.epub", title: "The Quiet Orchard", author: "A. Rowan",
+    synopsis: "Generated fixture metadata for status and date editing.", status: "Finished", progress: 100,
+    startDate: 20261129, finishDate: 20261201, rating: 5, favorite: false,
+    tags: ["fiction"], collections: ["Seasonal"], review: "Finished in the mock reader.",
+    currentPage: 120, totalPages: 120, readingSeconds: 7200, sessions: 5, pagesTurned: 120, lastOpenedDate: 20261201, coverTone: 2,
+  },
+  {
+    path: "/Books/Large sample collection/Synthetic book 00002.epub", title: "Lines on the Shore", author: "J. Vale",
+    synopsis: "A second generated entry.", status: "On Hold", progress: 31, startDate: 20261203, finishDate: 0,
+    rating: null, favorite: true, tags: ["travel"], collections: ["Field Notes"], review: "",
+    currentPage: 22, totalPages: 70, readingSeconds: 1100, sessions: 1, pagesTurned: 22, lastOpenedDate: 20261204, coverTone: 3,
+  },
+  ...Array.from({ length: 5 }, (_, index): MockBook => ({
+    path: `/Books/Large sample collection/Synthetic book ${String(index + 3).padStart(5, "0")}.epub`,
+    title: ["Paper Constellations", "A Small Weather", "River Index", "Northbound Rooms", "Garden Arithmetic"][index]!,
+    author: ["N. Wren", "S. Bell", "T. Moss", "P. North", "R. Cline"][index]!, synopsis: "Generated demo metadata.",
+    status: index === 0 ? "New" : "Reading", progress: index === 0 ? 0 : 12 + index * 8,
+    startDate: index === 0 ? 0 : 20261204, finishDate: 0, rating: null, favorite: false,
+    tags: [], collections: [], review: "", currentPage: index === 0 ? 0 : 4 + index, totalPages: 48 + index * 8,
+    readingSeconds: index === 0 ? 0 : 600 * index, sessions: index === 0 ? 0 : index,
+    pagesTurned: index === 0 ? 0 : 4 + index, lastOpenedDate: index === 0 ? 0 : 20261204, coverTone: (index % 4) + 1,
+  })),
+  ...Array.from({ length: 192 }, (_, index): MockBook => {
+    const sequence = index + 1;
+    const status = (sequence % 9 === 0 ? "Finished" : sequence % 7 === 0 ? "On Hold" : sequence % 4 === 0 ? "New" : "Reading") as ReadingStatus;
+    const progress = status === "Finished" ? 100 : status === "New" ? 0 : sequence % 88;
+    const path = `/Books/Generated shelf/Synthetic volume ${String(sequence).padStart(4, "0")}.epub`;
+    return {
+      path, title: `Synthetic volume ${String(sequence).padStart(4, "0")}`, author: `Sample author ${String(sequence % 37 + 1).padStart(2, "0")}`,
+      synopsis: "Generated metadata only. No book text or cover is included.", status, progress,
+      startDate: status === "New" ? 0 : 20261201 + sequence % 4, finishDate: status === "Finished" ? 20261201 + sequence % 4 : 0,
+      rating: sequence % 5 === 0 ? sequence % 5 + 1 : null, favorite: sequence % 13 === 0,
+      tags: ["synthetic"], collections: ["Generated Shelf"], review: "",
+      currentPage: progress === 0 ? 0 : Math.floor(progress * 1.2), totalPages: 120,
+      readingSeconds: sequence % 6 === 0 ? sequence * 60 : 0, sessions: sequence % 6 === 0 ? 1 : 0,
+      pagesTurned: progress === 0 ? 0 : Math.floor(progress * 1.2), lastOpenedDate: status === "New" ? 0 : 20261205,
+      coverTone: (sequence % 4) + 1,
+    };
+  }),
+];
+
+const defaultDays: ReadingDay[] = [
+  { date: 20261130, seconds: 900, sessions: 1, pages: 7 },
+  { date: 20261201, seconds: 1800, sessions: 1, pages: 15 },
+  { date: 20261202, seconds: 2400, sessions: 2, pages: 20 },
+  { date: 20261204, seconds: 1200, sessions: 1, pages: 10 },
+  { date: 20261205, seconds: 900, sessions: 1, pages: 8 },
+];
+
+const defaultClips: ReadingClip[] = [
+  { id: "clip-001", bookPath: defaultBooks[0]!.path, quote: "The afternoon stayed open like a page.", note: "Generated highlight for testing.", date: 20261204, page: 31 },
+  { id: "clip-002", bookPath: defaultBooks[1]!.path, quote: "A place is also a way of remembering.", note: "", date: 20261201, page: 88 },
+];
+
+const defaultTodos: MockTodo[] = [
+  { id: "todo-001", title: "Read the next chapter", done: false, priority: 1 },
+  { id: "todo-002", title: "Review saved highlights", done: true, priority: 0 },
+];
+
+const defaultSettings: MockReaderSettings = {
+  uiTheme: 4, fontFamily: 0, fontSize: 2, sleepScreen: 8,
+  statusBarBattery: true, statusBarBookProgressPercentage: true, statusBarClock: 1,
+};
+
+function copy<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
+
+function seedState(): PersistedDemoState {
+  return { version: 2, books: copy(defaultBooks), days: copy(defaultDays), clips: copy(defaultClips), todos: copy(defaultTodos), settings: { ...defaultSettings } };
+}
+
+function validDateKey(value: number): boolean {
+  if (!Number.isInteger(value) || value < 10101 || value > 99991231) return false;
+  const match = String(value).padStart(8, "0").match(datePattern);
+  if (!match) return false;
+  const [, year, month, day] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return date.getUTCFullYear() === Number(year) && date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
+}
+
+export function deviceDateKeyFromInput(value: string): DeviceDateKey {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Choose a valid calendar date.");
+  const key = Number(value.replaceAll("-", ""));
+  if (!validDateKey(key)) throw new Error("Choose a valid calendar date.");
+  return key;
+}
+
+export function inputDateFromDeviceKey(key: DeviceDateKey): string {
+  if (key === 0) return "";
+  if (!validDateKey(key)) return "";
+  const value = String(key).padStart(8, "0");
+  return `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}`;
+}
+
+function dateOrdinal(key: DeviceDateKey): number {
+  if (!validDateKey(key)) return -1;
+  const value = String(key).padStart(8, "0");
+  return Date.UTC(Number(value.slice(0, 4)), Number(value.slice(4, 6)) - 1, Number(value.slice(6, 8))) / 86_400_000;
+}
+
+function statusRank(status: ReadingStatus): number { return ["New", "Reading", "On Hold", "Finished"].indexOf(status); }
+
+export class MockReaderApi {
+  readonly id = "mock-reader-api";
+  readonly profileId: FirmwareProfileId = "folio-nooir";
+  readonly capabilities: readonly DeviceCapability[] = firmwareProfiles.find((profile) => profile.id === this.profileId)!.capabilities;
+  readonly files: MockFileSystem;
+  private state: PersistedDemoState;
+  private readonly storage?: StorageLike;
+  private readonly listeners = new Set<() => void>();
+  private revision = 0;
+  private transferJobs: MockTransfer[] = [];
+  private activeTransferId: string | null = null;
+
+  constructor(storage?: StorageLike, syntheticBookCount = 5000) {
+    this.storage = storage;
+    this.files = new MockFileSystem(syntheticBookCount);
+    this.state = this.loadState();
+  }
+
+  hasCapability(capability: DeviceCapability): boolean { return this.capabilities.includes(capability); }
+  subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
+  getRevision = (): number => this.revision;
+
+  async connect(): Promise<DeviceSnapshot> {
+    const profile = firmwareProfiles.find((item) => item.id === this.profileId)!;
+    return {
+      simulated: true, label: "Synthetic Folio Nooir X4 reader", firmwareVersion: "1.6.x · synthetic",
+      hardware: "XTEINK X4 · demo fixture", network: "Demo network · no device connection", rssiDbm: -48,
+      batteryPercent: 73, storageTotalBytes: 8 * 1024 ** 3, storageFreeBytes: 5 * 1024 ** 3,
+      capabilities: profile.capabilities,
+    };
+  }
+
+  async listFiles(path: string) { return this.files.list(path).entries; }
+
+  listBooks(options: { page?: number; pageSize?: number; query?: string; status?: ReadingStatus | "all"; collection?: string; sort?: BookSort } = {}): BookPage {
+    this.require("library.recent.read");
+    const pageSize = Math.max(1, Math.min(MAX_BOOK_PAGE_SIZE, Math.floor(options.pageSize ?? 50)));
+    const page = Math.max(0, Math.floor(options.page ?? 0));
+    const query = options.query?.trim().toLocaleLowerCase() ?? "";
+    const books = this.state.books.filter((book) => {
+      if (options.status && options.status !== "all" && book.status !== options.status) return false;
+      if (options.collection && options.collection !== "all" && !book.collections.includes(options.collection)) return false;
+      return !query || `${book.title} ${book.author} ${book.tags.join(" ")}`.toLocaleLowerCase().includes(query);
+    }).sort((left, right) => {
+      const order = options.sort ?? "title";
+      let compared = order === "progress" ? left.progress - right.progress
+        : order === "rating" ? (left.rating ?? 0) - (right.rating ?? 0)
+          : order === "author" ? left.author.localeCompare(right.author)
+            : left.title.localeCompare(right.title, undefined, { sensitivity: "base" });
+      if (compared === 0) compared = left.path.localeCompare(right.path);
+      return compared;
+    });
+    return { books: copy(books.slice(page * pageSize, (page + 1) * pageSize)), total: books.length, page, pageSize };
+  }
+
+  getBook(path: string): MockBook | undefined {
+    this.require("library.recent.read");
+    const book = this.state.books.find((item) => item.path === path);
+    return book ? copy(book) : undefined;
+  }
+
+  updateBookMetadata(path: string, patch: BookMetadataPatch): MockBook {
+    this.require("book.metadata.override");
+    const book = this.requireBook(path);
+    if (patch.title !== undefined) book.title = this.text(patch.title, 160, "Title");
+    if (patch.author !== undefined) book.author = this.text(patch.author, 120, "Author", true);
+    if (patch.synopsis !== undefined) book.synopsis = this.text(patch.synopsis, 2000, "Synopsis", true);
+    this.persistAndNotify();
+    return copy(book);
+  }
+
+  updateReadingState(path: string, patch: ReadingStatePatch): MockBook {
+    this.require("reading.state.update");
+    const book = this.requireBook(path);
+    if (patch.progress !== undefined && (!Number.isInteger(patch.progress) || patch.progress < 0 || patch.progress > 100)) throw new Error("Progress must be from 0 to 100.");
+    if (patch.startDate !== undefined && patch.startDate !== 0 && !validDateKey(patch.startDate)) throw new Error("Start date is invalid.");
+    if (patch.finishDate !== undefined && patch.finishDate !== 0 && !validDateKey(patch.finishDate)) throw new Error("Finish date is invalid.");
+    if (patch.status !== undefined && !["New", "Reading", "On Hold", "Finished"].includes(patch.status)) throw new Error("Choose a supported reading status.");
+    Object.assign(book, patch);
+    if (book.progress >= 100 || book.status === "Finished") { book.progress = 100; book.status = "Finished"; }
+    this.persistAndNotify();
+    return copy(book);
+  }
+
+  updatePersonalBookDetails(path: string, patch: PersonalBookPatch): MockBook {
+    const book = this.requireBook(path);
+    if (patch.rating !== undefined && patch.rating !== null && (!Number.isInteger(patch.rating) || patch.rating < 1 || patch.rating > 5)) throw new Error("Rating must be between one and five stars.");
+    if (patch.favorite !== undefined) book.favorite = Boolean(patch.favorite);
+    if (patch.rating !== undefined) book.rating = patch.rating;
+    if (patch.tags !== undefined) book.tags = this.listText(patch.tags, 20, 40, "Tags");
+    if (patch.collections !== undefined) book.collections = this.listText(patch.collections, 20, 80, "Collections");
+    if (patch.review !== undefined) book.review = this.text(patch.review, 2000, "Review", true);
+    this.persistAndNotify();
+    return copy(book);
+  }
+
+  resetReadingProgress(path: string): MockBook {
+    this.require("reading.state.update");
+    const book = this.requireBook(path);
+    book.status = "New"; book.progress = 0; book.startDate = 0; book.finishDate = 0;
+    book.currentPage = 0; book.readingSeconds = 0; book.sessions = 0; book.pagesTurned = 0; book.lastOpenedDate = 0;
+    // Daily journal aggregates are a separate store and intentionally survive this explicit per-book reset.
+    this.persistAndNotify();
+    return copy(book);
+  }
+
+  collections(): string[] { return [...new Set(this.state.books.flatMap((book) => book.collections))].sort(); }
+
+  listDays(): ReadingDay[] {
+    this.require("reading.stats.read");
+    return copy(this.state.days.slice(-90).sort((a, b) => a.date - b.date));
+  }
+
+  stats(period: StatsPeriod, date = MOCK_READER_TODAY): StatsSummary {
+    this.require("reading.stats.read");
+    if (!validDateKey(date)) throw new Error("Statistics date is invalid.");
+    const selected = String(date).padStart(8, "0");
+    const selectedOrdinal = dateOrdinal(date);
+    const days = this.state.days.filter((day) => {
+      if (!validDateKey(day.date)) return false;
+      const key = String(day.date).padStart(8, "0");
+      if (period === "daily") return day.date === date;
+      if (period === "weekly") return dateOrdinal(day.date) >= selectedOrdinal - 6 && dateOrdinal(day.date) <= selectedOrdinal;
+      if (period === "monthly") return key.slice(0, 6) === selected.slice(0, 6);
+      return key.slice(0, 4) === selected.slice(0, 4);
+    }).sort((a, b) => a.date - b.date);
+    const active = new Set(this.state.days.filter((day) => validDateKey(day.date) && day.seconds > 0).map((day) => dateOrdinal(day.date)));
+    const ordered = [...active].sort((a, b) => a - b);
+    let longestStreak = 0, run = 0, prior = -2;
+    for (const ordinal of ordered) { run = ordinal === prior + 1 ? run + 1 : 1; longestStreak = Math.max(longestStreak, run); prior = ordinal; }
+    let currentStreak = 0;
+    for (let ordinal = selectedOrdinal; active.has(ordinal); ordinal--) currentStreak++;
+    const seconds = days.reduce((sum, day) => sum + day.seconds, 0);
+    const sessions = days.reduce((sum, day) => sum + day.sessions, 0);
+    const pages = days.reduce((sum, day) => sum + day.pages, 0);
+    return {
+      period, date, seconds, sessions, pages, activeDays: days.filter((day) => day.seconds > 0).length,
+      currentStreak, longestStreak,
+      booksStarted: this.state.books.filter((book) => book.startDate !== 0 || book.progress > 0 || book.sessions > 0).length,
+      booksFinished: this.state.books.filter((book) => book.status === "Finished" || book.progress >= 100).length,
+      days: copy(days),
+    };
+  }
+
+  calendar(endDate = MOCK_READER_TODAY, count = 35): Array<ReadingDay & { intensity: number }> {
+    this.require("reading.stats.read");
+    if (!validDateKey(endDate)) throw new Error("Calendar date is invalid.");
+    const end = dateOrdinal(endDate);
+    const byDate = new Map(this.state.days.map((day) => [dateOrdinal(day.date), day]));
+    return Array.from({ length: Math.min(180, Math.max(1, Math.floor(count))) }, (_, index) => {
+      const ordinal = end - (Math.min(180, Math.max(1, Math.floor(count))) - index - 1);
+      const date = new Date(ordinal * 86_400_000);
+      const key = date.getUTCFullYear() * 10000 + (date.getUTCMonth() + 1) * 100 + date.getUTCDate();
+      const day = byDate.get(ordinal);
+      return { date: key, seconds: day?.seconds ?? 0, sessions: day?.sessions ?? 0, pages: day?.pages ?? 0, intensity: Math.min(4, Math.ceil((day?.seconds ?? 0) / 1800)) };
+    });
+  }
+
+  clips(): ReadingClip[] { this.require("reading.stats.read"); return copy(this.state.clips); }
+
+  addPersonalNote(input: { bookPath: string; quote: string; note: string; date?: DeviceDateKey; page: number }): ReadingClip {
+    this.require("reading.stats.read");
+    this.requireBook(input.bookPath);
+    if (!Number.isInteger(input.page) || input.page < 0 || input.page > 100_000) throw new Error("Page number is invalid.");
+    const entry: ReadingClip = {
+      id: crypto.randomUUID(), bookPath: input.bookPath, quote: this.text(input.quote, 500, "Highlight"),
+      note: this.text(input.note, 1000, "Note", true), date: input.date ?? MOCK_READER_TODAY, page: input.page,
+    };
+    if (!validDateKey(entry.date)) throw new Error("Note date is invalid.");
+    this.state.clips = [...this.state.clips, entry].slice(-500);
+    this.persistAndNotify();
+    return copy(entry);
+  }
+
+  todos(): MockTodo[] { this.require("todo.read"); return copy(this.state.todos); }
+  addTodo(title: string): MockTodo {
+    this.require("todo.write");
+    const task = { id: crypto.randomUUID(), title: this.text(title, 120, "Task"), done: false, priority: 0 };
+    this.state.todos = [...this.state.todos, task].slice(-100);
+    this.persistAndNotify();
+    return copy(task);
+  }
+  toggleTodo(id: string): void { this.require("todo.write"); const item = this.state.todos.find((todo) => todo.id === id); if (!item) throw new Error("Task is no longer available."); item.done = !item.done; this.persistAndNotify(); }
+  deleteTodo(id: string): void { this.require("todo.write"); this.state.todos = this.state.todos.filter((todo) => todo.id !== id); this.persistAndNotify(); }
+
+  getSettings(): MockReaderSettings { this.require("settings.read"); return { ...this.state.settings }; }
+  updateSettings(patch: Partial<MockReaderSettings>): MockReaderSettings {
+    this.require("settings.write");
+    const next = { ...this.state.settings, ...patch };
+    if (!Number.isInteger(next.uiTheme) || next.uiTheme < 0 || next.uiTheme > 5 || !Number.isInteger(next.fontFamily) || next.fontFamily < 0 || next.fontFamily > 1 || !Number.isInteger(next.fontSize) || next.fontSize < 0 || next.fontSize > 3 || !Number.isInteger(next.sleepScreen) || next.sleepScreen < 0 || next.sleepScreen > 11 || !Number.isInteger(next.statusBarClock) || next.statusBarClock < 0 || next.statusBarClock > 2) throw new Error("Choose an available reader setting value.");
+    this.state.settings = next;
+    this.persistAndNotify();
+    return { ...next };
+  }
+
+  enqueueTransfer(name: string, sizeBytes: number, destination = "/Books"): MockTransfer {
+    this.require("files.write");
+    const safeName = this.text(name, 180, "Filename");
+    if (safeName.includes("/") || safeName.includes("\\")) throw new Error("Use a filename without a folder path.");
+    if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || sizeBytes > 512 * 1024 * 1024) throw new Error("The simulated transfer is outside the 512 MiB session limit.");
+    if (!this.files.get(destination)?.directory) throw new Error("Choose an available destination folder.");
+    const job: MockTransfer = {
+      id: crypto.randomUUID(), name: safeName, sizeBytes, destination, state: "Queued", progress: 0, attempts: 0,
+      message: "Waiting in the local simulation; no file bytes have been sent.",
+    };
+    this.transferJobs = [...this.transferJobs, job].slice(-30);
+    this.notify();
+    return copy(job);
+  }
+
+  transfers(): MockTransfer[] { return copy(this.transferJobs); }
+  startTransfer(id: string): MockTransfer {
+    const job = this.requireTransfer(id);
+    if (this.activeTransferId && this.activeTransferId !== id) throw new Error("The simulated reader handles one transfer at a time.");
+    if (job.state !== "Queued") throw new Error("Only queued transfers can start.");
+    this.activeTransferId = id;
+    job.state = "Transferring"; job.progress = 0; job.attempts++;
+    job.message = "Simulated local transfer in progress. No device is connected.";
+    this.notify();
+    return copy(job);
+  }
+  advanceTransfer(id: string, amount = 0.2): MockTransfer {
+    const job = this.requireTransfer(id);
+    if (job.state !== "Transferring" || this.activeTransferId !== id) throw new Error("The transfer is not active.");
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 1) throw new Error("Transfer progress increment is invalid.");
+    job.progress = Math.min(1, job.progress + amount);
+    if (job.progress >= 1) {
+      try {
+        this.files.addFile(job.destination, job.name, job.sizeBytes);
+        job.state = "Complete"; job.message = "Added a simulated file entry. No file bytes were transmitted.";
+      } catch (error) { job.state = "Error"; job.message = error instanceof Error ? error.message : "Simulated transfer failed."; }
+      this.activeTransferId = null;
+    }
+    this.notify();
+    return copy(job);
+  }
+  cancelTransfer(id: string): MockTransfer {
+    const job = this.requireTransfer(id);
+    if (job.state !== "Transferring") throw new Error("Only an active transfer can be cancelled.");
+    job.state = "Cancelled"; job.message = "Cancelled in simulation; no partial file was created."; this.activeTransferId = null; this.notify();
+    return copy(job);
+  }
+  retryTransfer(id: string): MockTransfer {
+    const job = this.requireTransfer(id);
+    if (job.state !== "Cancelled" && job.state !== "Interrupted" && job.state !== "Error") throw new Error("Only a cancelled or failed transfer can be retried.");
+    job.state = "Queued"; job.progress = 0; job.message = "Ready to retry in the local simulation."; this.notify();
+    return copy(job);
+  }
+  interruptTransfer(id: string): MockTransfer {
+    const job = this.requireTransfer(id);
+    if (job.state !== "Transferring") throw new Error("Only an active transfer can be interrupted.");
+    job.state = "Interrupted"; job.message = "View closed before completion; simulated partial file was discarded.";
+    this.activeTransferId = null; this.notify(); return copy(job);
+  }
+
+  exportStatistics(period: StatsPeriod = "yearly"): Blob {
+    this.require("reading.stats.export");
+    return new Blob([JSON.stringify({ source: "synthetic-demo", generatedAt: new Date().toISOString(), stats: this.stats(period) }, null, 2)], { type: "application/json" });
+  }
+  exportJournal(): Blob {
+    this.require("reading.stats.export");
+    return new Blob([JSON.stringify({ source: "synthetic-demo", generatedAt: new Date().toISOString(), books: this.state.books, days: this.state.days, clips: this.state.clips, todos: this.state.todos }, null, 2)], { type: "application/json" });
+  }
+
+  clearLocalData(): void {
+    this.state = seedState();
+    this.transferJobs = [];
+    this.activeTransferId = null;
+    try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); } catch { /* Storage can be unavailable in private mode. */ }
+    this.notify();
+  }
+
+  private loadState(): PersistedDemoState {
+    if (!this.storage) return seedState();
+    try {
+      const parsed: unknown = JSON.parse(this.storage.getItem(MOCK_READER_STORAGE_KEY) ?? "null");
+      if (!parsed || typeof parsed !== "object" || (parsed as PersistedDemoState).version !== 2) return seedState();
+      const candidate = parsed as Partial<PersistedDemoState>;
+      if (!Array.isArray(candidate.books) || candidate.books.length > MAX_MOCK_BOOKS || !Array.isArray(candidate.days) || candidate.days.length > 730 || !Array.isArray(candidate.clips) || candidate.clips.length > 500 || !Array.isArray(candidate.todos) || candidate.todos.length > 100 || !candidate.settings) return seedState();
+      const seed = seedState();
+      return { version: 2, books: copy(candidate.books), days: copy(candidate.days), clips: copy(candidate.clips), todos: copy(candidate.todos), settings: { ...seed.settings, ...candidate.settings } };
+    } catch { return seedState(); }
+  }
+
+  private persistAndNotify(): void {
+    try { this.storage?.setItem(MOCK_READER_STORAGE_KEY, JSON.stringify(this.state)); }
+    catch { this.notify(); throw new Error("The browser could not save this mock reader data locally."); }
+    this.notify();
+  }
+  private notify(): void { this.revision++; for (const listener of this.listeners) listener(); }
+  private require(capability: DeviceCapability): void { if (!this.hasCapability(capability)) throw new Error(`The selected simulated profile does not provide ${capability}.`); }
+  private requireBook(path: string): MockBook { const book = this.state.books.find((item) => item.path === path); if (!book) throw new Error("That book is no longer available."); return book; }
+  private requireTransfer(id: string): MockTransfer { const job = this.transferJobs.find((item) => item.id === id); if (!job) throw new Error("That transfer is no longer available."); return job; }
+  private text(value: string, maximum: number, label: string, allowEmpty = false): string {
+    const clean = value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").trim();
+    if ((!allowEmpty && !clean) || clean.length > maximum) throw new Error(`${label} must be ${allowEmpty ? "at most" : "1 to"} ${maximum} characters.`);
+    return clean;
+  }
+  private listText(values: readonly string[], maximumItems: number, maximumLength: number, label: string): string[] {
+    if (values.length > maximumItems) throw new Error(`${label} may contain at most ${maximumItems} items.`);
+    return [...new Set(values.map((value) => this.text(value, maximumLength, label)).filter(Boolean))];
+  }
+}
+
+let demoApi: MockReaderApi | null = null;
+function browserStorage(): StorageLike | undefined { try { return typeof window === "undefined" ? undefined : window.localStorage; } catch { return undefined; } }
+export function getDemoReaderApi(): MockReaderApi {
+  if (!demoApi) demoApi = new MockReaderApi(browserStorage());
+  return demoApi;
+}
+
+export function resetDemoReaderApiForTest(): void { demoApi = null; }
+
+export const deviceStatusLabels: readonly ReadingStatus[] = ["New", "Reading", "On Hold", "Finished"];
+export const deviceThemeOptions = ["Classic", "Lyra", "Lyra Extended", "Rounded Raff", "Folio Nooir", "Carousel"] as const;
+export const deviceFontOptions = ["Noto Serif", "Noto Sans"] as const;
+export const deviceFontSizeOptions = ["12 pt", "14 pt", "16 pt", "18 pt"] as const;
+export const deviceSleepScreenOptions = ["Dark", "Light", "Custom image", "Book cover", "None", "Quick resume", "Page overlay", "Cover overlay", "Reading stats", "Minimal stats", "Clipping cover", "To-Do list"] as const;
