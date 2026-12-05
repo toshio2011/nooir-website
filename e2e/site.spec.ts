@@ -7,7 +7,7 @@ import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
 import { readImagePagesFromEpub } from "../src/tools/epubImages";
-import { createBackupContainer } from "../src/installer/backupContainer";
+import { BACKUP_CHUNK_BYTES, createBackupContainer } from "../src/installer/backupContainer";
 import { referenceLayouts } from "../src/installer/partition";
 import { makeChapteredCbzArchive, makeMultiSpineIrregularEpub, makeSolidBmp, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
 
@@ -2150,4 +2150,44 @@ test("inspects a synthetic backup locally on mobile and never posts its bytes", 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
   await page.locator(".backup-inspector").screenshot({ path: new URL("../docs/screenshots/device-toolkit-backup-inspector-mobile.png", import.meta.url).pathname, animations: "disabled" });
+});
+
+test("mobile backup inspection cancellation accepts no partial verification result", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const profile = referenceLayouts.find((entry) => entry.id === "x4-crosspoint")!;
+  const bytes = new Uint8Array(8 * 1024 * 1024).fill(0x5a);
+  const backup = await createBackupContainer({
+    kind: "personal-data", createdAt: "2026-12-05T00:00:00.000Z", toolVersion: "synthetic-test",
+    device: {
+      modelId: "x4", identitySource: "read-only-diagnostic", chipName: "ESP32-C3", selectedModelMatchesLayout: true,
+      boardRevision: "x4-rev-fixture", firmwareIdentity: "folio-nooir-fixture", flashSizeBytes: 0x1000000,
+      layoutId: "x4-crosspoint", partitionTableSha256: "a".repeat(64),
+      partitions: profile.entries.map((entry) => ({ ...entry, flags: 0 })),
+    },
+    segments: [{
+      id: "reading-state", name: "Synthetic reading state", contentType: "application/octet-stream", byteLength: bytes.byteLength,
+      chunks: (async function* () {
+        for (let offset = 0; offset < bytes.byteLength; offset += BACKUP_CHUNK_BYTES) yield bytes.subarray(offset, offset + BACKUP_CHUNK_BYTES);
+      })(),
+    }],
+  });
+  await openInstaller(page);
+  await page.evaluate(() => {
+    const subtle = window.crypto.subtle;
+    const original = subtle.digest.bind(subtle);
+    Object.defineProperty(subtle, "digest", {
+      configurable: true,
+      value: async (...args: Parameters<SubtleCrypto["digest"]>) => {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        return original(...args);
+      },
+    });
+  });
+  await page.locator("#backup-container").setInputFiles({
+    name: "synthetic-large-nooir-backup.nooirbk", mimeType: "application/octet-stream", buffer: Buffer.from(await backup.arrayBuffer()),
+  });
+  await expect(page.locator(".backup-verification-progress")).toContainText("Verified 4 of 32 chunks");
+  await page.getByRole("button", { name: "Cancel verification" }).click();
+  await expect(page.locator(".backup-verification-status")).toHaveText("Verification canceled; no result was accepted.");
+  await expect(page.getByLabel("Verified backup details")).toHaveCount(0);
 });

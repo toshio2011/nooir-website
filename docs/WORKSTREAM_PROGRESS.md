@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 23:04 UTC
+**Updated:** 2026-12-05 23:08 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** Hub archive writer parity improved; local backup inspection UI and mobile/PWA validation continue
 
@@ -9,9 +9,9 @@
 - **Current task:** continue converter parity, mobile/PWA reliability and companion work without waiting on firmware-side contracts.
 - **New implementation:** replaced the CBZ/EPUB/compression-only DEFLATE path with pinned Pako 2.2.0 and ZIP32 framing that emits Hub-compatible data descriptors. The PNG scanline repacker now also uses Pako's level-9 zlib output, matching the pinned Android `DeflaterOutputStream`. EPUB `mimetype` remains first and stored. Kotlin goldens pin compressed member hashes; Pako attribution and MIT/Zlib notices are recorded.
 - **Validation:** `npm test` **135/135 across 22 files** before the UI-only change; Hub CBZ/EPUB goldens pass; synthetic output matches **4/4 CBZ** and **45/45 EPUB** raw compressed members and all five archive sizes. Pako raw-DEFLATE hashes match **15/15 Android candidates at three levels**; lossless PNG bytes now match **3/3** Android candidates, and all **36/36** selected-image CBZ/EPUB archive sizes match the pinned Android outputs. The earlier 48-test Chromium run had **47 passes** and one stale size-golden failure; after refreshing image/archive goldens, the focused smart-compression E2E passed **2/2**. The production build, mobile backup inspector E2E **1/1**, and offline PWA shell test **1/1** passed. Mobile-discard memory run: 100 synthetic PDF pages in **11.2 s**, document heap **19.8→54.5→19.0 MiB**, process-tree RSS **633.6→864→674.4 MiB**.
-- **Device Toolkit follow-up:** a mobile-first local backup inspector now verifies a user-selected `NOOIRBK1` container, shows progress, supports cancellation and clearly labels data integrity as unauthenticated/non-restorable. It sends no request and does not expose device reads or restore. Focused backup tests passed **12/12**, the synthetic mobile Chromium flow passed **1/1**, the production build passed, and the PWA shell/update/offline test passed **1/1** after integration. Screenshot: `docs/screenshots/device-toolkit-backup-inspector-mobile.png`.
+- **Device Toolkit follow-up:** a mobile-first local backup inspector verifies user-selected `NOOIRBK1` containers, reports progress, cancels cleanly and labels integrity as unauthenticated/non-restorable. Synthetic Chromium tests passed for local/no-POST inspection and for canceling an 8 MiB / 32-chunk verification without accepting partial details. Focused backup tests passed **12/12**, the production build passed, and the PWA shell/update/offline test passed **1/1**. Screenshot: `docs/screenshots/device-toolkit-backup-inspector-mobile.png`.
 - **Status boundary:** synthetic Hub archive writer parity is validated for these fixtures. ZIP metadata/timestamps are not claimed byte-identical. Smart compression remains disabled; broad manga/profile, WebKit codec and reader validation are incomplete. No physical iPhone, e-reader or firmware operation was used.
-- **Unpublished changes:** `b03529d` records the local inspector UI checkpoint; the exact PNG encoder port, smart-compression golden assertions, updated archive-size golden and report updates remain uncommitted. Local checkpoints are not pushed. Test results and compressed-member hash goldens are recorded in `docs/TESTING.md`; console logs/traces were not separately archived.
+- **Unpublished changes:** local commits `b03529d` (backup UI) and `d06f3d6` (Hub PNG byte parity) are not pushed; the synthetic backup-cancellation E2E and updated roadmap/evidence reports remain uncommitted. Test results and image/archive hash goldens are recorded in `docs/TESTING.md`; console logs/traces were not separately archived.
 
 ## Blockers and dependencies
 
