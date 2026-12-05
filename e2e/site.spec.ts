@@ -636,6 +636,7 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     cases: Array<{
       id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
       dither: boolean; renderAlgorithm: string;
+      sourceFrames: number[][];
       outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
       normalizedBookSha256: string;
     }>;
@@ -684,6 +685,48 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
       for (let pageIndex = 0; pageIndex < golden.outputPages.length; pageIndex++) {
         const actual = decodeXtchPageLevels(book, pageIndex).levels;
         const expected = decodeXtchPageLevels(androidBook, pageIndex).levels;
+        let rasterDiagnostic: unknown = null;
+        if (pageIndex === 0) {
+          const androidRender = (await readFile(new URL("../tests/fixtures/hub-android-row-inner-recovery-x4-xtch-rendered-frame-0-v1.png", import.meta.url))).toString("base64");
+          const source = png.toString("base64");
+          const frame = golden.sourceFrames[0]!;
+          rasterDiagnostic = await page.evaluate(async ({ source, androidRender, frame }) => {
+            const image = async (base64: string) => createImageBitmap(await (await fetch(`data:image/png;base64,${base64}`)).blob());
+            const [sourceBitmap, referenceBitmap] = await Promise.all([image(source), image(androidRender)]);
+            const referenceCanvas = new OffscreenCanvas(referenceBitmap.width, referenceBitmap.height);
+            const referenceContext = referenceCanvas.getContext("2d", { willReadFrequently: true })!;
+            referenceContext.drawImage(referenceBitmap, 0, 0);
+            const expectedPixels = referenceContext.getImageData(0, 0, referenceBitmap.width, referenceBitmap.height).data;
+            const [left, top, right, bottom] = frame;
+            const viewWidth = 480, viewHeight = 800;
+            const scale = Math.fround(Math.min(Math.fround(viewWidth / (right - left)), Math.fround(viewHeight / (bottom - top))));
+            const drawWidth = Math.trunc(Math.fround((right - left) * scale));
+            const drawHeight = Math.trunc(Math.fround((bottom - top) * scale));
+            const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
+            const results = [];
+            for (const quality of ["low", "medium", "high"] as const) {
+              const canvas = new OffscreenCanvas(viewWidth, viewHeight);
+              const context = canvas.getContext("2d", { willReadFrequently: true })!;
+              context.fillStyle = "white"; context.fillRect(0, 0, viewWidth, viewHeight);
+              context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
+              context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+              const actualPixels = context.getImageData(0, 0, viewWidth, viewHeight).data;
+              let rgbPixelsDiffer = 0, grayPixelsDiffer = 0, maxGrayDelta = 0, sumGrayDelta = 0;
+              for (let pixel = 0; pixel < viewWidth * viewHeight; pixel++) {
+                const at = pixel * 4;
+                const expectedGray = Math.trunc((expectedPixels[at]! * 299 + expectedPixels[at + 1]! * 587 + expectedPixels[at + 2]! * 114) / 1000);
+                const actualGray = Math.trunc((actualPixels[at]! * 299 + actualPixels[at + 1]! * 587 + actualPixels[at + 2]! * 114) / 1000);
+                const delta = Math.abs(expectedGray - actualGray);
+                if (expectedPixels[at] !== actualPixels[at] || expectedPixels[at + 1] !== actualPixels[at + 1] || expectedPixels[at + 2] !== actualPixels[at + 2]) rgbPixelsDiffer++;
+                if (delta) grayPixelsDiffer++;
+                maxGrayDelta = Math.max(maxGrayDelta, delta); sumGrayDelta += delta;
+              }
+              results.push({ quality, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta, meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)) });
+            }
+            sourceBitmap.close(); referenceBitmap.close();
+            return results;
+          }, { source, androidRender, frame });
+        }
         let differences = 0;
         const samples: string[] = [];
         for (let pixel = 0; pixel < expected.length; pixel++) {
@@ -692,7 +735,7 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
             if (samples.length < 5) samples.push(`${pixel}:${expected[pixel]}→${actual[pixel]}`);
           }
         }
-        expect(differences, `${golden.id} page ${pageIndex}: ${differences}/${expected.length} quantized pixels differ; samples ${samples.join(", ")}`).toBe(0);
+        expect(differences, `${golden.id} page ${pageIndex}: ${differences}/${expected.length} quantized pixels differ; samples ${samples.join(", ")}; WebKit pre-quantization vs Android RGBA ${JSON.stringify(rasterDiagnostic)}`).toBe(0);
       }
     }
     expect(inspectXtcBook(book, 10)).toMatchObject({ format: golden.format, pageCount: golden.outputPages.length, width: golden.width, height: golden.height });

@@ -428,9 +428,16 @@ class HubAndroidRasterGolden {
             Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
                 .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
             val depth = if (case.format == "XTC") 1 else 2
+            val renderOptions = if (case.id == "row-inner-recovery-x4-xtch")
+                case.options.copy(epubColor = true) else case.options
             val pages = AndroidPageSource(RuntimeEnvironment.getApplication())
-                .pages(listOf(uri), case.width, case.height, depth, case.options, fixedFramebuffer = true)
+                .pages(listOf(uri), case.width, case.height, depth, renderOptions, fixedFramebuffer = true)
                 .toList()
+            if (case.id == "row-inner-recovery-x4-xtch") {
+                val rendered = pages.firstOrNull()?.colorPng
+                    ?: error("Android did not retain the synthetic pre-quantization row frame")
+                saveOrCompare("hub-android-row-inner-recovery-x4-xtch-rendered-frame-0-v1.png", rendered)
+            }
             val encoded = pages.mapIndexed { index, page ->
                 val bytes = XtcCodec.encodePage(page)
                 """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
