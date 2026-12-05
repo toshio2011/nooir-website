@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 21:14 UTC
+**Updated:** 2026-12-05 21:20 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** textured row fallback parity checkpoint published; expanding row recovery and Hub format coverage; Device Toolkit remains read-only
+**Phase:** textured fallback and inner-recovery row parity checkpoints published; expanding Hub row and format coverage; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** expand Android row-mode and inner-panel recovery fixtures across input sizes and settings; continue EPUB/CBZ and compression parity. Keep unverified recovery layouts scoped.
-- **Completed and published:** source checkpoint [09f9ca5](https://github.com/toshio2011/nooir-website/commit/09f9ca5) extends the Android/Chromium writer matrix to ten cases with textured row detection falling back to full page. Earlier mobile Activity Queue, local conversion, PWA, compression, backup foundation and row UI work remains recorded below and in the branch history.
-- **Unpublished changes:** none in implementation; this report and parity docs record the published 09f9ca5 checkpoint.
-- **Validation:** `npm run test:all` passed **131 Vitest tests across 21 files**, production build, and **47 Chromium E2E tests**. Android/Robolectric passed **9/9**; pinned geometry parity passed **6/6**; the Android writer matrix includes exact row-frame, fallback, page-hash and normalized-book-hash checks. Last WebKit Actions run [47568623145](https://github.com/toshio2011/nooir-website/actions/runs/47568623145) passed mobile WebKit, offline PWA, Android candidate parity and diagnostics archive; the newest fixture was validated in Android and Chromium.
+- **Current task:** expand Android row-mode and inner-panel recovery fixtures across input sizes/settings; continue EPUB/CBZ and compression parity. Keep unverified recovery layouts scoped.
+- **Completed and published:** checkpoint [09f9ca5](https://github.com/toshio2011/nooir-website/commit/09f9ca5) adds the textured full-page fallback; [58e1c27](https://github.com/toshio2011/nooir-website/commit/58e1c27) adds two-tier row handling of the inner-recovery artwork without internal column cuts. The writer matrix now has eleven XTC/XTCH outputs.
+- **Unpublished changes:** none in implementation; this report and test documentation record 58e1c27.
+- **Validation:** latest focused checks: Android/Robolectric **9/9**, pinned geometry assertions **6/6**, Chromium writer matrix **1/1**, production build passed. `npm run test:all` at 09f9ca5 passed **131 Vitest / 21 files**, build and **47 Chromium E2E**; production code has not changed since that full run. Last WebKit Actions run [47568623145](https://github.com/toshio2011/nooir-website/actions/runs/47568623145) passed mobile layout, offline PWA, Android candidate parity and diagnostic archiving; the new row fixture was tested with Android and Chromium.
 - **Blockers and environment:** local Playwright WebKit install, private HTTP preview portal and physical iPhone are unavailable; physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** final quantized pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** add larger row/recovery cases with distinct detection and fallback behavior; then resume EPUB/CBZ and archive-size parity. Device communication and physical acceptance remain separate gates.
+- **Next steps:** add larger/complex row recovery cases and broaden thumbnail/source boundaries; then resume EPUB/CBZ and archive-size parity. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
