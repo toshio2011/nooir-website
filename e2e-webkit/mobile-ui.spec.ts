@@ -27,4 +27,13 @@ test("WebKit mobile shell stays within the viewport and settings sheet remains o
   await done.focus();
   await done.press("Enter");
   await expect(settings).not.toBeVisible();
+
+  await page.setViewportSize({ width: 667, height: 390 });
+  const landscapeWidth = await page.evaluate(() => ({
+    page: document.documentElement.scrollWidth,
+    viewport: visualViewport?.width ?? document.documentElement.clientWidth,
+  }));
+  expect(landscapeWidth.page).toBeLessThanOrEqual(landscapeWidth.viewport + 1);
+  await expect(page.getByRole("navigation", { name: "Conversion workflow" })).toBeVisible();
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-webkit-landscape.png", import.meta.url).pathname, animations: "disabled" });
 });

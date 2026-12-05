@@ -1,9 +1,14 @@
 package dev.nooir.parity
 
 import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
 import android.net.Uri
 import dev.nooir.bridge.BookMetadata
+import dev.nooir.bridge.PageRegion
 import dev.nooir.bridge.PanelDetectionCore
 import dev.nooir.bridge.QuantizedPage
 import dev.nooir.bridge.XtcCodec
@@ -167,6 +172,106 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-panel-export-xtch-x4-v1.json", golden)
     }
 
+    @Test fun androidInnerRowRecoveryThumbnailAndExportMatchPinnedGeometry() {
+        val sourceBytes = File(fixtures, "hub-inner-recovery-source-v1.png").readBytes()
+        val source = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory failed to decode the synthetic recovery source")
+        assertEquals(1200, source.width)
+        assertEquals(2200, source.height)
+        val sourceArgb = IntArray(source.width * source.height)
+        source.getPixels(sourceArgb, 0, source.width, 0, 0, source.width, source.height)
+        val sourceRgba = ByteArray(sourceArgb.size * 4)
+        for (i in sourceArgb.indices) {
+            val color = sourceArgb[i]
+            val at = i * 4
+            sourceRgba[at] = Color.red(color).toByte()
+            sourceRgba[at + 1] = Color.green(color).toByte()
+            sourceRgba[at + 2] = Color.blue(color).toByte()
+            sourceRgba[at + 3] = Color.alpha(color).toByte()
+        }
+        saveOrCompare("hub-android-inner-source-rgba.sha256", (sha256(sourceRgba) + "\n").toByteArray())
+        val row = PageRegion(0, 0, 1200, 1443)
+
+        val sourceScale = minOf(1.0, 600.0 / source.width, 900.0 / source.height)
+        val sourceThumbWidth = (source.width * sourceScale).toInt().coerceAtLeast(1)
+        val sourceThumbHeight = (source.height * sourceScale).toInt().coerceAtLeast(1)
+        val sourceThumb = Bitmap.createScaledBitmap(source, sourceThumbWidth, sourceThumbHeight, true)
+        val sourceGray = androidGray(sourceThumb)
+        saveOrCompare("hub-android-inner-source-thumbnail-gray-v1.bin", sourceGray)
+        val sourcePlan = PanelDetectionCore.detect(sourceThumbWidth, sourceThumbHeight, sourceGray, true)
+        val sourceRegions = PanelDetectionCore.sourceRegions(sourcePlan, sourceThumbWidth,
+            sourceThumbHeight, source.width, source.height, 0)
+        assertEquals(row, sourceRegions.first())
+        saveOrCompare("hub-android-inner-source-plan-v1.json", planArtifact(
+            sourceThumbWidth, sourceThumbHeight, sourcePlan, sourceRegions,
+        ).toByteArray())
+        if (sourceThumb !== source) sourceThumb.recycle()
+
+        val scale = minOf(1.0, 600.0 / row.width, 900.0 / row.height)
+        val width = (row.width * scale).toInt().coerceAtLeast(1)
+        val height = (row.height * scale).toInt().coerceAtLeast(1)
+        assertEquals(600, width)
+        assertEquals(721, height)
+        val thumbnail = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        Canvas(thumbnail).drawBitmap(source, Rect(row.left, row.top, row.right, row.bottom),
+            Rect(0, 0, width, height), Paint(Paint.FILTER_BITMAP_FLAG))
+        val argb = IntArray(width * height)
+        thumbnail.getPixels(argb, 0, width, 0, 0, width, height)
+        val rgba = ByteArray(argb.size * 4)
+        val gray = ByteArray(argb.size)
+        for (i in argb.indices) {
+            val c = argb[i]
+            val at = i * 4
+            rgba[at] = Color.red(c).toByte()
+            rgba[at + 1] = Color.green(c).toByte()
+            rgba[at + 2] = Color.blue(c).toByte()
+            rgba[at + 3] = Color.alpha(c).toByte()
+            val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+            val alpha = Color.alpha(c)
+            gray[i] = ((lum * alpha + 255 * (255 - alpha)) / 255).toByte()
+        }
+        val innerPlan = PanelDetectionCore.detect(width, height, gray, true, false)
+        val innerLocalRegions = PanelDetectionCore.sourceRegions(innerPlan, width, height,
+            row.width, row.height, 1)
+        val innerSourceRegions = innerLocalRegions.map { it.copy(left = it.left + row.left,
+            top = it.top + row.top, right = it.right + row.left, bottom = it.bottom + row.top) }
+        saveOrCompare("hub-android-inner-recovery-thumbnail-rgba-v1.bin", rgba)
+        saveOrCompare("hub-android-inner-recovery-thumbnail-gray-v1.bin", gray)
+        saveOrCompare("hub-android-inner-recovery-plan-v1.json", planArtifact(
+            width, height, innerPlan, innerSourceRegions,
+        ).toByteArray())
+        thumbnail.recycle()
+
+        val uri = Uri.parse("content://nooir.test/hub-inner-recovery-source-v1.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(
+            preset = "Custom", layout = "PAGED", cropWhiteMargins = false,
+            splitSpreads = false, rightToLeft = true, dither = false,
+            orientation = "AUTO_FIT", overlapPercent = 0, includeCover = false,
+            panelMode = "PANEL_BY_PANEL", showFullPageBeforeSplits = false,
+            keepChapterFirstPageWhole = false, renderAlgorithm = "THRESHOLD",
+            enlargeOversizedSplits = false,
+        )
+        val pages = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 480, 800, 2, options, fixedFramebuffer = true).toList()
+        assertEquals("The recovery second look should split the tall first row into two panels", 3, pages.size)
+        val encodedPages = pages.mapIndexed { index, page ->
+            val bytes = XtcCodec.encodePage(page)
+            """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
+        }
+        val book = writeBook(pages, "hub-inner-recovery-source-v1")
+        saveOrCompare("hub-android-inner-recovery-book-xtch-x4-v1.bin", book)
+        val recoveredFrames = innerSourceRegions + sourceRegions.drop(1)
+        val frameJson = recoveredFrames.joinToString(",", "[", "]") {
+            "[${it.left},${it.top},${it.right},${it.bottom}]"
+        }
+        val export = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","device":"x4","format":"XTCH","source":"hub-inner-recovery-source-v1.png","candidateRow":[${row.left},${row.top},${row.right},${row.bottom}],"sourceFrames":$frameJson,"outputPages":[${encodedPages.joinToString(",")}],"bookSha256":"${sha256(book)}"}
+""".trimIndent() + "\n"
+        saveOrCompare("hub-android-inner-recovery-export-v1.json", export.toByteArray())
+        source.recycle()
+    }
+
     private fun writeBook(pages: List<QuantizedPage>, title: String): ByteArray {
         val spool = File(output, "spool").apply { mkdirs() }
         val bytes = ByteArrayOutputStream()
@@ -175,6 +280,29 @@ class HubAndroidRasterGolden {
             metadata = BookMetadata(title = title, creationUnixSeconds = 0),
         )
         return bytes.toByteArray()
+    }
+
+    private fun androidGray(bitmap: Bitmap): ByteArray {
+        val pixels = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return ByteArray(pixels.size) { i ->
+            val c = pixels[i]
+            val lum = (Color.red(c) * 299 + Color.green(c) * 587 + Color.blue(c) * 114) / 1000
+            val alpha = Color.alpha(c)
+            ((lum * alpha + 255 * (255 - alpha)) / 255).toByte()
+        }
+    }
+
+    private fun planArtifact(
+        width: Int, height: Int, plan: dev.nooir.bridge.PanelPlan,
+        sourceRegions: List<PageRegion>, localRegions: List<PageRegion> = plan.regions,
+    ): String {
+        fun regions(values: List<PageRegion>) = values.joinToString(",", "[", "]") {
+            "[${it.left},${it.top},${it.right},${it.bottom}]"
+        }
+        val local = regions(localRegions)
+        val source = regions(sourceRegions)
+        return """{"width":$width,"height":$height,"fallback":${plan.usedFullPageFallback},"preserveSingleFrame":${plan.preserveSingleFrame},"reason":"${plan.reason}","regions":$local,"sourceRegions":$source}"""
     }
 
     private fun saveOrCompare(filename: String, actual: ByteArray) {

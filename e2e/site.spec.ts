@@ -219,6 +219,181 @@ test("worker converts Hub panel geometry into Android-parity XTCH frames", async
   expect(differences).toBe(0);
 });
 
+test("matches Android inner-row recovery pixels, coordinates, order and XTCH pages", async ({ page }) => {
+  test.setTimeout(90_000);
+  const source = await readFile(new URL("../tests/fixtures/hub-inner-recovery-source-v1.png", import.meta.url));
+  const metadata = JSON.parse(await readFile(new URL("../tests/fixtures/hub-inner-recovery-source-v1.json", import.meta.url), "utf8")) as {
+    width: number; height: number; recoveryRow: { left: number; top: number; right: number; bottom: number };
+  };
+  const sourcePlan = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-source-plan-v1.json", import.meta.url), "utf8"));
+  const recoveryPlan = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-plan-v1.json", import.meta.url), "utf8"));
+  const androidExport = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-export-v1.json", import.meta.url), "utf8")) as {
+    candidateRow: number[]; sourceFrames: number[][]; outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
+  };
+  const androidRgba = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-thumbnail-rgba-v1.bin", import.meta.url)));
+  const androidGray = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-thumbnail-gray-v1.bin", import.meta.url)));
+  const androidSourceRgbaSha = (await readFile(new URL("../tests/fixtures/hub-android-inner-source-rgba.sha256", import.meta.url), "utf8")).trim();
+  const androidSourceThumbGray = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-inner-source-thumbnail-gray-v1.bin", import.meta.url)));
+  const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-inner-recovery-book-xtch-x4-v1.bin", import.meta.url)));
+  const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const sourceBase64 = Buffer.from(source).toString("base64");
+  const androidGrayBase64 = Buffer.from(androidGray).toString("base64");
+  const androidRgbaSha = sha(androidRgba);
+  const androidGraySha = sha(androidGray);
+  const androidSourceThumbSha = sha(androidSourceThumbGray);
+
+  await page.goto("/");
+  const observed = await page.evaluate(async ({ sourceBase64, androidGrayBase64, row }) => {
+    const decodeBase64 = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+    const sourceBytes = decodeBase64(sourceBase64);
+    const bitmap = await createImageBitmap(new Blob([sourceBytes], { type: "image/png" }));
+    const digest = async (bytes: ArrayLike<number>) => {
+      const copy = Uint8Array.from(bytes);
+      return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", copy.buffer)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+    };
+    const grayWhiteAlpha = (rgba: Uint8ClampedArray) => {
+      const gray = new Uint8Array(rgba.length / 4);
+      for (let i = 0; i < gray.length; i++) {
+        const p = i * 4, alpha = rgba[p + 3]!;
+        const lum = Math.trunc((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
+        gray[i] = Math.trunc((lum * alpha + 255 * (255 - alpha)) / 255);
+      }
+      return gray;
+    };
+    const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true })!;
+    sourceContext.drawImage(bitmap, 0, 0);
+    const sourceRgba = sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    const sourceGray = grayWhiteAlpha(sourceRgba);
+    const thumbScale = Math.min(1, 600 / bitmap.width, 900 / bitmap.height);
+    const thumbWidth = Math.max(1, Math.trunc(bitmap.width * thumbScale));
+    const thumbHeight = Math.max(1, Math.trunc(bitmap.height * thumbScale));
+    const sourceThumbnailCanvas = new OffscreenCanvas(thumbWidth, thumbHeight);
+    const sourceThumbnailContext = sourceThumbnailCanvas.getContext("2d", { willReadFrequently: true })!;
+    sourceThumbnailContext.imageSmoothingEnabled = true;
+    sourceThumbnailContext.imageSmoothingQuality = "low";
+    sourceThumbnailContext.drawImage(bitmap, 0, 0, thumbWidth, thumbHeight);
+    const sourceThumbnailGray = grayWhiteAlpha(sourceThumbnailContext.getImageData(0, 0, thumbWidth, thumbHeight).data);
+
+    const { runHubPanelDetection, runHubSourceRegions } = await import("../src/tools/hubPanel");
+    const { planHubOutputFrames } = await import("../src/tools/hubGeometry");
+    const { recoverHubInnerPanels } = await import("../src/tools/hubRecovery");
+    const mainPlan = runHubPanelDetection(sourceThumbnailGray, thumbWidth, thumbHeight, true, false);
+    const mainSourceRegions = runHubSourceRegions(mainPlan, thumbWidth, thumbHeight, bitmap.width, bitmap.height, 0);
+    const recovery = recoverHubInnerPanels(bitmap, row, true);
+    if (!recovery?.sourceRegions) throw new Error("Pinned Hub second-look detector rejected the synthetic recovery row.");
+    const recoveredPlan = {
+      width: recovery.thumbnail.width,
+      height: recovery.thumbnail.height,
+      fallback: recovery.plan.usedFullPageFallback,
+      preserveSingleFrame: recovery.plan.preserveSingleFrame,
+      reason: recovery.plan.reason,
+      regions: recovery.plan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
+      sourceRegions: recovery.sourceRegions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
+    };
+
+    const options = {
+      layout: "PAGED" as const, cropWhiteMargins: false, splitSpreads: false, rightToLeft: true,
+      orientation: "AUTO_FIT" as const, overlapPercent: 0, panelMode: "PANEL_BY_PANEL" as const,
+      showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: false,
+      minimumScreenFillPercent: 50, keepChapterFirstPageWhole: false,
+    };
+    const candidates: number[][] = [];
+    let scratch: OffscreenCanvas | undefined;
+    const frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height, sourceThumbnailGray,
+      thumbWidth, thumbHeight, 480, 800, options, (candidate) => {
+        candidates.push([candidate.left, candidate.top, candidate.right, candidate.bottom]);
+        const recovered = recoverHubInnerPanels(bitmap, candidate, true, scratch);
+        if (!recovered) return null;
+        scratch = recovered.thumbnail.canvas;
+        return recovered.sourceRegions;
+      });
+    const frameRegions = frames.map(({ region }) => [region.left, region.top, region.right, region.bottom]);
+
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    let workerResult: { bytesBase64: string; pageCount: number };
+    try {
+      workerResult = await new Promise<{ bytesBase64: string; pageCount: number }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Android recovery export worker timed out.")), 60_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "hub-inner-recovery") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") {
+            clearTimeout(timeout);
+            const bytes = new Uint8Array(event.data.bytes);
+            let binary = "";
+            for (let offset = 0; offset < bytes.length; offset += 0x8000) binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000));
+            resolve({ bytesBase64: btoa(binary), pageCount: event.data.details.pageCount });
+          }
+        });
+        worker.postMessage({
+          id: "hub-inner-recovery", action: "convert",
+          file: new File([sourceBytes], "hub-inner-recovery-source-v1.png", { type: "image/png" }),
+          device: "x4", format: "XTCH", title: "hub-inner-recovery-source-v1", dither: false, renderAlgorithm: "THRESHOLD",
+          manga: options,
+        });
+      });
+    } finally { worker.terminate(); bitmap.close(); }
+
+    const previewUrl = (gray: Uint8Array, width: number, height: number) => {
+      const canvas = document.createElement("canvas"); canvas.width = width; canvas.height = height;
+      const context = canvas.getContext("2d")!;
+      const rgba = new Uint8ClampedArray(gray.length * 4);
+      for (let i = 0; i < gray.length; i++) { const p = i * 4, value = gray[i]!; rgba[p] = rgba[p + 1] = rgba[p + 2] = value; rgba[p + 3] = 255; }
+      context.putImageData(new ImageData(rgba, width, height), 0, 0);
+      return canvas.toDataURL("image/png");
+    };
+    return {
+      decodedSourceRgbaSha: await digest(sourceRgba),
+      sourceThumbnailGraySha: await digest(sourceThumbnailGray),
+      recoveryRgbaSha: await digest(recovery.thumbnail.rgba),
+      recoveryGraySha: await digest(recovery.thumbnail.grayscale),
+      mainPlan: { width: thumbWidth, height: thumbHeight, fallback: mainPlan.usedFullPageFallback,
+        preserveSingleFrame: mainPlan.preserveSingleFrame, reason: mainPlan.reason,
+        regions: mainPlan.regions.map(({ left, top, right, bottom }) => [left, top, right, bottom]),
+        sourceRegions: mainSourceRegions.map(({ left, top, right, bottom }) => [left, top, right, bottom]) },
+      recoveryPlan: recoveredPlan,
+      candidateRows: candidates,
+      frameRegions,
+      androidPreview: previewUrl(decodeBase64(androidGrayBase64), recovery.thumbnail.width, recovery.thumbnail.height),
+      browserPreview: previewUrl(recovery.thumbnail.grayscale, recovery.thumbnail.width, recovery.thumbnail.height),
+      bytesBase64: workerResult.bytesBase64,
+      workerPageCount: workerResult.pageCount,
+    };
+  }, { sourceBase64, androidGrayBase64, row: metadata.recoveryRow });
+
+  expect(observed.decodedSourceRgbaSha).toBe(androidSourceRgbaSha);
+  expect(observed.sourceThumbnailGraySha).toBe(androidSourceThumbSha);
+  expect(observed.recoveryRgbaSha).toBe(androidRgbaSha);
+  expect(observed.recoveryGraySha).toBe(androidGraySha);
+  expect(observed.mainPlan).toEqual(sourcePlan);
+  expect(observed.recoveryPlan).toEqual(recoveryPlan);
+  expect(observed.candidateRows).toEqual([androidExport.candidateRow]);
+  expect(observed.frameRegions).toEqual(androidExport.sourceFrames);
+
+  const comparisonPage = await page.context().newPage();
+  await comparisonPage.setViewportSize({ width: 1180, height: 920 });
+  await comparisonPage.setContent(`<!doctype html><meta charset="utf-8"><main><h1>Android inner-panel recovery parity</h1><p>Synthetic row [${androidExport.candidateRow.join(", ")}] · Android and Chromium recovery thumbnails are pixel-identical at 600 × 721. Three XTCH output pages match the pinned Hub frame geometry and page-byte hashes.</p><div><figure><img src="${observed.androidPreview}" alt="Android Bitmap and Canvas recovery thumbnail"><figcaption>MihonNooir Android Bitmap/Canvas · ${androidGray.length.toLocaleString()} grayscale pixels</figcaption></figure><figure><img src="${observed.browserPreview}" alt="Browser recovery thumbnail"><figcaption>Nooir Tools Web · shared Hub Kotlin detector</figcaption></figure></div></main><style>body{margin:0;background:#f3f0e8;color:#242321;font:16px system-ui,sans-serif}main{padding:28px;max-width:1180px;margin:auto}h1{font-size:30px;margin:0 0 8px}p{line-height:1.5}.columns{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}figure{margin:0;background:#fcfbf7;border:1px solid #d9d4c9;border-radius:16px;padding:16px}img{display:block;width:100%;height:auto;image-rendering:pixelated}figcaption{margin-top:12px;font-weight:650}main>div{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:24px}</style>`);
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await comparisonPage.screenshot({ path: new URL("../docs/screenshots/hub-inner-panel-recovery-parity.png", import.meta.url).pathname, fullPage: true });
+  await comparisonPage.close();
+
+  const actualBook = Buffer.from(observed.bytesBase64, "base64");
+  expect(inspectXtcBook(new Uint8Array(actualBook), 6)).toMatchObject({ format: "XTCH", pageCount: androidExport.outputPages.length, width: 480, height: 800 });
+  expect(observed.workerPageCount).toBe(androidExport.outputPages.length);
+  const view = new DataView(actualBook.buffer, actualBook.byteOffset, actualBook.byteLength);
+  const table = Number(view.getBigUint64(24, true));
+  const pageHashes = Array.from({ length: view.getUint16(6, true) }, (_, index) => {
+    const at = table + index * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
+    return createHash("sha256").update(actualBook.subarray(offset, offset + length)).digest("hex");
+  });
+  expect(pageHashes).toEqual(androidExport.outputPages.map((frame) => frame.sha256));
+  expect(actualBook).toHaveLength(androidBook.length);
+  let differences = 0;
+  for (let i = 0; i < actualBook.length; i++) if ((i < 296 || i > 299) && actualBook[i] !== androidBook[i]) differences++;
+  expect(differences).toBe(0);
+});
+
 test("transparent source decode, white-alpha composite, grayscale and legacy dither match Android", async ({ page }) => {
   const source = await readFile(new URL("../tests/fixtures/hub-alpha-source-v1.png", import.meta.url));
   const androidSourceRgba = (await readFile(new URL("../tests/fixtures/hub-android-alpha-source-rgba.sha256", import.meta.url), "utf8")).trim();
@@ -468,6 +643,84 @@ test("converts a local CBZ in the worker and inspects the finished XTC bytes", a
   await expect(page.getByText(/XTCH · 2 pages · 480 × 800px/)).toBeVisible({ timeout: 10_000 });
   await expect(page.locator("canvas[aria-label='Page 1']")).toBeVisible();
   expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("XTCH");
+});
+
+test("matches the device output matrix and preserves Hub settings defaults", async ({ page }) => {
+  await page.goto("/#tools");
+  const device = page.getByLabel("Device profile");
+  const format = page.getByLabel("Output format");
+  const expectedFormats: Record<string, string[]> = {
+    x3: ["XTC", "XTCH", "EPUB2", "EPUB3", "CBZ", "COMPRESS"],
+    x4: ["XTC", "XTCH", "EPUB2", "EPUB3", "CBZ", "COMPRESS"],
+    x4pro: ["XTC", "XTCH", "EPUB2", "EPUB3", "CBZ", "COMPRESS"],
+    x4classic: ["EPUB2", "EPUB3", "COMPRESS"],
+    picco: ["EPUB2", "EPUB3", "COMPRESS"],
+  };
+  expect(await format.inputValue()).toBe("XTCH");
+  for (const [profile, values] of Object.entries(expectedFormats)) {
+    await device.selectOption(profile);
+    expect(await page.locator("#converter-format option").evaluateAll((options) => options.map((option) => (option as HTMLOptionElement).value)), profile).toEqual(values);
+    expect(values).toContain(await format.inputValue());
+  }
+  expect(await format.inputValue()).toBe("EPUB3");
+
+  const renderer = page.getByLabel("Rendering style · Nooir Hub");
+  const dither = page.locator(".tool-control-grid").getByLabel(/Legacy dithering/);
+  expect(await renderer.inputValue()).toBe("LEGACY");
+  await expect(dither).toBeChecked();
+  await renderer.selectOption("ATKINSON");
+  await expect(dither).toBeDisabled();
+  await page.reload();
+  expect(await page.getByLabel("Rendering style · Nooir Hub").inputValue()).toBe("ATKINSON");
+  await page.getByLabel("Rendering style · Nooir Hub").selectOption("LEGACY");
+  const legacyDither = page.locator(".tool-control-grid").getByLabel(/Legacy dithering/);
+  await legacyDither.uncheck();
+  await page.reload();
+  await expect(page.locator(".tool-control-grid").getByLabel(/Legacy dithering/)).not.toBeChecked();
+
+  const settings = page.locator("details.tool-settings").last();
+  await settings.locator("summary").click();
+  const selects = await settings.locator("select").evaluateAll((items) => items.map((item) => (item as HTMLSelectElement).value));
+  expect(selects).toEqual(["manga", "auto", "off", "portrait", "8", "50", "1", "clockwise"]);
+  const checks = settings.locator('input[type="checkbox"]');
+  expect(await checks.evaluateAll((items) => items.map((item) => (item as HTMLInputElement).checked))).toEqual([
+    false, true, true, false, false, true, true, false, false,
+  ]);
+  await expect(settings.locator("select, input[type=checkbox]")).toHaveCount(17);
+  await expect(settings.locator("select:disabled, input[type=checkbox]:disabled")).toHaveCount(17);
+});
+
+test("exports synthetic image inputs in each selectable Hub output format", async ({ page }) => {
+  await page.goto("/#tools");
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const outputs = ["XTC", "XTCH", "EPUB2", "EPUB3", "CBZ"] as const;
+  for (const selectedFormat of outputs) {
+    await page.getByLabel("Output format").selectOption(selectedFormat);
+    await page.locator("#converter-files").setInputFiles({
+      name: `synthetic-${selectedFormat}.png`, mimeType: "image/png", buffer: Buffer.from(png),
+    });
+    const downloadWait = page.waitForEvent("download", { timeout: 15_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadWait;
+    const extension = selectedFormat.startsWith("EPUB") ? "epub" : selectedFormat.toLowerCase();
+    expect(download.suggestedFilename()).toBe(`synthetic-${selectedFormat}.${extension}`);
+    const path = await download.path();
+    const bytes = new Uint8Array(await readFile(path!));
+    if (selectedFormat === "XTC" || selectedFormat === "XTCH") {
+      expect(inspectXtcBook(bytes, 2)).toMatchObject({ format: selectedFormat, pageCount: 1, width: 480, height: 800 });
+    } else {
+      const archive = unzipSync(bytes);
+      if (selectedFormat === "CBZ") {
+        expect(Object.keys(archive)).toEqual(["0001_synthetic-CBZ.png"]);
+        expect(archive["0001_synthetic-CBZ.png"]).toEqual(png);
+      } else {
+        expect(new TextDecoder().decode(archive.mimetype)).toBe("application/epub+zip");
+        expect(new TextDecoder().decode(archive["OEBPS/content.opf"])).toContain(`version=\"${selectedFormat === "EPUB2" ? "2.0" : "3.0"}\"`);
+        expect(new TextDecoder().decode(archive["OEBPS/text/page-1.xhtml"])).toContain("../images/page-1.png");
+        expect(archive["OEBPS/images/page-1.png"]).toBeTruthy();
+      }
+    }
+  }
 });
 
 test("renders a synthetic local PDF to XTC and inspects the downloaded pages", async ({ page }) => {

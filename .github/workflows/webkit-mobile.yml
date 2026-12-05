@@ -1,0 +1,59 @@
+name: WebKit mobile layout
+
+on:
+  push:
+    branches:
+      - main
+      - codex/nooir-tools-parity
+    paths:
+      - "src/**"
+      - "e2e-webkit/**"
+      - "webkit.playwright.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/webkit-mobile.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "e2e-webkit/**"
+      - "webkit.playwright.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/webkit-mobile.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webkit-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mobile-webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      PLAYWRIGHT_BROWSERS_PATH: /tmp/nooir-playwright-browsers
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install supported WebKit browser
+        run: npx playwright install --with-deps webkit
+      - name: Run mobile WebKit checks
+        run: npm run test:webkit
+      - name: Archive Playwright diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-mobile-playwright-diagnostics
+          path: |
+            test-results/
+            docs/screenshots/nooir-tools-mobile-webkit.png
+            docs/screenshots/nooir-tools-mobile-webkit-landscape.png
+          if-no-files-found: ignore
+          retention-days: 14

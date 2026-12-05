@@ -1,6 +1,7 @@
 /* Nooir app shell only. Book inputs, archives, exports, releases, and firmware are never cached. */
 const CACHE_PREFIX = "nooir-shell-";
-const CACHE_NAME = `${CACHE_PREFIX}v1`;
+// Bump this on a release so activation clears stale shell assets from the prior build.
+const CACHE_NAME = `${CACHE_PREFIX}v2`;
 
 function inScope(url) {
   return url.origin === self.location.origin && url.pathname.startsWith(new URL(self.registration.scope).pathname);
