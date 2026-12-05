@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 20:59 UTC
+**Updated:** 2026-12-05 21:02 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** offline PWA/mobile checks validated; expanding Hub row-mode parity; Device Toolkit remains read-only
+**Phase:** row-mode synthetic parity validated in Chromium and WebKit; expanding Hub converter coverage; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
 - **Current task:** extend row-mode parity to larger and more complex inputs, then continue EPUB/CBZ and compression parity. Keep unverified row recovery edge cases clearly scoped.
 - **Completed and published:** mobile Activity Queue start/cancel/retry and screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)); archive compression comparison ([483b9c2](https://github.com/toshio2011/nooir-website/commit/483b9c2)); transient canvas release ([d479075](https://github.com/toshio2011/nooir-website/commit/d479075)); corrected path-based memory benchmark ([966de07](https://github.com/toshio2011/nooir-website/commit/966de07)); mobile Discard state/retry ([f3193c9](https://github.com/toshio2011/nooir-website/commit/f3193c9)); desktop/mobile release-memory modes ([206d427](https://github.com/toshio2011/nooir-website/commit/206d427)); WebKit PWA failure annotations ([cbcb293](https://github.com/toshio2011/nooir-website/commit/cbcb293)); desktop/mobile Chromium PWA coverage ([6ffac77](https://github.com/toshio2011/nooir-website/commit/6ffac77)); mobile cancellation memory evidence ([c24dd8f](https://github.com/toshio2011/nooir-website/commit/c24dd8f)); BookTools-shell scroll fix ([8dcc4da](https://github.com/toshio2011/nooir-website/commit/8dcc4da)).
-- **Unpublished changes:** Android/Robolectric and browser export goldens now cover `ROW_BY_ROW` on X3/XTC and X4/XTCH, including exact overlapping row coordinates, RTL/LTR, Auto Fit, Hub default rendering and one full-page overview case. Added the settings option, disabled Context Peek when row mode is selected, and fixed the fixed-action-bar visibility fallback after the settings sheet closes. Synthetic mobile settings screenshot added.
-- **Validation:** `npm run test:all` passed **131 Vitest tests across 21 files**, build, and **47 Chromium E2E tests**. The Android/Robolectric harness passed **9/9** both while regenerating and while comparing the final goldens. Row matrix, mobile panel UI, and row UI passed **3/3** focused Chromium checks; desktop and mobile PWA checks passed **1/1 each**. WebKit Actions run [47566128009](https://github.com/toshio2011/nooir-website/actions/runs/47566128009) passed the prior checkpoint, but does not include these unpublished row/UI changes.
-- **Blockers and environment:** WebKit CI confirmation for the new changes is pending the next branch push; no local Playwright WebKit install, private HTTP preview portal or physical iPhone is available. Physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** final quantized pixels from Android; browser raster matches Android on validated fixtures.
+- **Unpublished changes:** progress and Nooir Tools parity documentation now records the published row milestone and current WebKit result; source checkpoint [e3490b1](https://github.com/toshio2011/nooir-website/commit/e3490b1) is published.
+- **Validation:** `npm run test:all` passed **131 Vitest tests across 21 files**, build, and **47 Chromium E2E tests**. Android/Robolectric passed **9/9**; focused writer/coordinate and mobile panel/row checks passed **3/3**; desktop and mobile PWA passed **1/1 each**. Current-code WebKit Actions run [47568623145](https://github.com/toshio2011/nooir-website/actions/runs/47568623145) passed mobile WebKit, offline PWA, Android candidate parity and diagnostics archive.
+- **Blockers and environment:** local Playwright WebKit install, private HTTP preview portal and physical iPhone are unavailable; physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** final quantized pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** add larger/complex row geometry and profile cases, then validate the changed settings/PWA in WebKit CI. Continue interrupted workflows, EPUB/CBZ and compression. Device communication and physical acceptance remain separate gates.
+- **Next steps:** add larger/complex row geometry and profile cases; continue interrupted workflows, EPUB/CBZ and compression. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -69,7 +69,7 @@
 
 1. Continue mobile interrupted-workflow and memory-pressure validation, including browser-background suspension and interrupted retry.
 2. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
-3. WebKit run [47566128009](https://github.com/toshio2011/nooir-website/actions/runs/47566128009) confirms the previous PWA checkpoint; run current-code checks after this unpublished checkpoint is pushed. Physical-iPhone status remains separate.
+3. Current-code WebKit run [47568623145](https://github.com/toshio2011/nooir-website/actions/runs/47568623145) passed mobile, offline PWA and Android candidate checks; physical-iPhone status remains separate.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.
 5. Resume device backup integration only after Master approves the unique identity and safe read/reset contract.
 
