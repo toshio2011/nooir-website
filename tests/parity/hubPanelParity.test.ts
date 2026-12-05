@@ -60,6 +60,12 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
     expect(innerRecovery?.rowDetectionFallback).toBe(false);
     expect(innerRecovery?.sourceFrames).toEqual([[0, 0, 1200, 1504], [0, 1327, 1200, 2200]]);
     expect(innerRecovery?.outputPages).toHaveLength(2);
+    const largeGrid = rowCases.find((item) => item.id === "row-large-grid-x3-xtc-ltr");
+    expect(largeGrid?.rowDetectionFallback).toBe(false);
+    expect(largeGrid?.sourceFrames).toEqual([
+      [0, 0, 1200, 1680], [0, 0, 1200, 619], [0, 485, 1200, 1187], [0, 1053, 1200, 1680],
+    ]);
+    expect(largeGrid?.outputPages).toHaveLength(4);
   });
 
   it("matches Hub's exact vertical and horizontal safe slicing boundaries", () => {

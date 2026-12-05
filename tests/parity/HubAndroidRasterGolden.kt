@@ -347,6 +347,7 @@ class HubAndroidRasterGolden {
     }
 
     @Test fun recoveryAndPanelWriterSettingsMatrixMatchesAndroidAcrossProfilesAndFormats() {
+        ensureLargePanelGridFixture()
         val recovery = MangaConversionOptions(
             preset = "Custom", layout = "PAGED", cropWhiteMargins = false,
             splitSpreads = false, rightToLeft = true, dither = false,
@@ -372,6 +373,13 @@ class HubAndroidRasterGolden {
                     panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
                     overlapPercent = 8, contextPeekPercent = 0,
                     showFullPageBeforeSplits = false, enlargeOversizedSplits = true,
+                    dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("row-large-grid-x3-xtc-ltr", "hub-panel-grid-large-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    rightToLeft = false, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8, contextPeekPercent = 0,
+                    showFullPageBeforeSplits = true, enlargeOversizedSplits = true,
                     dither = true, renderAlgorithm = "LEGACY",
                 ), panelMode = "ROW_BY_ROW"),
             WriterParityCase("panel-grid-x3-xtc-rtl-overview-peek", "hub-panel-grid-v1.png",
@@ -505,6 +513,24 @@ class HubAndroidRasterGolden {
         val expected = File(fixtures, filename)
         if (updateGoldens) expected.writeBytes(actual)
         else assertArrayEquals("Android reference golden differs: $filename", expected.readBytes(), actual)
+    }
+
+    private fun ensureLargePanelGridFixture() {
+        val baseBytes = File(fixtures, "hub-panel-grid-v1.png").readBytes()
+        val base = BitmapFactory.decodeByteArray(baseBytes, 0, baseBytes.size)
+            ?: error("Could not decode the base synthetic panel-grid fixture")
+        try {
+            val scaled = Bitmap.createScaledBitmap(base, base.width * 4, base.height * 4, true)
+            try {
+                val bytes = ByteArrayOutputStream().use { stream ->
+                    check(scaled.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                    stream.toByteArray()
+                }
+                val file = File(fixtures, "hub-panel-grid-large-v1.png")
+                if (updateGoldens) file.writeBytes(bytes)
+                else assertArrayEquals("scaled synthetic grid fixture drifted", file.readBytes(), bytes)
+            } finally { scaled.recycle() }
+        } finally { base.recycle() }
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
