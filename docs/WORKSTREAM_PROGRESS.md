@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 21:31 UTC
+**Updated:** 2026-12-05 21:54 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** Android row recovery and mobile output parity published; continuing Hub format and compression coverage; Device Toolkit remains read-only
+**Phase:** Android/Chromium row recovery parity validated; WebKit raster source isolated for diagnostic rerun; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** continue row-mode source/recovery boundary coverage and resume EPUB/CBZ and compression parity. Keep unverified recovery layouts and smart compression scoped.
-- **Completed and published:** [09f9ca5](https://github.com/toshio2011/nooir-website/commit/09f9ca5) added textured full-page fallback; [58e1c27](https://github.com/toshio2011/nooir-website/commit/58e1c27) added inner-recovery artwork in row mode; [7abbea5](https://github.com/toshio2011/nooir-website/commit/7abbea5) verified mobile settings-to-download against all three row goldens and archived the recovery preview. The writer matrix has eleven Android/Chromium XTC/XTCH outputs.
-- **Unpublished changes:** none in implementation; this report and test documentation record 7abbea5.
-- **Validation:** `npm run test:all` passed **131 Vitest / 21 files**, production build and **47 Chromium E2E** with the three-case mobile workflow. A follow-up mobile row run passed **1/1**; Android/Robolectric passed **9/9**, geometry assertions **6/6**, and the Chromium writer matrix **1/1**. Last WebKit Actions run [47568623145](https://github.com/toshio2011/nooir-website/actions/runs/47568623145) passed mobile layout, offline PWA, Android candidate parity and diagnostic archiving; physical iPhone validation remains unavailable.
-- **Blockers and environment:** local Playwright WebKit install, private HTTP preview portal and physical iPhone are unavailable; physical iPhone remains unvalidated. RSS double-counts shared pages and `performance.memory` misses worker/native canvas. Desktop Java2D remains **99,102/384,000** final quantized pixels from Android; browser raster matches Android on validated fixtures.
-- **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** extend row fixtures to remaining source/thumbnail boundaries; continue EPUB/CBZ and smart-compression archive parity. Device communication and physical acceptance remain separate gates.
+- **Current task:** isolate the mobile WebKit/Android inner-recovery raster delta. Then continue row/recovery boundaries and EPUB/CBZ/compression parity; keep smart compression scoped.
+- **Completed:** the Android/Chromium writer matrix now covers **12** XTC/XTCH cases, including the 600-pixel thumbnail cap; focused settings-to-download exports match Hub for grid, inner recovery and textured fallback. The unpublished diagnostic adds Android's raw pre-quantization first-row frame and compares WebKit Canvas sampling at low/medium/high quality.
+- **Unpublished source:** local commit `875b360` adds the raster-stage fixture and diagnostic. It is not pushed. GitHub Actions has not run this diagnostic.
+- **Validation:** Android/Robolectric **9/9**; Hub geometry **6/6** from the prior focused checkpoint; Chromium mobile row export **1/1**, including a low-quality Canvas raw-frame assertion against Android; production build passed. WebKit CI [47572978075](https://github.com/toshio2011/nooir-website/actions/runs/47572978075) failed before the new diagnostic with **86,990/384,000** quantized pixels different on the inner-recovery X4/XTCH first page. No full regression was repeated.
+- **Blockers and environment:** `gh auth status` reports the configured `GH_TOKEN` is invalid; `git push` cannot prompt, so the diagnostic cannot reach CI or the assigned remote. Local WebKit binaries are absent after prior HTTP 403 downloads; no private preview portal or physical iPhone is available. Physical iPhone, browser memory/suspension and device-reader acceptance remain unvalidated. Java2D's separate **99,102/384,000** pixel delta is unchanged.
+- **Dependencies:** Master/C3 secure transport, device identity and recovery-plan reviews remain pending; they do not block conversion work. No new response or contract change was confirmed in this checkpoint.
+- **Next steps:** after valid GitHub authentication is restored, publish the diagnostic and rerun the WebKit case to capture its per-quality pre-quantization deltas; use those measurements to choose a browser-specific Android-compatible sampler or explicitly keep the affected path gated. Continue independent EPUB/CBZ and compression parity.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work

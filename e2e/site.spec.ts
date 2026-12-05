@@ -726,6 +726,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
             sourceBitmap.close(); referenceBitmap.close();
             return results;
           }, { source, androidRender, frame });
+          if (test.info().project.use.browserName === "chromium") {
+            const chromiumLow = (rasterDiagnostic as Array<{ quality: string; rgbPixelsDiffer: number }>).find((result) => result.quality === "low");
+            expect(chromiumLow, "Chromium low-quality Canvas sampling is the Android Bitmap/Canvas raster control").toMatchObject({ rgbPixelsDiffer: 0 });
+          }
         }
         let differences = 0;
         const samples: string[] = [];
