@@ -6,12 +6,18 @@ import dev.nooir.bridge.ArchiveImageType
 import dev.nooir.bridge.ArchivePage
 import dev.nooir.bridge.PngLosslessRepack
 import dev.nooir.bridge.SmartArchiveCompression
+import dev.nooir.bridge.BookArchiveWriter
+import dev.nooir.bridge.ExtendedMetadata
+import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.ReadingDirection
 import dev.nooir.mangabridge.AndroidArchiveCompression
 import java.io.ByteArrayOutputStream
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.Locale
 import java.util.zip.Deflater
+import java.util.zip.ZipInputStream
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
@@ -70,7 +76,7 @@ class HubAndroidCompressionGolden {
         } finally { target.recycle() }
     }
 
-    private fun jsonNumber(value: Double): String = if (value.isInfinite()) "\"Infinity\"" else String.format(Locale.ROOT, "%.12f", value)
+    private fun jsonNumber(value: Double): String = if (value.isInfinite()) "\"Infinity\"" else String.format(Locale.ROOT, "%.12f", value).trimEnd('0').trimEnd('.')
 
     private fun candidateJson(candidate: Candidate): String {
         val q = candidate.quality
@@ -79,6 +85,35 @@ class HubAndroidCompressionGolden {
         }
         return "{\"name\":\"${candidate.name}\",\"imageType\":\"${candidate.type}\",\"sha256\":\"${sha256(candidate.bytes)}\",\"byteLength\":${candidate.bytes.size}," +
             "\"quality\":{\"exact\":${q.exact},\"psnr\":${jsonNumber(q.psnr)},\"darkRecall\":${jsonNumber(q.darkRecall)},\"worstTileMse\":${jsonNumber(q.worstTileMse)},\"alphaMatches\":${q.alphaMatches}},\"levels\":[$levels]}"
+    }
+
+    private fun archiveSizesJson(sourceBytes: ByteArray, width: Int, height: Int): String {
+        val metadata = ExtendedMetadata(
+            title = "Synthetic compression parity",
+            identifier = "urn:uuid:11111111-2222-3333-4444-555555555555",
+            direction = ReadingDirection.RIGHT_TO_LEFT,
+        )
+        val source = ArchivePage("Synthetic chapter", sourceBytes, width, height)
+        val cases = SmartArchiveCompression.Mode.values().flatMap { mode ->
+            ExportFormat.values().filter { it == ExportFormat.CBZ || it == ExportFormat.EPUB || it == ExportFormat.EPUB2 }.map { format ->
+                val encoded = AndroidArchiveCompression.encode(source, mode)
+                val output = ByteArrayOutputStream()
+                BookArchiveWriter.write(format, sequenceOf(encoded), output, metadata)
+                val archiveBytes = output.toByteArray()
+                val entries = ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
+                    val values = mutableListOf<String>()
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        val bytes = zip.readBytes()
+                        values += "{\"name\":\"${entry.name}\",\"byteLength\":${bytes.size},\"sha256\":\"${sha256(bytes)}\"}"
+                        zip.closeEntry()
+                    }
+                    values.joinToString(",")
+                }
+                "{\"mode\":\"$mode\",\"format\":\"$format\",\"totalBytes\":${archiveBytes.size},\"imageType\":\"${encoded.imageType}\",\"imageSha256\":\"${sha256(encoded.imagePng)}\",\"entries\":[$entries]}"
+            }
+        }
+        return cases.joinToString(",")
     }
 
     private fun persistFixtureSet(directory: File, candidates: List<Candidate>, json: String) {
@@ -140,8 +175,9 @@ class HubAndroidCompressionGolden {
 
                 val sourcePage = ArchivePage("Synthetic", sourceBytes, width, height)
                 assertSame(sourcePage, AndroidArchiveCompression.encode(sourcePage, SmartArchiveCompression.Mode.ORIGINAL))
+                val archiveSizes = archiveSizesJson(sourceBytes, width, height)
                 val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
-                    "\"candidates\":[$candidatesJson],\"choices\":[$choices]}\n"
+                    "\"candidates\":[$candidatesJson],\"choices\":[$choices],\"archiveSizes\":[$archiveSizes]}\n"
 
                 persistFixtureSet(fixtureDir, candidates, json)
 
@@ -187,8 +223,9 @@ class HubAndroidCompressionGolden {
                     assertEquals("JPEG cannot preserve alpha for $mode", ArchiveImageType.PNG, selected.type)
                     "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
                 }
+                val archiveSizes = archiveSizesJson(sourceBytes, width, height)
                 val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
-                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices]}\n"
+                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices],\"archiveSizes\":[$archiveSizes]}\n"
                 persistFixtureSet(File(fixtureDir.parentFile, "hub-smart-compression-alpha-v1"), candidates, json)
             } finally { source.recycle() }
         } finally { bitmap.recycle() }
@@ -228,8 +265,9 @@ class HubAndroidCompressionGolden {
                         ?: error("Hub encoder chose an unknown line-art candidate for $mode")
                     "{\"mode\":\"$mode\",\"selected\":\"${selected.name}\",\"imageType\":\"${selected.type}\",\"sha256\":\"${sha256(selected.bytes)}\"}"
                 }
+                val archiveSizes = archiveSizesJson(sourceBytes, width, height)
                 val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":$width,\"height\":$height," +
-                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices]}\n"
+                    "\"candidates\":[${candidates.joinToString(",") { candidateJson(it) }}],\"choices\":[$choices],\"archiveSizes\":[$archiveSizes]}\n"
                 persistFixtureSet(File(fixtureDir.parentFile, "hub-smart-compression-line-art-v1"), candidates, json)
                 assertTrue("line-art fixture must include dark pixels", candidates.first().quality.darkRecall == 1.0)
             } finally { source.recycle() }

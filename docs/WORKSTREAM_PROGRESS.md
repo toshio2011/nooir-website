@@ -1,18 +1,18 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 18:51 UTC
+**Updated:** 2026-12-05 19:19 UTC
 **Branch:** `codex/nooir-tools-parity`
-**Phase:** mobile Activity Queue workflows complete; continuing converter parity; Device Toolkit remains read-only
+**Phase:** mobile Activity Queue workflows complete; measuring smart-compression archive parity; Device Toolkit remains read-only
 
 ## Latest checkpoint
 
-- **Current task:** continue the Hub-compatible compression and bounded-memory roadmap now that mobile queue actions are complete.
+- **Current task:** compare selected browser smart-compression candidates and complete CBZ/EPUB outputs with pinned Android API 35 writer output before any worker integration.
 - **Completed and published:** mobile Activity Queue start/cancel/retry and its synthetic screenshot ([54c6cc5](https://github.com/toshio2011/nooir-website/commit/54c6cc5)); Save/Share/Discard after queue-pane conversion ([4c73511](https://github.com/toshio2011/nooir-website/commit/4c73511)). The `/nooir-website/` PWA harness (`abfed8b`) verifies base-path service worker scope, offline startup and synthetic PNG/PDF processing without caching private files.
-- **Unpublished changes:** none at this checkpoint.
-- **Validation:** focused Chromium E2E **3/3** passed for mobile queue cancel/retry, completed-output XTCH download and the portrait/landscape, preview, background-notice, save and share flow. `npm run build`, root PWA Chromium **1/1**, and GitHub Pages base-path PWA Chromium **1/1** passed. WebKit run [47555859129](https://github.com/toshio2011/nooir-website/actions/runs/47555859129) passed regular mobile checks but failed its offline PWA step; logs/artifacts return HTTP 403 here, leaving the assertion unavailable.
-- **Blockers and environment:** local Playwright WebKit downloads also return HTTP 403. No physical iPhone or private HTTP preview portal is available. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser conversion matches Android exactly on validated fixtures. Archive-level ZIP size deltas are explained but not byte-identical.
+- **Unpublished changes:** Android-backed Kotlin goldens now include full `BookArchiveWriter` CBZ/EPUB2/EPUB3 output. Chromium builds those same archives from Canvas candidates and compares all members against pinned Hub goldens; smart compression is not wired into the product.
+- **Validation:** pinned Hub/Robolectric Android API 35 harness passed **9/9**; compression unit tests passed **8/8**; Chromium archive/candidate tests passed **2/2**. All **36** mode/format/fixture cases matched member order, all non-image member bytes, JPEG bytes, and decoded PNG pixels. Whole archive lengths differ by **41–1,176 bytes** (see `docs/TESTING.md`). The queue workflow checkpoint passed **3/3** targeted Chromium tests; build and root/Pages PWA tests each passed, **1/1**. WebKit run [47556187070](https://github.com/toshio2011/nooir-website/actions/runs/47556187070) passed regular mobile checks but failed offline PWA; logs/artifacts return HTTP 403 here.
+- **Blockers and environment:** browser lossless-PNG output is pixel-identical but differs in encoded length by **+13**, **−845**, and **−69 bytes** on the three fixtures; archive/container length deltas are reproducible but not byte-identical. Smart compression remains disconnected pending compatibility review and WebKit candidate validation. WebKit downloads/logs return HTTP 403; no physical iPhone or private HTTP preview exists. Desktop Java2D remains **99,102/384,000** output pixels from Android; browser raster matches Android on validated fixtures.
 - **Dependencies:** physical device, secure communication, backup, firmware and resource acceptance remain with Master/C3/device owners; none blocks conversion work.
-- **Next steps:** expand browser/Android candidate and archive-size parity for smart compression; measure bounded-memory conversion behavior with synthetic inputs; diagnose WebKit PWA CI once its logs are accessible. Device communication and physical acceptance remain separate gates.
+- **Next steps:** identify whether PNG encoder and ZIP/container deltas can be reconciled without changing Hub decisions; validate candidate behavior on WebKit when its browser/logs are accessible; measure bounded-memory conversion behavior on synthetic large inputs. Device communication and physical acceptance remain separate gates.
 - **Approval decisions:** none for synthetic local testing. Live device operations, production resources, flashing, recovery and public deployment remain gated.
 
 ## Current work
@@ -54,7 +54,7 @@
 
 ## Unpublished changes and blockers
 
-- Mobile queue processing, retry and completion actions are published at `54c6cc5` and `4c73511`. There is no unpublished code at this checkpoint. Root and subpath Chromium PWA checks pass. WebKit PWA failed in runs `47553715564`, `47554620266`, and `47555859129`; logs/artifacts are inaccessible here. Hub grouped EPUB 3 still needs upstream viewport review; measured mobile heap, stock-reader behavior and larger inputs remain unverified.
+- Mobile queue processing, retry and completion actions are published at `54c6cc5` and `4c73511`. Unpublished synthetic tests now compare 36 selected CBZ/EPUB2/EPUB3 archives across Android API 35 and Chromium. Member order, non-image entries, selected JPEG bytes and lossless PNG pixels match; whole archive lengths differ by **41–1,176 bytes**, and PNG lengths differ by **+13/−845/−69 bytes** across the three page fixtures. Keep compression disabled until the deterministic encoder/container differences are resolved or explicitly accepted. Root and subpath Chromium PWA checks pass. WebKit PWA failed in runs `47553715564`, `47554620266`, `47555859129`, and `47556187070`; logs/artifacts are inaccessible here. Hub grouped EPUB 3 needs upstream viewport review; mobile heap and stock-reader behavior remain unverified.
 - CBZ profile-raster coverage now includes direct image, synthetic PDF and image-led EPUB inputs, plus one mixed PNG/JPEG writer golden; larger books, device settings and compression parity remain open. Smart compression stays disconnected from the worker/UI.
 - The Android API 35 dark-recall experiment did not find a valid codec-loss fixture: sparse 79-luma marks and one-pixel halftone, as well as the prior thin-line fixture, all retained dark recall 1.0 at JPEG qualities 95/88/78. The attempted assertion was removed; the gate remains covered by synthetic row-metric and selector-threshold tests.
 - Test output summaries are in `docs/TESTING.md`; CI artifacts are retained by workflow, but local console logs and traces are not separately archived.
@@ -64,7 +64,7 @@
 
 ## Next steps
 
-1. Extend smart-compression candidate generation/selection parity across shared Hub/Android fixtures; keep it experimental until gates pass.
+1. Investigate the PNG encoding and ZIP/container size deltas without changing Hub algorithms; keep compression disabled until the output contract is resolved.
 2. Measure and refine mobile bounded-memory conversion limits using synthetic inputs.
 3. Diagnose and resolve the WebKit PWA failure when CI logs are accessible.
 4. Extend archive chapter coverage while preserving the grouped EPUB 3 gate until Hub approves its viewport metadata.

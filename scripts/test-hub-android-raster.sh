@@ -97,11 +97,13 @@ test_jar="$work/hub-android-raster-tests.jar"
   "$bridge/PngLosslessRepack.kt" \
   "$bridge/SmartArchiveCompression.kt" \
   "$bridge/SmartArchiveEncoder.kt" \
+  "$bridge/BookArchiveWriter.kt" \
+  "$bridge/Epub2Writer.kt" \
   "$manga/MangaConversionSettingsCore.kt" \
   "$manga/PanelDiagnosticArchive.kt" \
   "$manga/AndroidPageSource.kt" \
   "$manga/AndroidArchiveCompression.kt" \
-  "$website_root/tests/parity/HubCompressionArchiveModel.kt" \
+  "$website_root/tests/parity/HubArchiveWriterMetadataShim.kt" \
   "$website_root/tests/parity/HubAndroidRasterGolden.kt" \
   "$website_root/tests/parity/HubAndroidCompressionGolden.kt" \
   -cp "$dependency_cp" \
