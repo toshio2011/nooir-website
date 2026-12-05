@@ -595,6 +595,16 @@ export default function BookTools() {
           {!busy && (item.state === "Error" || item.state === "Cancelled") && <button className="button button-secondary" type="button" aria-label={`Retry conversion of ${item.file.name}`} onClick={() => retryConversion(item.id)}>Retry conversion</button>}
         </li>)}</ul>}
         <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
+        {toolsInView && <div className="mobile-action-bar" id="mobile-step-queue-action">
+          {busy ? <div className="mobile-progress-block" role="status">
+            <div className="mobile-progress-label"><span>{queue.find((item) => item.id === activeId)?.file.name || "Processing queue"}</span><strong>{Math.round((queue.find((item) => item.id === activeId)?.progress || 0) * 100)}%</strong></div>
+            <progress max="1" value={queue.find((item) => item.id === activeId)?.progress || 0} aria-label="Current queue progress" />
+            <button type="button" className="button button-secondary full-width" onClick={cancel}>Cancel conversion</button>
+          </div> : <>
+            <div className="mobile-action-caption"><span>Activity Queue</span><strong>{queuedCount ? `${queuedCount} ready to convert` : "No queued items"}</strong></div>
+            <button type="button" className="button button-primary full-width" disabled={queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>
+          </>}
+        </div>}
         {showDemoTransferQueue && <MockTransfers api={getDemoReaderApi()} />}
       </section>}
       {tab === "inspect" && <section className="tool-pane" aria-label="Inspect XTC / XTCH output">

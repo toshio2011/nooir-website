@@ -1456,6 +1456,7 @@ test("stops an image archive before exceeding the 40-megapixel output budget", a
 });
 
 test("cancels and retries a PDF conversion without partial output or starting later queue items", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await openTools(page);
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const largePdf = makeBlankPdf(100);
@@ -1465,18 +1466,25 @@ test("cancels and retries a PDF conversion without partial output or starting la
   ]);
   const downloaded: string[] = [];
   page.on("download", (item) => downloaded.push(item.suggestedFilename()));
-  await page.getByRole("button", { name: "Convert 2 queued items" }).click();
   await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".mobile-action-bar")).toBeVisible();
+  await expect(page.locator(".mobile-action-bar").getByRole("button", { name: "Process queued jobs" })).toBeVisible();
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-tools-mobile-queue.png", import.meta.url).pathname, animations: "disabled" });
+  await page.locator(".mobile-action-bar").getByRole("button", { name: "Process queued jobs" }).click();
   await expect(page.locator(".activity-list li").first().locator("small")).toContainText("Rendered PDF page", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Cancel processing" }).click();
+  await page.locator(".mobile-action-bar").getByRole("button", { name: "Cancel conversion" }).click();
   await expect(page.locator(".activity-list li").first()).toContainText("Cancelled");
   await expect(page.locator(".activity-list li").nth(1)).toContainText("Queued");
   expect(downloaded).toEqual([]);
 
   const firstJob = page.locator(".activity-list li").first();
-  await firstJob.getByRole("button", { name: "Retry conversion of long-book.pdf" }).click();
+  const retryButton = firstJob.getByRole("button", { name: "Retry conversion of long-book.pdf" });
+  await expect(retryButton).toBeVisible();
+  expect((await retryButton.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+  await retryButton.click();
   await expect(firstJob.locator("small")).toContainText("Rendered PDF page", { timeout: 20_000 });
-  await page.getByRole("button", { name: "Cancel processing" }).click();
+  await page.locator(".mobile-action-bar").getByRole("button", { name: "Cancel conversion" }).click();
   await expect(firstJob).toContainText("Cancelled");
   await expect(page.locator(".activity-list li").nth(1)).toContainText("Queued");
   expect(downloaded).toEqual([]);
