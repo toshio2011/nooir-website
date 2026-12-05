@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
@@ -92,6 +92,9 @@ function browserTreeRssKiB(rootPid) {
 assert.equal(process.platform, "linux", "RSS sampling currently requires Linux ps");
 const pdf = makeNoisePdf();
 assert.ok(pdf.byteLength <= 128 * 1024 * 1024, "synthetic PDF must fit the browser input limit");
+const outputDirectory = await mkdtemp(join(tmpdir(), "nooir-memory-bench-"));
+const inputPath = join(outputDirectory, "synthetic-100-page-noise.pdf");
+await writeFile(inputPath, pdf);
 const server = await chromium.launchServer({
   headless: true,
   ...(existsSync(chromiumPath) ? { executablePath: chromiumPath } : {}),
@@ -100,21 +103,28 @@ const server = await chromium.launchServer({
 let browser;
 let context;
 let sampler;
-const outputDirectory = await mkdtemp(join(tmpdir(), "nooir-memory-bench-"));
 
 try {
   browser = await chromium.connect(server.wsEndpoint());
   context = await browser.newContext({ acceptDownloads: true });
   const page = await context.newPage();
-  await page.goto(`${appUrl}/#tools`);
+  const browserPid = server.process().pid;
+  const samplePhase = async () => ({
+    rssMiB: +(browserTreeRssKiB(browserPid) / 1024).toFixed(1),
+    documentHeapMiB: await page.evaluate(() => {
+      const used = performance.memory?.usedJSHeapSize;
+      return used === undefined ? null : +(used / 1024 / 1024).toFixed(1);
+    }),
+  });
+  const phases = { blank: await samplePhase() };
+  await page.goto(`${appUrl}/`);
+  phases.home = await samplePhase();
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await page.getByRole("tab", { name: "Universal Book Converter" }).waitFor();
+  phases.tools = await samplePhase();
   await page.locator("#converter-format").selectOption("EPUB3");
-  await page.locator("#converter-files").setInputFiles({
-    name: "synthetic-100-page-noise.pdf",
-    mimeType: "application/pdf",
-    buffer: pdf,
-  });
+  await page.locator("#converter-files").setInputFiles(inputPath);
+  phases.inputLoaded = await samplePhase();
   await page.evaluate(() => {
     const samples = [];
     const read = () => performance.memory?.usedJSHeapSize ?? null;
@@ -123,7 +133,6 @@ try {
     window.__nooirMemoryTracker = { samples, timer };
   });
 
-  const browserPid = server.process().pid;
   const baselineKiB = browserTreeRssKiB(browserPid);
   let peakKiB = baselineKiB;
   let samples = 0;
@@ -159,6 +168,7 @@ try {
   const finalKiB = browserTreeRssKiB(browserPid);
   console.log(JSON.stringify({
     chromium: browser.version(),
+    phases,
     pageCount,
     pageDimensions: `${pageWidth}x${pageHeight}`,
     inputBytes: pdf.byteLength,
