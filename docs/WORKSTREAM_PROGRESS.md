@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-**Updated:** 2026-12-05 12:48 UTC
+**Updated:** 2026-12-05 12:49 UTC
 **Branch:** `codex/nooir-tools-parity`
 **Phase:** Device Toolkit read-only foundation; converter parity continuation
 
@@ -19,7 +19,7 @@
 
 ## Unpublished changes and blockers
 
-- The ZIP preflight code, E2E and documentation are currently uncommitted. Latest published source: `e414d8b3073a8726b69a772527f7dc863df9e861`.
+- No unpublished source changes remain. Latest published source checkpoint: `e414d8b3073a8726b69a772527f7dc863df9e861`; this report is published at `b339e13`.
 - Remaining converter work: large-archive resource behavior, Hub EPUB/CBZ writer parity, smart compression, PDF/EPUB parity, and remaining Hub settings. The Java2D sampling question still needs Hub-owner disposition.
 - Device reads require Master/C3’s approved stable per-device identity signal and exact model/revision read and port-open/reset contract. This request and synthetic evidence were sent to [issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7438082342). Flashing, restore and stock recovery remain locked pending physical acceptance.
 - Secure companion transport/pairing and C3 resource trust/package acceptance remain dependencies; independent converter work continues.
