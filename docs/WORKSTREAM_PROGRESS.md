@@ -1,11 +1,14 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 05:10 UTC
+- **Updated:** 2026-12-06 05:29 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
 ## Current checkpoint
 
+- **Published PWA lifecycle update:** [`d7cf920`](https://github.com/toshio2011/nooir-website/commit/d7cf920) leaves an update waiting until a user chooses a warned reload; first install remains immediate. Actions [47611844697](https://github.com/toshio2011/nooir-website/actions/runs/47611844697) confirms the PWA/offline checks pass; the previously known WebKit row raster and Android-candidate failures remain. No queued or running job remains for that commit.
+- **Current unpublished raster diagnostics:** The pinned Android harness now exports lossless raw frames for the three-page inner-recovery and two-page row-recovery fixtures, with per-frame AUTO_FIT orientation metadata. `npm run test:android-parity` passed **22/22** while regenerating and then comparing the updated Hub outputs; the focused Chromium diagnostic passed **1/1**. For row recovery, browser Canvas matches Android's raw rendered frame and encoded page bytes exactly on both pages. The test-only 4-bit Skia sampler matches page 0, but page 1 differs in **66,984 RGBA channel values** and produces a different XTCH page hash. Thus the scalar sampler replica is not suitable for broad integration. The evidence does not yet resolve WebKit's Canvas delta. Fixtures are synthetic and total under 130 KiB.
+- **Next implementation:** Run the new per-frame Android comparison in WebKit CI, then trace its raw frame/page mismatch against worker planning and sampling. Keep the production renderer unchanged until exact Hub bytes pass.
 - **Latest CI integration check:** Actions [47611178810](https://github.com/toshio2011/nooir-website/actions/runs/47611178810) for `77f5783` completed; no branch jobs remain queued or running. Mobile WebKit and offline PWA passed; WebKit row raster and Android candidate parity remain failed at the already documented platform-rendering delta. Diagnostics archived successfully. The zero-byte converted-payload guard is now included in the tested commit.
 - **Current unpublished change:** PWA updates now wait for an explicit user reload, with a warning to save active local work; first install remains immediate. The service-worker cache namespace is v4. The PWA suite passed **2/2**, including the existing offline/private-content checks and the new explicit-update prompt; production build ran as part of the suite. A reviewed synthetic screenshot is [here](screenshots/nooir-pwa-update-prompt.png). This change has not yet been published or included in Actions.
 - **Next implementation:** Add an integration check for the actual waiting service-worker lifecycle, then resume isolated Android Skia sampling across all planned worker frames; do not promote the test-only sampler without exact exported-page parity. Continue local companion and read-only toolkit work independently of the Master/C3 live-transport blockers.
@@ -41,7 +44,7 @@
 
 ## Next implementation steps
 
-1. Isolate why the Android 15 Skia sampler matches the single rendered-frame fixture but the broad Chromium worker integration changes row-grid page goldens; require exact exported page-byte parity before reconsidering integration.
+1. Run the new multi-frame raw Android/worker sampler diagnostic in WebKit CI; isolate the Canvas coordinate/resampling delta and require exact exported page-byte parity before changing production rendering.
 2. Continue companion cancellation and large-library edge coverage; live device actions stay disabled pending the master transport contract.
 3. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
 4. Continue Hub writer, EPUB/CBZ and compression parity with focused synthetic cases; reuse accepted X3/X4 evidence unless source changes justify rerunning it.

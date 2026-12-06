@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { unzipSync, zipSync } from "fflate";
 import { deviceProfiles } from "../src/deviceCatalog";
-import { inspectXtcBook } from "../src/tools/xtc";
+import { encodeXtcPage, inspectXtcBook, quantizeGray } from "../src/tools/xtc";
 import type * as Compression from "../src/tools/smartCompression";
 
 type CandidateGolden = {
@@ -1086,6 +1086,112 @@ test("worker original-page preview matches the Android canvas frame", async ({ p
     androidBase64: frame.toString("base64"),
   });
   expect(differences).toBe(0);
+});
+
+test("isolates Android and Skia raster parity across row-by-row recovery frames", async ({ page, browserName }, testInfo) => {
+  await page.goto("/");
+  const matrix = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{
+      id: string; source: string; width: number; height: number; format: "XTC" | "XTCH";
+      dither: boolean; renderAlgorithm: string; sourceFrames: number[][];
+      renderedFrameOrientations: boolean[]; renderedFrames: Array<{ index: number; name: string; sha256: string }>;
+      outputPages: Array<{ index: number; sha256: string }>;
+    }>;
+  };
+  const android = matrix.cases.find(({ id }) => id === "row-inner-recovery-x4-xtch")!;
+  const source = readFileSync(new URL(`../tests/fixtures/${android.source}`, import.meta.url));
+  expect(android.renderedFrames).toHaveLength(android.sourceFrames.length);
+  expect(android.renderedFrameOrientations).toHaveLength(android.sourceFrames.length);
+  expect(android.outputPages).toHaveLength(android.sourceFrames.length);
+  const frames = android.renderedFrames.map((rendered, index) => {
+    const png = readFileSync(new URL(`../tests/fixtures/${rendered.name}`, import.meta.url));
+    expect(createHash("sha256").update(png).digest("hex")).toBe(rendered.sha256);
+    return { region: android.sourceFrames[index]!, landscape: android.renderedFrameOrientations[index]!, expectedBase64: png.toString("base64"), pageSha256: android.outputPages[index]!.sha256 };
+  });
+  const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
+    const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; skiaPageSha256: string; canvasPageSha256: string }> = [];
+    try {
+      const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+      if (!sourceContext) throw new Error("Android sampler source canvas is unavailable.");
+      sourceContext.drawImage(bitmap, 0, 0);
+      const sourcePixels = sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const { encodeXtcPage, quantizeGray } = await import("/src/tools/xtc.ts");
+      for (const [index, frame] of frames.entries()) {
+        const [left, top, right, bottom] = frame.region;
+        const viewWidth = frame.landscape ? 800 : 480, viewHeight = frame.landscape ? 480 : 800;
+        const scale = Math.fround(Math.min(Math.fround(viewWidth / (right - left)), Math.fround(viewHeight / (bottom - top))));
+        const drawWidth = Math.max(1, Math.min(viewWidth, Math.trunc(Math.fround((right - left) * scale))));
+        const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
+        const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
+        const expectedBitmap = await createImageBitmap(new Blob([decode(frame.expectedBase64)], { type: "image/png" }));
+        try {
+          const expectedCanvas = new OffscreenCanvas(480, 800), expectedContext = expectedCanvas.getContext("2d", { willReadFrequently: true });
+          const nativeCanvas = new OffscreenCanvas(480, 800), nativeContext = nativeCanvas.getContext("2d", { willReadFrequently: true });
+          if (!expectedContext || !nativeContext) throw new Error("Android frame comparison canvas is unavailable.");
+          expectedContext.drawImage(expectedBitmap, 0, 0);
+          nativeContext.fillStyle = "white"; nativeContext.fillRect(0, 0, 480, 800);
+          nativeContext.imageSmoothingEnabled = true; nativeContext.imageSmoothingQuality = "low";
+          if (frame.landscape) {
+            nativeContext.save(); nativeContext.translate(480, 0); nativeContext.rotate(Math.PI / 2);
+          }
+          nativeContext.drawImage(bitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+          if (frame.landscape) nativeContext.restore();
+          const expected = expectedContext.getImageData(0, 0, 480, 800).data;
+          const native = nativeContext.getImageData(0, 0, 480, 800).data;
+          const sampled = new Uint8ClampedArray(480 * 800 * 4);
+          for (let pixel = 0; pixel < 480 * 800; pixel++) sampled.set([255, 255, 255, 255], pixel * 4);
+          for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+            const viewX = frame.landscape ? py : px, viewY = frame.landscape ? 479 - px : py;
+            if (viewX < x || viewX >= x + drawWidth || viewY < y || viewY >= y + drawHeight) continue;
+            const sx = Math.max(left, Math.min(right - 1, left + (viewX - x + 0.5) * (right - left) / drawWidth - 0.5));
+            const sy = Math.max(top, Math.min(bottom - 1, top + (viewY - y + 0.5) * (bottom - top) / drawHeight - 0.5));
+            const x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(right - 1, x0 + 1), y1 = Math.min(bottom - 1, y0 + 1);
+            const wx = Math.max(0, Math.min(15, Math.floor((sx - x0) * 16)));
+            const wy = Math.max(0, Math.min(15, Math.floor((sy - y0) * 16)));
+            const cross = wx * wy;
+            const weights = [256 - 16 * wy - 16 * wx + cross, 16 * wx - cross, 16 * wy - cross, cross];
+            const coords = [y0 * bitmap.width + x0, y0 * bitmap.width + x1, y1 * bitmap.width + x0, y1 * bitmap.width + x1];
+            const at = (py * 480 + px) * 4;
+            for (let channel = 0; channel < 3; channel++) sampled[at + channel] = Math.floor(coords.reduce((sum, sourcePixel, weightIndex) =>
+              sum + sourcePixels[sourcePixel * 4 + channel]! * weights[weightIndex]!, 0) / 256);
+            sampled[at + 3] = 255;
+          }
+          let rawRgbaDifferences = 0, canvasRgbaDifferences = 0;
+          for (let offset = 0; offset < expected.length; offset++) {
+            if (sampled[offset] !== expected[offset]) rawRgbaDifferences++;
+            if (native[offset] !== expected[offset]) canvasRgbaDifferences++;
+          }
+          const gray = new Uint8Array(480 * 800), canvasGray = new Uint8Array(480 * 800);
+          for (let pixel = 0; pixel < gray.length; pixel++) {
+            const at = pixel * 4;
+            gray[pixel] = Math.trunc((sampled[at]! * 299 + sampled[at + 1]! * 587 + sampled[at + 2]! * 114) / 1000);
+            canvasGray[pixel] = Math.trunc((native[at]! * 299 + native[at + 1]! * 587 + native[at + 2]! * 114) / 1000);
+          }
+          const hex = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+          const depth = androidFormat === "XTC" ? 1 : 2;
+          const algorithm = androidRenderAlgorithm as "LEGACY" | "FLOYD_STEINBERG" | "ATKINSON" | "BAYER_8X8" | "THRESHOLD";
+          const skiaPage = encodeXtcPage(quantizeGray(480, 800, gray, depth, algorithm, androidDither), androidFormat);
+          const canvasPage = encodeXtcPage(quantizeGray(480, 800, canvasGray, depth, algorithm, androidDither), androidFormat);
+          result.push({ index, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
+            skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage) });
+        } finally { expectedBitmap.close(); }
+      }
+    } finally { bitmap.close(); }
+    return result;
+  }, { sourceBase64: source.toString("base64"), frames, androidFormat: android.format, androidDither: android.dither, androidRenderAlgorithm: android.renderAlgorithm });
+  expect(comparisons).toHaveLength(frames.length);
+  if (browserName === "chromium") {
+    expect(comparisons.map(({ canvasRgbaDifferences }) => canvasRgbaDifferences), JSON.stringify(comparisons)).toEqual(frames.map(() => 0));
+    expect(comparisons.map(({ canvasPageSha256 }) => canvasPageSha256)).toEqual(frames.map(({ pageSha256 }) => pageSha256));
+  }
+  await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
+    body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
+    contentType: "application/json",
+  });
+  console.info(`Android row-recovery sampler diagnostic: ${JSON.stringify(comparisons)}`);
 });
 
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {

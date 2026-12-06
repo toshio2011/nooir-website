@@ -11,6 +11,7 @@ import dev.nooir.bridge.BookMetadata
 import dev.nooir.bridge.ExportFormat
 import dev.nooir.bridge.NooirDeviceProfiles
 import dev.nooir.bridge.PageRegion
+import dev.nooir.bridge.PanelAutoFit
 import dev.nooir.bridge.PanelDetectionCore
 import dev.nooir.bridge.QuantizedPage
 import dev.nooir.bridge.XtcCodec
@@ -539,17 +540,29 @@ class HubAndroidRasterGolden {
         val pages = AndroidPageSource(RuntimeEnvironment.getApplication())
             .pages(listOf(uri), 480, 800, 2, options, fixedFramebuffer = true).toList()
         assertEquals("The recovery second look should split the tall first row into two panels", 3, pages.size)
+        val renderedPages = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 480, 800, 2, options.copy(epubColor = true), fixedFramebuffer = true).toList()
+        assertEquals("Color diagnostics must retain the exact XTC frame count", pages.size, renderedPages.size)
+        val renderedFrames = renderedPages.mapIndexed { index, page ->
+            val image = page.colorPng ?: error("AndroidPageSource omitted rendered frame $index")
+            val filename = "hub-android-inner-recovery-rendered-frame-${index}-v1.png"
+            saveOrCompare(filename, image)
+            """{"index":$index,"name":"$filename","sha256":"${sha256(image)}"}"""
+        }
+        val recoveredFrames = innerSourceRegions + sourceRegions.drop(1)
+        val renderedFrameOrientations = PanelAutoFit.refitFinalSlices(recoveredFrames, 480, 800).map { it.landscape }
+        assertEquals("Android Auto Fit fixture orientation count", renderedPages.size, renderedFrameOrientations.size)
         val encodedPages = pages.mapIndexed { index, page ->
             val bytes = XtcCodec.encodePage(page)
             """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
         }
         val book = writeBook(pages, "hub-inner-recovery-source-v1")
         saveOrCompare("hub-android-inner-recovery-book-xtch-x4-v1.bin", book)
-        val recoveredFrames = innerSourceRegions + sourceRegions.drop(1)
         val frameJson = recoveredFrames.joinToString(",", "[", "]") {
             "[${it.left},${it.top},${it.right},${it.bottom}]"
         }
-        val export = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","device":"x4","format":"XTCH","source":"hub-inner-recovery-source-v1.png","candidateRow":[${row.left},${row.top},${row.right},${row.bottom}],"sourceFrames":$frameJson,"outputPages":[${encodedPages.joinToString(",")}],"bookSha256":"${sha256(book)}"}
+        val orientationJson = renderedFrameOrientations.joinToString(prefix = "[", postfix = "]")
+        val export = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","device":"x4","format":"XTCH","source":"hub-inner-recovery-source-v1.png","candidateRow":[${row.left},${row.top},${row.right},${row.bottom}],"sourceFrames":$frameJson,"renderedFrameOrientations":$orientationJson,"renderedFrames":[${renderedFrames.joinToString(",")}],"outputPages":[${encodedPages.joinToString(",")}],"bookSha256":"${sha256(book)}"}
 """.trimIndent() + "\n"
         saveOrCompare("hub-android-inner-recovery-export-v1.json", export.toByteArray())
         source.recycle()
@@ -643,9 +656,10 @@ class HubAndroidRasterGolden {
                 .pages(listOf(uri), case.width, case.height, depth, renderOptions, fixedFramebuffer = true)
                 .toList()
             if (case.id == "row-inner-recovery-x4-xtch") {
-                val rendered = pages.firstOrNull()?.colorPng
-                    ?: error("Android did not retain the synthetic pre-quantization row frame")
-                saveOrCompare("hub-android-row-inner-recovery-x4-xtch-rendered-frame-0-v1.png", rendered)
+                pages.forEachIndexed { index, page ->
+                    val rendered = page.colorPng ?: error("Android did not retain pre-quantization row frame $index")
+                    saveOrCompare("hub-android-row-inner-recovery-x4-xtch-rendered-frame-${index}-v1.png", rendered)
+                }
             }
             val encoded = pages.mapIndexed { index, page ->
                 val bytes = XtcCodec.encodePage(page)
@@ -658,6 +672,7 @@ class HubAndroidRasterGolden {
             val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
             val options = case.options
             var rowDetectionFallback: Boolean? = null
+            var rowFrameOrientations: List<Boolean>? = null
             val sourceFrames = if (case.panelMode == "ROW_BY_ROW") {
                 val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
                     ?: error("Could not decode ${case.source} for Android row-coordinate evidence")
@@ -679,15 +694,26 @@ class HubAndroidRasterGolden {
                         rowDetectionFallback = plan.usedFullPageFallback
                         val rows = PanelDetectionCore.sourceRegions(plan, thumbWidth, thumbHeight, decoded.width, decoded.height,
                             PanelDetectionCore.overlapPaddingPercent(options.overlapPercent))
+                        val orientations = if (options.orientation == "AUTO_FIT") PanelAutoFit.plan(
+                            rows, minOf(case.width, case.height), maxOf(case.width, case.height),
+                            options.rightToLeft, options.overlapPercent, preserveWholePanels = true,
+                        ).map { it.landscape } else rows.map { false }
                         val frames = if (options.showFullPageBeforeSplits && rows.size > 1)
                             listOf(dev.nooir.bridge.PageRegion(0, 0, decoded.width, decoded.height)) + rows
                             else rows
+                        rowFrameOrientations = if (options.showFullPageBeforeSplits && rows.size > 1) listOf(false) + orientations else orientations
                         frames
                             .joinToString(",", "[", "]") { "[${it.left},${it.top},${it.right},${it.bottom}]" }
                     } finally { if (thumb !== decoded) thumb.recycle() }
                 } finally { decoded.recycle() }
             } else "[]"
-            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","overlapPercent":${options.overlapPercent},"showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","rowDetectionFallback":$rowDetectionFallback,"sourceFrames":$sourceFrames,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
+            val renderedFrameJson = if (case.id == "row-inner-recovery-x4-xtch") pages.mapIndexed { index, page ->
+                val rendered = page.colorPng ?: error("Android did not retain pre-quantization row frame $index")
+                val filename = "hub-android-row-inner-recovery-x4-xtch-rendered-frame-${index}-v1.png"
+                """{"index":$index,"name":"$filename","sha256":"${sha256(rendered)}"}"""
+            }.joinToString(prefix = "[", postfix = "]") else "[]"
+            val orientationsJson = rowFrameOrientations?.joinToString(prefix = "[", postfix = "]") ?: "[]"
+            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","overlapPercent":${options.overlapPercent},"showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","rowDetectionFallback":$rowDetectionFallback,"sourceFrames":$sourceFrames,"renderedFrameOrientations":$orientationsJson,"renderedFrames":$renderedFrameJson,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
         }
         val matrix = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","cases":[${artifacts.joinToString(",")}]}
 """.trimIndent() + "\n"
