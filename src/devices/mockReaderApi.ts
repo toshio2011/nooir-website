@@ -511,48 +511,52 @@ export class MockReaderApi {
       note: this.text(input.note, 1000, "Note", true), date: input.date ?? MOCK_READER_TODAY, page: input.page,
     };
     if (!validDateKey(entry.date)) throw new Error("Note date is invalid.");
-    this.state.clips = [...this.state.clips, entry].slice(-500);
-    this.persistAndNotify();
+    this.commitField("clips", [...this.state.clips, entry].slice(-500));
     return copy(entry);
   }
 
   updatePersonalNote(id: string, patch: Pick<ReadingClip, "quote" | "note">): ReadingClip {
     this.require("reading.stats.read");
-    const entry = this.state.clips.find((item) => item.id === id);
-    if (!entry) throw new Error("That note is no longer available.");
+    if (!this.state.clips.some((item) => item.id === id)) throw new Error("That note is no longer available.");
     const quote = this.text(patch.quote, 500, "Highlight");
     const note = this.text(patch.note, 1000, "Note", true);
-    entry.quote = quote; entry.note = note;
-    this.persistAndNotify();
-    return copy(entry);
+    const next = this.state.clips.map((item) => item.id === id ? { ...item, quote, note } : item);
+    this.commitField("clips", next);
+    return copy(next.find((item) => item.id === id)!);
   }
 
   deletePersonalNote(id: string): void {
     this.require("reading.stats.read");
-    const previous = this.state.clips.length;
-    this.state.clips = this.state.clips.filter((item) => item.id !== id);
-    if (this.state.clips.length === previous) throw new Error("That note is no longer available.");
-    this.persistAndNotify();
+    const next = this.state.clips.filter((item) => item.id !== id);
+    if (next.length === this.state.clips.length) throw new Error("That note is no longer available.");
+    this.commitField("clips", next);
   }
 
   todos(): MockTodo[] { this.require("todo.read"); return copy(this.state.todos); }
   addTodo(title: string): MockTodo {
     this.require("todo.write");
     const task = { id: crypto.randomUUID(), title: this.text(title, 120, "Task"), done: false, priority: 0 };
-    this.state.todos = [...this.state.todos, task].slice(-100);
-    this.persistAndNotify();
+    this.commitField("todos", [...this.state.todos, task].slice(-100));
     return copy(task);
   }
   updateTodo(id: string, title: string): MockTodo {
     this.require("todo.write");
-    const item = this.state.todos.find((todo) => todo.id === id);
-    if (!item) throw new Error("Task is no longer available.");
-    item.title = this.text(title, 256, "Task");
-    this.persistAndNotify();
-    return copy(item);
+    if (!this.state.todos.some((todo) => todo.id === id)) throw new Error("Task is no longer available.");
+    const cleanTitle = this.text(title, 256, "Task");
+    const next = this.state.todos.map((todo) => todo.id === id ? { ...todo, title: cleanTitle } : todo);
+    this.commitField("todos", next);
+    return copy(next.find((todo) => todo.id === id)!);
   }
-  toggleTodo(id: string): void { this.require("todo.write"); const item = this.state.todos.find((todo) => todo.id === id); if (!item) throw new Error("Task is no longer available."); item.done = !item.done; this.persistAndNotify(); }
-  toggleTodoPriority(id: string): void { this.require("todo.write"); const item = this.state.todos.find((todo) => todo.id === id); if (!item) throw new Error("Task is no longer available."); item.priority = item.priority ? 0 : 1; this.persistAndNotify(); }
+  toggleTodo(id: string): void {
+    this.require("todo.write");
+    if (!this.state.todos.some((todo) => todo.id === id)) throw new Error("Task is no longer available.");
+    this.commitField("todos", this.state.todos.map((todo) => todo.id === id ? { ...todo, done: !todo.done } : todo));
+  }
+  toggleTodoPriority(id: string): void {
+    this.require("todo.write");
+    if (!this.state.todos.some((todo) => todo.id === id)) throw new Error("Task is no longer available.");
+    this.commitField("todos", this.state.todos.map((todo) => todo.id === id ? { ...todo, priority: todo.priority ? 0 : 1 } : todo));
+  }
   moveTodo(id: string, direction: -1 | 1): void {
     this.require("todo.write");
     const index = this.state.todos.findIndex((todo) => todo.id === id);
@@ -560,16 +564,21 @@ export class MockReaderApi {
     if (direction !== -1 && direction !== 1) throw new Error("Choose a supported task order direction.");
     const target = index + direction;
     if (target < 0 || target >= this.state.todos.length) return;
-    [this.state.todos[index], this.state.todos[target]] = [this.state.todos[target]!, this.state.todos[index]!];
-    this.persistAndNotify();
+    const next = [...this.state.todos];
+    [next[index], next[target]] = [next[target]!, next[index]!];
+    this.commitField("todos", next);
   }
-  deleteTodo(id: string): void { this.require("todo.write"); this.state.todos = this.state.todos.filter((todo) => todo.id !== id); this.persistAndNotify(); }
+  deleteTodo(id: string): void {
+    this.require("todo.write");
+    const next = this.state.todos.filter((todo) => todo.id !== id);
+    if (next.length === this.state.todos.length) throw new Error("Task is no longer available.");
+    this.commitField("todos", next);
+  }
   clearCompletedTodos(): number {
     this.require("todo.write");
-    const before = this.state.todos.length;
-    this.state.todos = this.state.todos.filter((todo) => !todo.done);
-    const removed = before - this.state.todos.length;
-    if (removed) this.persistAndNotify();
+    const next = this.state.todos.filter((todo) => !todo.done);
+    const removed = this.state.todos.length - next.length;
+    if (removed) this.commitField("todos", next);
     return removed;
   }
 
@@ -580,8 +589,7 @@ export class MockReaderApi {
       if (!settingKeys.includes(key as keyof MockReaderSettings) || !isValidSettingValue(key as keyof MockReaderSettings, value)) throw new Error("Choose an available reader setting value.");
     }
     const next = { ...this.state.settings, ...patch };
-    this.state.settings = next;
-    this.persistAndNotify();
+    this.commitField("settings", next);
     return { ...next };
   }
 
@@ -671,10 +679,11 @@ export class MockReaderApi {
   }
 
   clearLocalData(): void {
+    try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); }
+    catch { throw new Error("The browser could not clear this mock reader data locally."); }
     this.state = seedState(this.syntheticLibraryCount);
     this.transferJobs = [];
     this.activeTransferId = null;
-    try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); } catch { /* Storage can be unavailable in private mode. */ }
     this.notify();
   }
 
@@ -694,9 +703,15 @@ export class MockReaderApi {
     } catch { return seedState(this.syntheticLibraryCount); }
   }
 
-  private persistAndNotify(): void {
+  private persistState(): void {
     try { this.storage?.setItem(MOCK_READER_STORAGE_KEY, JSON.stringify(this.state)); }
-    catch { this.notify(); throw new Error("The browser could not save this mock reader data locally."); }
+    catch { throw new Error("The browser could not save this mock reader data locally."); }
+  }
+  private commitField<K extends keyof PersistedDemoState>(field: K, value: PersistedDemoState[K]): void {
+    const previous = this.state[field];
+    this.state = { ...this.state, [field]: value };
+    try { this.persistState(); }
+    catch (error) { this.state = { ...this.state, [field]: previous }; throw error; }
     this.notify();
   }
   private commitBook(previous: MockBook, updated: MockBook): void {
@@ -705,8 +720,9 @@ export class MockReaderApi {
   private commitBooks(nextBooks: MockBook[]): void {
     const previousBooks = this.state.books;
     this.state.books = nextBooks;
-    try { this.persistAndNotify(); }
-    catch (error) { this.state.books = previousBooks; this.notify(); throw error; }
+    try { this.persistState(); }
+    catch (error) { this.state.books = previousBooks; throw error; }
+    this.notify();
   }
   private notify(): void { this.revision++; for (const listener of this.listeners) listener(); }
   private require(capability: DeviceCapability): void { if (!this.hasCapability(capability)) throw new Error(`The selected simulated profile does not provide ${capability}.`); }

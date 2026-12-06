@@ -124,6 +124,54 @@ describe("local mock reader API", () => {
     expect(api.getBook(path)).toEqual(before);
   });
 
+  it("rolls back journal, task and settings edits when local storage rejects a write", () => {
+    const failingStorage = { getItem: () => null, setItem: () => { throw new Error("Quota exceeded"); }, removeItem: () => undefined };
+    const api = new MockReaderApi(failingStorage);
+    const beforeClips = api.clips();
+    const note = beforeClips[0]!;
+    const beforeTodos = api.todos();
+    const firstTask = beforeTodos[0]!;
+    const beforeSettings = api.getSettings();
+    const failsToSave = (action: () => unknown) => expect(action).toThrow("could not save this mock reader data locally");
+
+    failsToSave(() => api.addPersonalNote({ bookPath: note.bookPath, quote: "A new synthetic line", note: "local only", page: 1 }));
+    expect(api.clips()).toEqual(beforeClips);
+    failsToSave(() => api.updatePersonalNote(note.id, { quote: "Edited synthetic line", note: "edited locally" }));
+    expect(api.clips()).toEqual(beforeClips);
+    failsToSave(() => api.deletePersonalNote(note.id));
+    expect(api.clips()).toEqual(beforeClips);
+
+    failsToSave(() => api.addTodo("A new local task"));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.updateTodo(firstTask.id, "Edited local task"));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.toggleTodo(firstTask.id));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.toggleTodoPriority(firstTask.id));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.moveTodo(firstTask.id, 1));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.deleteTodo(firstTask.id));
+    expect(api.todos()).toEqual(beforeTodos);
+    failsToSave(() => api.clearCompletedTodos());
+    expect(api.todos()).toEqual(beforeTodos);
+
+    failsToSave(() => api.updateSettings({ readerDarkMode: true }));
+    expect(api.getSettings()).toEqual(beforeSettings);
+  });
+
+  it("does not claim local demo data was cleared when browser storage rejects removal", () => {
+    const storage = memoryStorage();
+    const writable = new MockReaderApi(storage);
+    writable.updateBookMetadata("/Books/Synthetic Sample.epub", { title: "Persisted local title" });
+    const blockedStorage = { ...storage, removeItem: () => { throw new Error("Storage is unavailable"); } };
+    const api = new MockReaderApi(blockedStorage);
+    const before = api.listBooks({ pageSize: 1 }).books[0]!;
+    expect(() => api.clearLocalData()).toThrow("could not clear this mock reader data locally");
+    expect(api.getBook(before.path)).toEqual(before);
+    expect(JSON.parse(storage.getItem(MOCK_READER_STORAGE_KEY) ?? "null").books[0].title).toBe("Persisted local title");
+  });
+
   it("stores bounded cover previews locally and caps them to twenty books", () => {
     const api = new MockReaderApi();
     const preview = `data:image/jpeg;base64,${"A".repeat(40)}`;

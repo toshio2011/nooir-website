@@ -387,7 +387,7 @@ export function MockReaderSettings({ api }: { api: MockReaderApi }) {
       <button className="button button-primary" type="submit" disabled={!api.hasCapability("settings.write")}>Save settings locally</button>
     </form>
     <p className="device-local-note">Read capability: {String(api.hasCapability("settings.read"))} · write capability: {String(api.hasCapability("settings.write"))}. These are fixture capabilities, not a connected-device claim.</p>
-    <button className="text-link clear-demo-data" type="button" onClick={() => { if (window.confirm("Clear local mock books, reading notes, settings, tasks, and queued transfers?")) { api.clearLocalData(); setNotice("Cleared local mock reader data."); } }}>Clear local demo data…</button>
+    <button className="text-link clear-demo-data" type="button" onClick={() => { if (window.confirm("Clear local mock books, reading notes, settings, tasks, and queued transfers?")) { try { api.clearLocalData(); setNotice("Cleared local mock reader data."); } catch (error) { setNotice(error instanceof Error ? error.message : "Local demo data could not be cleared."); } } }}>Clear local demo data…</button>
     {notice && <p className="device-feedback" role="status">{notice}</p>}
   </section>;
 }
