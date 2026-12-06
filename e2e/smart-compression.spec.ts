@@ -1130,7 +1130,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; skiaPageSha256: string; canvasPageSha256: string }> = [];
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRows: Array<{ y: number; channels: number }>; differingColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; skiaPageSha256: string; canvasPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1179,18 +1179,40 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
               sum + sourcePixels[sourcePixel * 4 + channel]! * weights[weightIndex]!, 0) / 256);
             sampled[at + 3] = 255;
           }
+          const smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }> = [];
+          if (frame.landscape) {
+            for (const quality of ["none", "medium", "high"] as const) {
+              const variant = new OffscreenCanvas(480, 800), variantContext = variant.getContext("2d", { willReadFrequently: true });
+              if (!variantContext) throw new Error("Rotated sampling variant canvas is unavailable.");
+              variantContext.fillStyle = "white"; variantContext.fillRect(0, 0, 480, 800);
+              variantContext.imageSmoothingEnabled = quality !== "none";
+              variantContext.imageSmoothingQuality = quality === "none" ? "low" : quality;
+              variantContext.save(); variantContext.translate(480, 0); variantContext.rotate(Math.PI / 2);
+              variantContext.drawImage(bitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+              variantContext.restore();
+              const variantPixels = variantContext.getImageData(0, 0, 480, 800).data;
+              let rgbaChannels = 0;
+              for (let offset = 0; offset < expected.length; offset++) if (variantPixels[offset] !== expected[offset]) rgbaChannels++;
+              smoothingVariantDifferences.push({ quality, rgbaChannels });
+            }
+          }
           let rawRgbaDifferences = 0, canvasRgbaDifferences = 0;
           let minX = 480, minY = 800, maxX = -1, maxY = -1;
+          const rowChannels = new Uint16Array(800), columnChannels = new Uint16Array(480);
           const firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
           for (let pixel = 0; pixel < 480 * 800; pixel++) {
             const offset = pixel * 4, x = pixel % 480, y = Math.floor(pixel / 480);
             for (let channel = 0; channel < 4; channel++) {
               if (sampled[offset + channel] !== expected[offset + channel]) rawRgbaDifferences++;
-              if (native[offset + channel] !== expected[offset + channel]) canvasRgbaDifferences++;
+              if (native[offset + channel] !== expected[offset + channel]) {
+                canvasRgbaDifferences++;
+                rowChannels[y]! += 1;
+                columnChannels[x]! += 1;
+              }
             }
             if (native[offset] !== expected[offset] || native[offset + 1] !== expected[offset + 1] || native[offset + 2] !== expected[offset + 2] || native[offset + 3] !== expected[offset + 3]) {
               minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-              if (firstCanvasDifferences.length < 8) firstCanvasDifferences.push({ x, y,
+              if (firstCanvasDifferences.length < (index === 1 ? 512 : 8)) firstCanvasDifferences.push({ x, y,
                 expected: [expected[offset]!, expected[offset + 1]!, expected[offset + 2]!, expected[offset + 3]!],
                 actual: [native[offset]!, native[offset + 1]!, native[offset + 2]!, native[offset + 3]!] });
             }
@@ -1211,6 +1233,9 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           const canvasPage = encodeXtcPage(quantizeGray(480, 800, canvasGray, depth, algorithm, androidDither), androidFormat);
           result.push({ index, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
             canvasDifferenceBounds: maxX < 0 ? null : [minX, minY, maxX, maxY], firstCanvasDifferences,
+            differingRows: index === 1 ? Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0) : [],
+            differingColumns: index === 1 ? Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0) : [],
+            smoothingVariantDifferences,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage) });
         } finally { expectedBitmap.close(); }
       }
