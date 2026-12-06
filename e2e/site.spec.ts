@@ -1508,6 +1508,66 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   expect(webSockets.some((url) => /192\.168\.|reader\.local|crosspoint\.local/i.test(url))).toBe(false);
 });
 
+test("companion reports local storage failures without applying partial edits", async ({ page }) => {
+  await page.addInitScript(() => {
+    const faults = { write: false, remove: false };
+    Object.defineProperty(window, "__nooirStorageFaults", { value: faults });
+    const originalSet = Storage.prototype.setItem, originalRemove = Storage.prototype.removeItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key === "nooir-reader-companion-demo-v2" && faults.write) throw new DOMException("Synthetic quota failure", "QuotaExceededError");
+      originalSet.call(this, key, value);
+    };
+    Storage.prototype.removeItem = function (key) {
+      if (key === "nooir-reader-companion-demo-v2" && faults.remove) throw new DOMException("Synthetic storage failure", "SecurityError");
+      originalRemove.call(this, key);
+    };
+  });
+  const setFault = (key: "write" | "remove", enabled: boolean) => page.evaluate(([faultKey, value]) => {
+    const faults = (window as unknown as Window & { __nooirStorageFaults: Record<string, boolean> }).__nooirStorageFaults;
+    faults[faultKey] = value;
+  }, [key, enabled] as const);
+
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await page.getByRole("tab", { name: "Bookshelf" }).click();
+  const shelf = page.getByRole("region", { name: "Simulated bookshelf" });
+  await shelf.getByRole("button", { name: /A Field Note/ }).click();
+  const editor = shelf.getByRole("region", { name: "Edit A Field Note" });
+  await editor.getByLabel("Title", { exact: true }).fill("Persisted before storage fault");
+  await editor.getByRole("button", { name: "Save reader metadata" }).click();
+  await expect(shelf.getByRole("status")).toContainText("book file was not changed");
+
+  await setFault("write", true);
+  await page.getByRole("tab", { name: "Reading Journal" }).click();
+  const journal = page.getByRole("region", { name: "Simulated reading journal" });
+  const note = journal.locator(".journal-note-list li").first();
+  await note.getByRole("button", { name: "Edit" }).click();
+  await note.getByLabel("Highlight").fill("Unsaved synthetic edit");
+  await note.getByRole("button", { name: "Save note" }).click();
+  await expect(journal.getByRole("status")).toContainText("could not save this mock reader data locally");
+  await note.getByRole("button", { name: "Cancel" }).click();
+  await expect(note).toContainText("The afternoon stayed open like a page.");
+
+  await page.getByRole("tab", { name: "Settings" }).click();
+  const settings = page.getByRole("region", { name: "Simulated reader settings" });
+  await settings.getByLabel("Font size").selectOption("3");
+  await settings.getByRole("button", { name: "Save settings locally" }).click();
+  await expect(settings.getByRole("status")).toContainText("could not save this mock reader data locally");
+  await setFault("remove", true);
+  page.once("dialog", (dialog) => dialog.accept());
+  await settings.getByRole("button", { name: /Clear local demo data/ }).click();
+  await expect(settings.getByRole("status")).toContainText("could not clear this mock reader data locally");
+
+  await page.reload();
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await page.getByRole("tab", { name: "Bookshelf" }).click();
+  const restored = page.getByRole("region", { name: "Simulated bookshelf" });
+  await restored.getByLabel("Search simulated bookshelf").fill("Persisted before storage fault");
+  await expect(restored.getByRole("button", { name: /Persisted before storage fault/ })).toBeVisible();
+});
+
 test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
