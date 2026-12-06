@@ -14,7 +14,11 @@
 ## PDF metadata parity — 2026-12-06
 
 - Synthetic Info-dictionary title and author flow through PDF→XTC and PDF→EPUB3 exports. XTC inspection verifies title, author, LTR, cover page 0 and a `PDF` chapter spanning both pages; EPUB OPF verifies title and creator. Focused Chromium E2Es passed **2/2**; production build passed.
-- The UI prototype-notice assertion and screenshot refresh are unpublished alongside this PDF change. Actions [47652463463](https://github.com/toshio2011/nooir-website/actions/runs/47652463463) completed with only the existing WebKit row-conversion and Android-candidate raster parity failures.
+- The prototype labels are published at `5b5d927`, the mobile notice assertion and screenshots at `97315f7`, and PDF identity handling at `d03b882`. Actions [47652793573](https://github.com/toshio2011/nooir-website/actions/runs/47652793573) was still running when the next focused XTC golden work started.
+
+## XTC/XTCH UTF-8 metadata boundary parity — 2026-12-06
+
+- Pinned Kotlin Hub writer fixtures now include long multilingual identity fields and chapter names that truncate near fixed-width UTF-8 field ends. Golden regeneration passed at Hub commit `b5edb30235bdf7bb431b03434e708ee856158dbb`; focused tests passed **12/12** with exact whole-file byte comparison and inspector field decoding. These are synthetic strings, not book fixtures.
 
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 

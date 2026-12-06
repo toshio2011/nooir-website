@@ -57,6 +57,27 @@ describe("Nooir Hub XTC and XTCH compatibility", () => {
           chapters: [{ name: "Section 1", firstPage: 0, lastPage: 1 }],
         });
       }
+      if (golden.unicodeMetadataBookHex) {
+        const title = "本の題名 " + "語".repeat(50);
+        const metadata = {
+          author: "芬蘭 読書家".repeat(12), publisher: "出版社".repeat(12), language: "fi_日本語",
+          coverPage: 0, direction: "LTR" as const,
+          chapters: [{ name: "第1章 " + "余白".repeat(30), firstPage: 0, lastPage: 1 }],
+        };
+        const unicodeBook = writeXtcBook(format, [page, {
+          width: page.width,
+          height: page.height,
+          levels: Uint8Array.from(page.levels, (level) => golden.depth === 1 ? 1 - level : 3 - level),
+        }], title, 0, metadata);
+        expect(toHex(unicodeBook), golden.name + " Unicode metadata full file").toBe(golden.unicodeMetadataBookHex);
+        const inspected = inspectXtcBook(unicodeBook);
+        const field = (offset: number, length: number) => new TextDecoder().decode(unicodeBook.subarray(offset, offset + length)).split("\0", 1)[0]!.trim();
+        expect(inspected).toMatchObject({
+          title: field(56, 128), author: field(184, 64), publisher: field(248, 32), language: field(280, 16),
+          direction: "LTR", coverPage: 0,
+          chapters: [{ name: field(312, 80), firstPage: 0, lastPage: 1 }],
+        });
+      }
     }
   });
 

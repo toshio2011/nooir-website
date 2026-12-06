@@ -17,6 +17,7 @@ private data class GoldenCase(
     val pageBytes: ByteArray,
     val bookBytes: ByteArray?,
     val metadataBookBytes: ByteArray?,
+    val unicodeMetadataBookBytes: ByteArray?,
     val readerInspection: ReaderInspection?,
 )
 private data class ReaderPage(val width: Int, val height: Int, val levels: ByteArray)
@@ -77,6 +78,21 @@ fun main() {
                     )
                     out.toByteArray()
                 } else null
+                val unicodeMetadataBook = if (algorithm == "LEGACY" && dither) {
+                    val out = ByteArrayOutputStream()
+                    XtcCodec.write(
+                        if (depth == 1) XtcFormat.XTC else XtcFormat.XTCH,
+                        sequenceOf(page, secondPage), out, spool,
+                        metadata = BookMetadata(
+                            title = "本の題名 " + "語".repeat(50),
+                            author = "芬蘭 読書家".repeat(12), publisher = "出版社".repeat(12),
+                            language = "fi_日本語", creationUnixSeconds = 0, coverPage = 0,
+                        ),
+                        chapters = listOf(BookChapter("第1章 " + "余白".repeat(30), 0, 1)),
+                        direction = dev.nooir.bridge.ReadingDirection.LEFT_TO_RIGHT,
+                    )
+                    out.toByteArray()
+                } else null
                 val reader = book?.let { bytes ->
                     val file = File.createTempFile("nooir-hub-reader-", ".xtc")
                     try {
@@ -93,7 +109,7 @@ fun main() {
                 }
                 cases += GoldenCase(
                     "${if (depth == 1) "xtc" else "xtch"}-${algorithm.lowercase()}-${if (dither) "on" else "off"}",
-                    depth, algorithm, dither, page, bytes, book, metadataBook,
+                    depth, algorithm, dither, page, bytes, book, metadataBook, unicodeMetadataBook,
                     reader,
                 )
             }
@@ -109,7 +125,7 @@ fun main() {
         cases.forEachIndexed { index, item ->
             val comma = if (index == cases.lastIndex) "" else ","
             val reader = item.readerInspection?.toJson() ?: "null"
-            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"metadataBookHex\":${item.metadataBookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"readerInspection\":$reader}$comma")
+            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"metadataBookHex\":${item.metadataBookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"unicodeMetadataBookHex\":${item.unicodeMetadataBookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"readerInspection\":$reader}$comma")
         }
         println("  ]")
         println("}")
