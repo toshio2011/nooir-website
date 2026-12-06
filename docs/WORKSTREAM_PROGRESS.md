@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 02:41 UTC
+- **Updated:** 2026-12-06 02:48 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Validating large archive progress/cancellation and continuing mobile Hub parity
+- **Phase:** Extending render-setting parity through experimental device profiles
 
 ## Current checkpoint
 
@@ -20,21 +20,21 @@
 - **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
 - **WebKit serial experiment:** Run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** tests; only CBZ still loses its page context, while EPUB passes. The 45-second budget did not delay the failure. Sanitized events show two successful `GET /` responses and main-frame navigations before context loss, without crash/console/page errors. Logs/artifacts remain inaccessible.
 - **X3/X4 landscape parity:** Pinned Android landscape page levels now cover X3 **528×792** and X4-family **480×800**. The Chromium worker matrix passes ORIGINAL/HIGH across X3/CBZ, X4 Pro/CBZ, X4 Classic/EPUB3 and Picco/EPUB3 (**8 cases**). Strict Android/Robolectric parity passed **19/19**. The mobile settings flow now exports both X3 CBZ and X4 XTCH against Android at **0 differing pixels**; build passed. Screenshot: [mobile landscape settings](screenshots/nooir-tools-mobile-landscape-settings.png).
-- **Current published head:** `9ff44ac` extends the mobile Landscape settings flow to convert and compare X3 CBZ and X4 XTCH outputs against pinned Android levels; both matched at **0 differing pixels**. Chromium workflow **1/1** and production build passed. Actions WebKit run [47598448011](https://github.com/toshio2011/nooir-website/actions/runs/47598448011) completed failed; mobile WebKit step failed and remaining checks were skipped. Failure logs remain inaccessible (HTTP 403).
-- **Compression-only progress and memory:** The worker now reports archive-bound, local expansion and repacking stages, yielding to the UI between stages so the existing cancel control can terminate the worker without accepting partial output. Chromium 156.0.8078.79 at 390×844 preserved exact members for 32/64/128/192 MiB synthetic CBZs; process-tree RSS increased **55.8/84.9/149.2/222.3 MiB**. The 32 MiB mobile cancel E2E passed **1/1** and accepted no download; a separate 192 MiB harness canceled at the repack stage in **2.2 s**. Immediate RSS stayed elevated after termination, so OS reclamation is not claimed. Measurements and commands are in `docs/TESTING.md`.
-- **Unpublished changes:** Worker progress/yield stages, reproducible compression memory/cancel harness, package commands, evidence docs and refreshed mobile settings screenshot. Vitest passed **135/135**, build passed, archive/bounds tests **10/10**, script validation passed, all measured successful exports retained exact member bytes, and cancellation emitted no download. Physical phone behavior is unvalidated.
+- **Current published head:** `dad584d` adds bounded archive progress/yield stages and worker-termination cancellation, plus synthetic mobile memory/cancel harnesses. Vitest passed **135/135**, production build passed, focused mobile compression E2E passed **1/1**, and root and Pages-path offline PWA checks passed **1/1 each**. Actions WebKit run [47599587784](https://github.com/toshio2011/nooir-website/actions/runs/47599587784) failed at the mobile WebKit step; its failure logs are inaccessible (HTTP 403).
+- **Compression-only evidence:** Chromium 156.0.8078.79 at 390×844 preserved exact members for 32/64/128/192 MiB synthetic CBZs; process-tree RSS increased **55.8/84.9/149.2/222.3 MiB**. The 32 MiB cancel E2E emitted no download; the 192 MiB local harness canceled at repacking in **2.2 s**. Immediate RSS stayed elevated after worker termination, so OS reclamation is not claimed. Measurements are recorded in `docs/TESTING.md`.
+- **Unpublished profile-setting coverage:** Added a 24-case Chromium worker matrix for all four rendering styles and ORIGINAL/HIGH modes through X4 Pro, X4 Classic and Picco. It uses each profile's shared-catalog dimensions and the pinned Android X4 480×800 rendering goldens; original output is exact and HIGH meets Hub's quality gates. Focused test passed **1/1** in **13.8 s**. This tests worker/profile routing, not stock reader acceptance.
 
 ## Next implementation steps
 
-1. Extend exact Android-backed device/profile/settings cases where synthetic references already exist; retain stock-reader claims as unverified.
-2. The compression progress/cancel flow now has a 32 MiB synthetic Chromium E2E; retain the larger 192 MiB case as a local stress harness to keep CI memory bounded. Continue full smart compression and complete output validation where Android references exist.
+1. Publish the X4 Pro/Classic/Picco rendering-style matrix with the progress report; retain stock-reader claims as unverified.
+2. Continue full smart-compression and complete output validation only where pinned Hub references exist; keep the UI option disabled until broader codec and reader gates pass.
 3. Continue companion reliability and Bookshelf/Journal coverage with synthetic fixtures; live device actions stay disabled pending the master transport contract.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
 5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47598448011](https://github.com/toshio2011/nooir-website/actions/runs/47598448011) failed its mobile WebKit step; remaining steps were skipped. The prior run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** with CBZ-only context loss after two successful `/` responses and no reported page error. Logs and signed artifact downloads return HTTP 403, so the latest failure assertion and initiator remain unknown. Do not change layout without concrete failure evidence.
+- GitHub Actions run [47599587784](https://github.com/toshio2011/nooir-website/actions/runs/47599587784) failed the mobile WebKit step; later checks were skipped and failure logs returned HTTP 403. The prior run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** with CBZ-only context loss after two successful `/` responses and no reported page error. The latest assertion and navigation initiator remain unknown; do not change layout without concrete failure evidence.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
