@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 01:59 UTC
+- **Updated:** 2026-12-06 02:00 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending pinned Hub settings coverage across device profiles
 
@@ -16,9 +16,9 @@
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
 - **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
-- **New landscape parity:** A synthetic line-art fixture now has a pinned Android `AndroidPageSource` landscape golden at 480×800. Strict Android/Robolectric parity passed **18/18**; the full Chromium smart-compression E2E passed **12/12**, including X4 Pro CBZ, X4 Classic EPUB3 and Picco EPUB3 with Hub `LANDSCAPE` in ORIGINAL/HIGH (**6 profile/mode cases**). ORIGINAL page levels are exact; optimized output passes Hub quality gates. Tests and fixture only; no production behavior changed.
+- **Published landscape parity:** [`f6154bd`](https://github.com/toshio2011/nooir-website/commit/f6154bd) pins a synthetic line-art Android `AndroidPageSource` landscape golden at 480×800. Strict Android/Robolectric parity passed **18/18**; the full Chromium smart-compression E2E passed **12/12**, including X4 Pro CBZ, X4 Classic EPUB3 and Picco EPUB3 with Hub `LANDSCAPE` in ORIGINAL/HIGH (**6 profile/mode cases**). ORIGINAL page levels are exact; optimized output passes Hub quality gates. Tests and fixture only; no production behavior changed.
 - **WebKit failure narrowed:** Run [47593539028](https://github.com/toshio2011/nooir-website/actions/runs/47593539028) identifies the two failed cases: profile-sized CBZ and EPUB worker tests. Both lose the page evaluation context; the other **5/7** tests pass. The artifact exists but its download API returns HTTP 403. A local Chromium replay also surfaces a worker error without details, so this remains unresolved. No Actions runs are active; the latest five WebKit runs are completed failures.
-- **Unpublished changes:** Landscape Android golden, Chromium profile/settings matrix test, and progress/test documentation are local. Latest published commit is `bc1d8c5`.
+- **Unpublished changes:** None. Latest published commit is `f6154bd`.
 
 ## Next implementation steps
 
