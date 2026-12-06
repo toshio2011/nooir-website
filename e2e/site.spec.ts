@@ -35,7 +35,7 @@ async function openInstaller(page: Page): Promise<void> {
   await expect(page.locator("#installer-device")).toBeVisible();
 }
 
-function makeBlankPdf(pageCount: number): Buffer {
+function makeBlankPdf(pageCount: number, info?: { title?: string; author?: string }): Buffer {
   const objects: string[] = [];
   objects.push("<< /Type /Catalog /Pages 2 0 R >>");
   objects.push(`<< /Type /Pages /Count ${pageCount} /Kids [${Array.from({ length: pageCount }, (_, i) => `${3 + i * 2} 0 R`).join(" ")}] >>`);
@@ -43,6 +43,10 @@ function makeBlankPdf(pageCount: number): Buffer {
     const pageId = 3 + i * 2, streamId = pageId + 1;
     objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 320 520] /Resources << >> /Contents ${streamId} 0 R >>`);
     objects.push("<< /Length 4 >>\nstream\nq Q\nendstream");
+  }
+  if (info) {
+    const escaped = (value: string | undefined) => (value ?? "").replaceAll("\\", "\\\\").replaceAll("(", "\\(").replaceAll(")", "\\)");
+    objects.push(`<< /Title (${escaped(info.title)}) /Author (${escaped(info.author)}) >>`);
   }
   let source = "%PDF-1.4\n";
   const offsets = [0];
@@ -53,7 +57,8 @@ function makeBlankPdf(pageCount: number): Buffer {
   const xref = Buffer.byteLength(source, "ascii");
   source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
   source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
-  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  const infoEntry = info ? ` /Info ${objects.length} 0 R` : "";
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R${infoEntry} >>\nstartxref\n${xref}\n%%EOF`;
   return Buffer.from(source, "ascii");
 }
 
@@ -1833,8 +1838,8 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   await page.getByLabel("Output format").selectOption("XTC");
-  const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
-  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  const pdf = makeBlankPdf(2, { title: "Fixture PDF Title", author: "Fixture PDF Author" });
+  await page.locator("#converter-files").setInputFiles({ name: "pdf-info.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
   const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
   let download;
@@ -1843,7 +1848,12 @@ test("renders a synthetic local PDF to XTC and inspects the downloaded pages", a
     await page.getByRole("tab", { name: /Activity Queue/ }).click();
     throw new Error("PDF conversion failed: " + await page.locator(".activity-list li small").textContent());
   }
-  expect(download.suggestedFilename()).toBe("synthetic-pages.xtc");
+  expect(download.suggestedFilename()).toBe("Fixture PDF Title.xtc");
+  const pdfBook = inspectXtcBook(new Uint8Array(await readFile((await download.path())!)));
+  expect(pdfBook).toMatchObject({
+    title: "Fixture PDF Title", author: "Fixture PDF Author", direction: "LTR", coverPage: 0,
+    chapters: [{ name: "PDF", firstPage: 0, lastPage: 1 }],
+  });
   await expect(page.getByRole("img", { name: /Original source page/ })).toBeVisible();
   const path = await download.path();
   await page.getByRole("tab", { name: "Inspect XTC / XTCH" }).click();
@@ -1856,12 +1866,12 @@ test("renders a synthetic local PDF to the Hub EPUB 3 writer", async ({ page }) 
   await openTools(page);
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await page.getByLabel("Output format").selectOption("EPUB3");
-  const pdf = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
-  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
+  const pdf = makeBlankPdf(2, { title: "Fixture PDF Title", author: "Fixture PDF Author" });
+  await page.locator("#converter-files").setInputFiles({ name: "pdf-info.pdf", mimeType: "application/pdf", buffer: Buffer.from(pdf) });
   const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
   const download = await downloadWait;
-  expect(download.suggestedFilename()).toBe("synthetic-pages.epub");
+  expect(download.suggestedFilename()).toBe("Fixture PDF Title.epub");
   const bytes = new Uint8Array(await readFile((await download.path())!));
   const localHeader = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   expect(localHeader.getUint16(8, true)).toBe(0);
@@ -1871,7 +1881,8 @@ test("renders a synthetic local PDF to the Hub EPUB 3 writer", async ({ page }) 
     "OEBPS/images/p00002.png", "OEBPS/text/p00002.xhtml", "OEBPS/package.opf", "OEBPS/nav.xhtml",
     "META-INF/nooir-metadata.json",
   ]);
-  expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain('page-progression-direction="rtl"');
+  expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain("<dc:title>Fixture PDF Title</dc:title>");
+  expect(new TextDecoder().decode(archive["OEBPS/package.opf"])).toContain("<dc:creator>Fixture PDF Author</dc:creator>");
   for (const number of [1, 2]) {
     const png = archive[`OEBPS/images/p${String(number).padStart(5, "0")}.png`]!;
     const view = new DataView(png.buffer, png.byteOffset, png.byteLength);

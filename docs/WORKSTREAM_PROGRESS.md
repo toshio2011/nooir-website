@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 13:03 UTC
+- **Updated:** 2026-12-06 13:08 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -9,8 +9,9 @@
 - **Published XTC/XTCH writer parity:** Checkpoint [`565bec8`](https://github.com/toshio2011/nooir-website/commit/565bec8) adds Hub-generated metadata-bearing XTC and XTCH goldens. The browser writer matches both byte streams, including UTF-8 identity fields, direction, cover index and chapter table. The synthetic multi-spine EPUB worker carries author, direction, cover and spine chapter ranges into inspectable XTCH. Focused XTC tests passed **12/12**, worker E2E **1/1**, and production/PWA build passed. Physical reader acceptance remains unverified.
 - **Published settings honesty follow-up:** [`5b5d927`](https://github.com/toshio2011/nooir-website/commit/5b5d927) labels alternate grayscale styles as prototypes in both selectors and explains that full Hub parity is not established across profiles and formats. The current-settings E2E was synchronized with the expanded mobile sheet defaults; focused Playwright passed **1/1** and the production build passed.
 - **Mobile follow-up:** The Android X4/XTCH panel workflow now also checks that the prototype notice appears inside the mobile settings sheet and that restoring Hub legacy removes it before export. Focused Playwright passed **1/1**; this test-only evidence is local and pending publication.
-- **CI:** Actions [47652342458](https://github.com/toshio2011/nooir-website/actions/runs/47652342458) is in progress after `5b5d927`; do not infer its outcome yet.
-- **Next:** Publish the mobile prototype-notice assertion, then continue EPUB/PDF/CBZ output validation and remaining companion/Toolkit work. Live-device, firmware-write/recovery, production-resource and deployment gates remain closed.
+- **Unpublished PDF metadata parity:** PDF.js document title and author now have bounded local extraction. Blank output titles use the PDF title; EPUB metadata receives PDF author, and XTC/XTCH now follow Hub's PDF contract with explicit LTR, first-page cover and one `PDF` chapter spanning the exported pages. Synthetic PDF→XTC metadata/chapters and PDF→EPUB3 title/author E2Es passed **2/2**; production/PWA build passed. This validates metadata and container routing, not mixed-content text reflow or PDF raster parity.
+- **CI:** Actions [47652463463](https://github.com/toshio2011/nooir-website/actions/runs/47652463463) completed; only the known WebKit row-conversion and Android-candidate raster parity steps failed.
+- **Next:** Publish the mobile prototype-notice assertion and PDF metadata fix, then continue EPUB/PDF/CBZ parity and remaining companion/Toolkit work. Live-device, firmware-write/recovery, production-resource and deployment gates remain closed.
 
 ## Current checkpoint
 

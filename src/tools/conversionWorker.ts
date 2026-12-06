@@ -412,7 +412,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     }
     files = unzipSync(input); entries = archiveSourceEntries(files, inputTitle);
   }
-  const title = req.title.trim() || sourceMetadata.title || inputTitle;
+  const title = req.title.trim() || sourceMetadata.title || pdfPageStream?.metadata.title || inputTitle;
   if (req.format === "COMPRESS") {
     send({ id: req.id, type: "progress", value: 0.75, message: "Repacking archive members locally" });
     await yieldToUi();
@@ -495,17 +495,17 @@ async function convert(req: ConvertRequest): Promise<void> {
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
   const archiveMetadata = {
-    title, author: sourceMetadata.author, description: sourceMetadata.description,
+    title, author: sourceMetadata.author ?? pdfPageStream?.metadata.author, description: sourceMetadata.description,
     publisher: sourceMetadata.publisher, rights: sourceMetadata.rights, genres: sourceMetadata.genres,
     series: title, language: sourceMetadata.language ?? "en",
     direction: effectiveMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
   };
   if (req.format === "XTC" || req.format === "XTCH") {
-    output = writeXtcBook(req.format, pages, title, epubInput ? 0 : undefined, {
-      author: epubInput ? sourceMetadata.author : undefined,
-      coverPage: epubInput ? xtcCoverPage : undefined,
-      direction: effectiveMangaOptions.rightToLeft ? "RTL" : "LTR",
-      chapters: epubInput ? xtcChapters : [],
+    output = writeXtcBook(req.format, pages, title, epubInput || pdfInput ? 0 : undefined, {
+      author: epubInput ? sourceMetadata.author : pdfPageStream?.metadata.author,
+      coverPage: epubInput ? xtcCoverPage : pdfInput ? 0 : undefined,
+      direction: pdfInput ? "LTR" : effectiveMangaOptions.rightToLeft ? "RTL" : "LTR",
+      chapters: epubInput ? xtcChapters : pdfInput ? [{ name: "PDF", firstPage: 0, lastPage: pages.length - 1 }] : [],
     });
     name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
   } else if (req.format === "CBZ") {

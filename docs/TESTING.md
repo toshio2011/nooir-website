@@ -11,6 +11,11 @@
 - Alternate grayscale styles are labeled prototype in desktop and mobile selectors, with a status message explaining that full Hub parity is not established across all profiles and formats. The Hub settings defaults E2E passed **1/1** after its expected values were updated for the current mobile sheet. Production build passed.
 - The metadata-writer checkpoint is at `565bec8`, and prototype labels are published at `5b5d927`. A focused mobile X4/XTCH panel E2E additionally verified the notice appears in the mobile settings sheet and goes away when Hub legacy is restored (**1/1**). Actions [47652342458](https://github.com/toshio2011/nooir-website/actions/runs/47652342458) was still in progress when this evidence was recorded.
 
+## PDF metadata parity — 2026-12-06
+
+- Synthetic Info-dictionary title and author flow through PDF→XTC and PDF→EPUB3 exports. XTC inspection verifies title, author, LTR, cover page 0 and a `PDF` chapter spanning both pages; EPUB OPF verifies title and creator. Focused Chromium E2Es passed **2/2**; production build passed.
+- The UI prototype-notice assertion and screenshot refresh are unpublished alongside this PDF change. Actions [47652463463](https://github.com/toshio2011/nooir-website/actions/runs/47652463463) completed with only the existing WebKit row-conversion and Android-candidate raster parity failures.
+
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 
 ```sh

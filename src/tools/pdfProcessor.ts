@@ -3,6 +3,7 @@ import { assertOutputBounds, MAX_EXPANDED_BYTES } from "./conversionBounds";
 
 export type PdfPageStream = {
   pageCount: number;
+  metadata: { title?: string; author?: string };
   pages: AsyncGenerator<[string, Uint8Array]>;
 };
 
@@ -24,6 +25,10 @@ export async function openPdfPageStream(
   try {
     const document = await loading.promise;
     assertOutputBounds(document.numPages, size.width, size.height);
+    const pdfInfo = (await document.getMetadata()).info as { Title?: unknown; Author?: unknown };
+    const metadata: PdfPageStream["metadata"] = {};
+    if (typeof pdfInfo.Title === "string" && pdfInfo.Title.trim()) metadata.title = pdfInfo.Title.trim().slice(0, 512);
+    if (typeof pdfInfo.Author === "string" && pdfInfo.Author.trim()) metadata.author = pdfInfo.Author.trim().slice(0, 512);
     if (typeof OffscreenCanvas === "undefined") throw new Error("PDF conversion requires a browser with worker canvas support.");
 
     const pages = (async function* (): AsyncGenerator<[string, Uint8Array]> {
@@ -70,7 +75,7 @@ export async function openPdfPageStream(
       }
     })();
 
-    return { pageCount: document.numPages, pages };
+    return { pageCount: document.numPages, metadata, pages };
   } catch (error) {
     await loading.destroy();
     if (error instanceof Error && /PDF|page|canvas|megapixel|MiB|300/.test(error.message)) throw error;
