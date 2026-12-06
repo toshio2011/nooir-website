@@ -6,7 +6,7 @@ import { zipSync, unzipSync } from "fflate";
 import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
-import { readImagePagesFromEpub } from "../src/tools/epubImages";
+import { readImagePageEntriesFromEpub, readImagePagesFromEpub } from "../src/tools/epubImages";
 import { BACKUP_CHUNK_BYTES, createBackupContainer } from "../src/installer/backupContainer";
 import { referenceLayouts } from "../src/installer/partition";
 import { makeChapteredCbzArchive, makeMultiSpineIrregularEpub, makeSolidBmp, multiSpineOutputGray, multiSpineSourcePages } from "../tests/fixtures/multi-spine-irregular-epub";
@@ -746,10 +746,24 @@ test("CBZ and EPUB row exports preserve the Hub oversized-panel page raster", as
       }, { sourceBytes: Array.from(source), format, enlarge: golden.enlargeOversizedSplits });
       expect(result.details.pageCount).toBe(golden.outputPages.length);
       const zip = unzipSync(Uint8Array.from(result.bytes));
-      const pages = format === "CBZ"
-        ? Object.entries(zip).filter(([name]) => name.startsWith("pages/") && name.endsWith(".png")).map(([, bytes]) => bytes)
-        : readImagePagesFromEpub(zip).map(([, bytes]) => bytes);
+      const pageEntries = format === "CBZ"
+        ? Object.entries(zip).filter(([name]) => name.startsWith("pages/") && name.endsWith(".png"))
+        : readImagePagesFromEpub(zip);
+      const pages = pageEntries.map(([, bytes]) => bytes);
       expect(pages).toHaveLength(golden.outputPages.length);
+      if (format === "CBZ") {
+        const imageNames = Object.keys(zip).filter((name) => name.startsWith("pages/"));
+        expect(imageNames).toEqual(golden.outputPages.map((_, index) => `pages/p${String(index + 1).padStart(5, "0")}.png`));
+        const comicInfo = new TextDecoder().decode(zip["ComicInfo.xml"]);
+        expect(comicInfo).toContain("<Title>oversized-row-parity</Title>");
+        expect(comicInfo).toContain(`<PageCount>${golden.outputPages.length}</PageCount>`);
+        expect(JSON.parse(new TextDecoder().decode(zip["nooir-metadata.json"]))).toMatchObject({ title: "oversized-row-parity" });
+      } else {
+        const opf = new TextDecoder().decode(zip["OEBPS/package.opf"]);
+        expect(opf).toContain("<dc:title>oversized-row-parity</dc:title>");
+        expect(opf.match(/<item id="(?:cover-image|i\d+)" href="images\/p\d{5}\.png"/g)).toHaveLength(golden.outputPages.length);
+        expect(pageEntries.map(([name]) => name)).toEqual(golden.outputPages.map((_, index) => `OEBPS/images/p${String(index + 1).padStart(5, "0")}.png`));
+      }
       const decoded = await page.evaluate(async (pngs) => Promise.all(pngs.map(async (base64) => {
         const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
         const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
@@ -2069,8 +2083,11 @@ test("converts an image-led EPUB into a profile-sized Hub EPUB 3", async ({ page
 
 test("converts multi-spine EPUB pages with irregular source dimensions in spine order", async ({ page }) => {
   const epub = makeMultiSpineIrregularEpub();
-  const sourcePages = readImagePagesFromEpub(unzipSync(new Uint8Array(epub)));
+  const sourceArchive = unzipSync(new Uint8Array(epub));
+  const sourcePages = readImagePagesFromEpub(sourceArchive);
   expect(sourcePages.map(([name]) => name)).toEqual(multiSpineSourcePages.map((page) => page.name));
+  expect(readImagePageEntriesFromEpub(sourceArchive).map(({ chapter }) => chapter))
+    .toEqual(["Section 1", "Section 2", "Section 2", "Section 3"]);
   await page.addInitScript(() => {
     localStorage.setItem("nooir-render-settings-v1", JSON.stringify({ dither: false, renderAlgorithm: "LEGACY" }));
   });
@@ -2090,6 +2107,10 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   const download = await downloadPromise;
   expect(download.suggestedFilename()).toBe("multi-spine-irregular.cbz");
   const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const comicInfo = new TextDecoder().decode(archive["ComicInfo.xml"]);
+  expect(comicInfo).toContain('<Page Image="0" Bookmark="Section 1"/>');
+  expect(comicInfo).toContain('<Page Image="1" Bookmark="Section 2"/>');
+  expect(comicInfo).toContain('<Page Image="5" Bookmark="Section 3"/>');
   const pageNames = Object.keys(archive).filter((name) => name.startsWith("pages/"));
   // Hub keeps the first source page whole, then splits this 2 × 7 long strip into three safe vertical slices.
   expect(pageNames).toEqual([
@@ -2112,6 +2133,66 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   })), encoded);
   expect(pages.map((item) => item.dimensions)).toEqual(Array.from({ length: pageNames.length }, () => [480, 800]));
   expect(pages.map((item) => item.pixel)).toEqual(multiSpineOutputGray.map((gray) => [gray, gray, gray]));
+
+  await page.goto("/");
+  for (const format of ["EPUB2", "EPUB3"] as const) {
+    const converted = await page.evaluate(async ({ sourceBytes, format }) => {
+      const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+      try {
+        return await new Promise<{ bytes: number[]; pageCount: number }>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error(`${format} multi-spine conversion timed out.`)), 20_000);
+          worker.addEventListener("message", (event: MessageEvent) => {
+            if (event.data.id !== "multi-spine-epub-export") return;
+            if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+            if (event.data.type === "result") {
+              clearTimeout(timeout);
+              resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), pageCount: event.data.details.pageCount });
+            }
+          });
+          worker.postMessage({
+            id: "multi-spine-epub-export", action: "convert",
+            file: new File([Uint8Array.from(sourceBytes)], "multi-spine-irregular.epub", { type: "application/epub+zip" }),
+            device: "x4", format, title: "multi-spine-irregular", dither: false, renderAlgorithm: "LEGACY",
+            manga: {
+              layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
+              orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF",
+              showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: true,
+              minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true,
+            },
+          });
+        });
+      } finally { worker.terminate(); }
+    }, { sourceBytes: Array.from(epub), format });
+    expect(converted.pageCount).toBe(multiSpineOutputGray.length);
+    const output = unzipSync(Uint8Array.from(converted.bytes));
+    const outputPages = readImagePagesFromEpub(output);
+    const navigation = new TextDecoder().decode(output[format === "EPUB3" ? "OEBPS/nav.xhtml" : "OEBPS/toc.ncx"]);
+    expect(navigation).toContain("Section 1");
+    expect(navigation).toContain("Section 2");
+    expect(navigation).toContain("Section 3");
+    if (format === "EPUB3") {
+      expect(navigation).toContain('<a href="text/p00002.xhtml">Section 2</a>');
+      expect(navigation).toContain('<a href="text/p00006.xhtml">Section 3</a>');
+    } else {
+      expect(navigation).toContain("<text>Section 2</text></navLabel><content src=\"text/p00002.xhtml\"");
+      expect(navigation).toContain("<text>Section 3</text></navLabel><content src=\"text/p00006.xhtml\"");
+    }
+    expect(outputPages.map(([name]) => name)).toEqual(multiSpineOutputGray.map((_, index) =>
+      `OEBPS/images/p${String(index + 1).padStart(5, "0")}.png`));
+    expect(new TextDecoder().decode(output["OEBPS/package.opf"])).toContain("<dc:title>multi-spine-irregular</dc:title>");
+    const inspected = await page.evaluate(async (pngs) => Promise.all(pngs.map(async (base64) => {
+      const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+      try {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d")!;
+        context.drawImage(bitmap, 0, 0);
+        const pixel = context.getImageData(Math.floor(bitmap.width / 2), Math.floor(bitmap.height / 2), 1, 1).data;
+        return { width: bitmap.width, height: bitmap.height, pixel: [pixel[0], pixel[1], pixel[2]] };
+      } finally { bitmap.close(); }
+    })), outputPages.map(([, bytes]) => Buffer.from(bytes).toString("base64")));
+    expect(inspected.map(({ width, height }) => ({ width, height }))).toEqual(Array.from({ length: 6 }, () => ({ width: 480, height: 800 })));
+    expect(inspected.map(({ pixel }) => pixel)).toEqual(multiSpineOutputGray.map((gray) => [gray, gray, gray]));
+  }
 });
 
 test("converts an image-led EPUB into Hub CBZ with local images only", async ({ page }) => {

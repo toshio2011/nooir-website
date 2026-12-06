@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync, zipSync } from "fflate";
-import { readImagePagesFromEpub, resolveEpubPath } from "./epubImages";
+import { readImagePageEntriesFromEpub, readImagePagesFromEpub, resolveEpubPath } from "./epubImages";
 
 const text = (value: string) => new TextEncoder().encode(value);
 const fixture = (chapterA: string, chapterB = "<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/two.png' alt=''/></body></html>") => zipSync({
@@ -15,10 +15,22 @@ const fixture = (chapterA: string, chapterB = "<html xmlns='http://www.w3.org/19
 
 describe("image-led EPUB import", () => {
   it("follows OPF spine order and keeps the Hub local-image candidate behavior", () => {
-    const pages = readImagePagesFromEpub(unzipSync(fixture(
+    const archive = unzipSync(fixture(
       "<html xmlns='http://www.w3.org/1999/xhtml'><body><img srcset='https://remote.example/b.png 3x, ../images/one.png 1x' src='../images/missing.png' alt=''/></body></html>",
-    )));
+    ));
+    const pages = readImagePagesFromEpub(archive);
     expect(pages.map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
+    expect(readImagePageEntriesFromEpub(archive).map(({ chapter }) => chapter)).toEqual(["Section 1", "Section 2"]);
+  });
+
+  it("matches Hub linear-section numbering and skips non-linear spine entries", () => {
+    const archive = unzipSync(fixture(
+      "<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>",
+    ));
+    const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
+    archive["OPS/book.opf"] = text(opf.replace("<itemref idref='two'/>", "<itemref idref='two' linear='no'/>") );
+    expect(readImagePageEntriesFromEpub(archive).map(({ path, chapter }) => [path, chapter]))
+      .toEqual([["OPS/images/one.png", "Section 1"]]);
   });
 
   it("keeps image pages when XHTML has alternative text but no visible body prose", () => {

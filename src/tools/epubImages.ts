@@ -107,8 +107,10 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
   return images;
 }
 
+export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string };
+
 /** Read only image-led EPUB pages in OPF spine order; never fetch remote assets. */
-export function readImagePagesFromEpub(files: ZipFiles): Array<[string, Uint8Array]> {
+export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
   const mime = files.mimetype;
   if (!mime || new TextDecoder().decode(mime) !== "application/epub+zip") throw new Error("The ZIP is not a valid EPUB package.");
   const containerBytes = files["META-INF/container.xml"];
@@ -132,20 +134,28 @@ export function readImagePagesFromEpub(files: ZipFiles): Array<[string, Uint8Arr
     if (!id || !path) continue;
     byId.set(id, { path, mediaType: String(item["@_media-type"] ?? ""), properties: String(item["@_properties"] ?? "") });
   }
-  const pages: Array<[string, Uint8Array]> = [];
+  const pages: EpubImagePage[] = [];
   const spineItems = asList(spine.itemref);
   if (!spineItems.length || spineItems.length > 1200) throw new Error("EPUB reading order is empty or exceeds 1,200 sections.");
+  let sectionNumber = 0;
   for (const raw of spineItems) {
     const ref = asObject(raw);
+    if (String(ref?.["@_linear"] ?? "yes").toLowerCase() === "no") continue;
     const item = byId.get(String(ref?.["@_idref"] ?? ""));
     if (!item || item.properties.split(/\s+/).includes("nav")) continue;
     if (item.mediaType !== "application/xhtml+xml") throw new Error("EPUB spine contains an unsupported document type.");
     const bytes = files[item.path];
     if (!bytes) throw new Error("EPUB reading order points to a missing section.");
     const chapter = parseXml(bytes, "EPUB section");
-    pages.push(...collectChapterImages(chapter, item.path, files));
+    const section = `Section ${++sectionNumber}`;
+    pages.push(...collectChapterImages(chapter, item.path, files).map(([path, bytes]) => ({ path, bytes, chapter: section })));
     if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   }
   if (!pages.length) throw new Error("No local page images were found in the EPUB reading order.");
   return pages;
+}
+
+/** Compatibility tuple view for callers that only need image paths and bytes. */
+export function readImagePagesFromEpub(files: ZipFiles): Array<[string, Uint8Array]> {
+  return readImagePageEntriesFromEpub(files).map(({ path, bytes }) => [path, bytes]);
 }

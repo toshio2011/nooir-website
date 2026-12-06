@@ -3,7 +3,7 @@ import { repackArchive } from "./archiveCompression";
 import { writeHubCompatibleCbz, type HubCompatibleCbzPage } from "./cbzWriter";
 import { writeHubCompatibleEpub } from "./epubWriter";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
-import { readImagePagesFromEpub } from "./epubImages";
+import { readImagePageEntriesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
 import type { SmartCompressionMode } from "./smartCompression";
@@ -391,8 +391,8 @@ async function convert(req: ConvertRequest): Promise<void> {
       await yieldToUi();
     }
     files = unzipSync(input);
-    if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files).map(([, bytes]) => ({
-      bytes, chapter: inputTitle, cover: false, namedCover: false,
+    if (req.format !== "COMPRESS") entries = readImagePageEntriesFromEpub(files).map(({ bytes, chapter }) => ({
+      bytes, chapter, cover: false, namedCover: false,
     }));
   }
   else if (pdfInput) {
