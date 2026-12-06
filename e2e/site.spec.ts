@@ -632,6 +632,36 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
 });
 
+test("mobile orientation setting exports the Android landscape X4 golden", async ({ page }) => {
+  test.setTimeout(45_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  await page.locator("button.mobile-settings-launch").click();
+  const settings = page.getByRole("dialog", { name: "Conversion settings" });
+  await settings.locator("details").first().locator("summary").click();
+  await settings.getByLabel("Page orientation").selectOption("LANDSCAPE");
+  await expect(settings.getByLabel("Page orientation")).toHaveValue("LANDSCAPE");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nooir-panel-settings-v1") || "{}").orientation)).toBe("LANDSCAPE");
+  const screenshots = new URL("../docs/screenshots/", import.meta.url);
+  await mkdir(screenshots, { recursive: true });
+  await page.screenshot({ path: new URL("nooir-tools-mobile-landscape-settings.png", screenshots).pathname, fullPage: true, animations: "disabled" });
+  await settings.getByRole("button", { name: "Done" }).click();
+  const source = await readFile(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  await page.locator("#converter-title").fill("landscape-x4-golden");
+  await page.locator("#converter-files").setInputFiles({ name: "line-art.png", mimeType: "image/png", buffer: source });
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
+  const waitDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save converted file" }).click();
+  const download = await waitDownload;
+  expect(download.suggestedFilename()).toBe("landscape-x4-golden.xtch");
+  const book = new Uint8Array(await readFile((await download.path())!));
+  expect(inspectXtcBook(book, 1)).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
+  const actual = decodeXtchPageLevels(book);
+  const expected = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-page-levels-line-art-480x800-landscape-v1.bin", import.meta.url)));
+  expect(actual.levels).toEqual(expected);
+});
+
 test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }) => {
   test.setTimeout(60_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {

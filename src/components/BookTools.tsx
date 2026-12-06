@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { deviceCanvasLabel, deviceProfiles, type DeviceId } from "../deviceCatalog";
 import type { GrayMode, XtcFormat, XtcInspection } from "../tools/xtc";
+import type { HubOrientation } from "../tools/hubGeometry";
 import { getDemoReaderApi } from "../devices/mockReaderApi";
 import { MockTransfers } from "../devices/MockCompanionPanels";
 import WebBookConverter from "./WebBookConverter";
@@ -17,6 +18,7 @@ type PanelPrefs = {
   panelMode: "OFF" | "ROW_BY_ROW" | "PANEL_BY_PANEL";
   rightToLeft: boolean;
   contextPeekPercent: 0 | 4;
+  orientation: HubOrientation;
   showFullPageBeforeSplits: boolean;
   keepChapterFirstPageWhole: boolean;
 };
@@ -40,6 +42,7 @@ function readRenderPrefs(): RenderPrefs {
 function readPanelPrefs(): PanelPrefs {
   const defaults: PanelPrefs = {
     panelMode: "OFF", rightToLeft: true, contextPeekPercent: 0,
+    orientation: "AUTO_FIT",
     showFullPageBeforeSplits: false, keepChapterFirstPageWhole: true,
   };
   try {
@@ -48,6 +51,7 @@ function readPanelPrefs(): PanelPrefs {
       panelMode: value?.panelMode === "ROW_BY_ROW" || value?.panelMode === "PANEL_BY_PANEL" ? value.panelMode : "OFF",
       rightToLeft: value?.rightToLeft !== false,
       contextPeekPercent: value?.contextPeekPercent === 4 ? 4 : 0,
+      orientation: value?.orientation === "LANDSCAPE" || value?.orientation === "PORTRAIT" ? value.orientation : "AUTO_FIT",
       showFullPageBeforeSplits: value?.showFullPageBeforeSplits === true,
       keepChapterFirstPageWhole: value?.keepChapterFirstPageWhole !== false,
     };
@@ -298,7 +302,7 @@ export default function BookTools() {
           cropWhiteMargins: false,
           splitSpreads: panelPrefs.panelMode === "OFF",
           rightToLeft: panelPrefs.rightToLeft,
-          orientation: "AUTO_FIT",
+          orientation: device === "x3" && panelPrefs.orientation === "LANDSCAPE" ? "AUTO_FIT" : panelPrefs.orientation,
           overlapPercent: panelPrefs.panelMode === "PANEL_BY_PANEL" ? 0 : 8,
           panelMode: panelPrefs.panelMode,
           showFullPageBeforeSplits: panelPrefs.showFullPageBeforeSplits,
@@ -468,7 +472,7 @@ export default function BookTools() {
           <div className="workflow-section converter-device" id="mobile-step-device">
             <div className="mobile-step-heading"><span>02</span><div><strong>Choose your reader</strong><small>Use a profile you can verify.</small></div></div>
             <label className="field-label" htmlFor="converter-device">Device profile</label>
-            <select id="converter-device" value={device} onChange={(event) => { const value = event.target.value as DeviceId; setDevice(value); if (value === "x4classic" || value === "picco") setFormat("EPUB3"); else if (format === "EPUB2" || format === "EPUB3") setFormat("XTCH"); }}>
+            <select id="converter-device" value={device} onChange={(event) => { const value = event.target.value as DeviceId; setDevice(value); if (value === "x4classic" || value === "picco") setFormat("EPUB3"); else if (format === "EPUB2" || format === "EPUB3") setFormat("XTCH"); if (value === "x3" && panelPrefs.orientation === "LANDSCAPE") setPanelPrefs((old) => ({ ...old, orientation: "AUTO_FIT" })); }}>
               {(Object.keys(deviceLabels) as DeviceId[]).map((id) => <option value={id} key={id}>{deviceLabels[id]}</option>)}
             </select>
             {(device === "x4pro" || device === "x4classic" || device === "picco") && <p className="field-hint">Experimental or stock-unverified profile. Exporting a file does not confirm reader compatibility; XTC/XTCH on X4 Pro needs compatible firmware.</p>}
@@ -517,11 +521,12 @@ export default function BookTools() {
             <div className="reference-settings verified-settings">
               <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
               <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+              <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE" disabled={device === "x3"}>Landscape · Android 480 × 800 raster verified</option></select></label>
               <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
               <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
               <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
             </div>
-            <p className="quiet">Verified panel profile: Paged layout, Auto Fit, 0% overlap and margin crop off. Verified row mode uses Hub’s 8% overlap and preserves whole tiers. Webtoon, spread splitting and other settings remain prototypes.</p>
+            <p className="quiet">Verified panel profile: Paged layout, Auto Fit, 0% overlap and margin crop off. Verified row mode uses Hub’s 8% overlap and preserves whole tiers. Landscape matches the synthetic Android 480 × 800 raster; reader compatibility is not implied. Webtoon, spread splitting and other settings remain prototypes.</p>
           </details>
           </div>
           <button className="button button-primary full-width sheet-done" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
@@ -533,11 +538,12 @@ export default function BookTools() {
           <div className="reference-settings">
             <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
             <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+            <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE" disabled={device === "x3"}>Landscape · Android 480 × 800 raster verified</option></select></label>
             <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
             <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
             <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
             <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged · prototype</option><option>Webtoon · prototype</option></select></label>
-            <label>Panel orientation<select disabled defaultValue="auto-fit"><option value="auto-fit">Auto Fit · verified workflow</option><option>Portrait · prototype</option><option>Landscape · prototype</option></select></label>
+            <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE" disabled={device === "x3"}>Landscape · Android 480 × 800 raster verified</option></select></label>
             <label>Overlap<select disabled defaultValue="0"><option value="0">0% · verified workflow</option><option value="8">8% · prototype</option></select></label>
             <label>Contrast<select disabled defaultValue="50"><option value="50">50 · neutral</option><option>55</option><option>60</option></select></label>
             <label>EPUB pages per XHTML<select disabled defaultValue="1"><option value="1">1 · Hub default</option><option value="0">Whole chapter</option></select></label>

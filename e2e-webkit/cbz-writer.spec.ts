@@ -4,13 +4,27 @@ import { unzipSync } from "fflate";
 import { makeChapteredCbzArchive } from "../tests/fixtures/multi-spine-irregular-epub";
 
 test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page }) => {
+  test.setTimeout(45_000);
+  const diagnostics: string[] = [];
+  page.on("crash", () => diagnostics.push("page-crashed"));
+  page.on("close", () => diagnostics.push("page-closed"));
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) diagnostics.push(`main-frame:${new URL(frame.url()).pathname}`);
+  });
+  page.on("pageerror", (error) => diagnostics.push(`page-error:${error.name}:${error.message.slice(0, 160)}`));
+  page.on("console", (message) => {
+    if (message.type() === "error") diagnostics.push(`console-error:${message.text().replace(/https?:\/\/\S+/g, "[url]").slice(0, 160)}`);
+  });
   const source = new Uint8Array(readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url)));
   await page.goto("/");
-  const result = await page.evaluate(async ({ sourceBytes }) => {
+  let result: { bytes: number[]; details: { format: string; pageCount: number; width: number; height: number } };
+  try { result = await page.evaluate(async ({ sourceBytes }) => {
     const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
     try {
       return await new Promise<{ bytes: number[]; details: { format: string; pageCount: number; width: number; height: number } }>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error("WebKit CBZ worker timed out.")), 30_000);
+        worker.addEventListener("error", (event) => { clearTimeout(timeout); reject(new Error(`WebKit worker error: ${event.message.slice(0, 160)}`)); });
+        worker.addEventListener("messageerror", () => { clearTimeout(timeout); reject(new Error("WebKit worker returned an unreadable message.")); });
         worker.addEventListener("message", (event: MessageEvent) => {
           if (event.data.id !== "webkit-cbz") return;
           if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
@@ -32,7 +46,12 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
         });
       });
     } finally { worker.terminate(); }
-  }, { sourceBytes: Array.from(source) });
+  }, { sourceBytes: Array.from(source) }); }
+  catch (error) {
+    const reason = error instanceof Error ? error.message : "unknown Playwright evaluation error";
+    const trace = diagnostics.length ? diagnostics.join(" | ") : "no page crash, navigation, pageerror, or console error recorded";
+    throw new Error(`WebKit CBZ worker evaluation failed: ${reason}; sanitized page events: ${trace}`);
+  }
 
   expect(result.details).toMatchObject({ format: "CBZ", pageCount: 1, width: 480, height: 800 });
   const archive = unzipSync(Uint8Array.from(result.bytes));

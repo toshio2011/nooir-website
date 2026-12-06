@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 02:07 UTC
+- **Updated:** 2026-12-06 02:14 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending pinned Hub settings coverage across device profiles
 
@@ -18,20 +18,21 @@
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
 - **Published landscape parity:** [`f6154bd`](https://github.com/toshio2011/nooir-website/commit/f6154bd) pins a synthetic line-art Android `AndroidPageSource` landscape golden at 480×800. Strict Android/Robolectric parity passed **18/18**; the full Chromium smart-compression E2E passed **12/12**, including X4 Pro CBZ, X4 Classic EPUB3 and Picco EPUB3 with Hub `LANDSCAPE` in ORIGINAL/HIGH (**6 profile/mode cases**). ORIGINAL page levels are exact; optimized output passes Hub quality gates. Tests and fixture only; no production behavior changed.
 - **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
-- **WebKit timeout experiment:** Run [47596419643](https://github.com/toshio2011/nooir-website/actions/runs/47596419643) still has the same CBZ/EPUB context-destruction failures after a **22.2-second** run with 45-second per-test budgets. The suite timeout was not the cause. Logs/artifact downloads remain HTTP 403; all five other tests passed. A one-worker CI config is prepared as a bounded test of process contention; no layout or conversion code changes.
-- **Unpublished changes:** CI-only serial WebKit worker setting and updated failure analysis are local. Latest published implementation checkpoint is `624cd68`.
+- **WebKit serial experiment:** Run [47596640744](https://github.com/toshio2011/nooir-website/actions/runs/47596640744) passed **6/7** tests when serialized; EPUB passed, CBZ still loses its page context. This suggests process contention contributed to the EPUB failure but does not explain CBZ. The next run adds sanitized page/worker error diagnostics and a 45-second budget only to CBZ.
+- **Landscape UI parity:** Locally, the mobile settings workflow now persists orientation and sends it through the worker. A downloaded X4 XTCH export matched the pinned Android landscape levels exactly (**1/1**); the build passed. Landscape is disabled on X3 without an Android landscape golden. Screenshot: [mobile landscape settings](screenshots/nooir-tools-mobile-landscape-settings.png).
+- **Unpublished changes:** Landscape settings integration, its Android-backed mobile export test/screenshot, CBZ lifecycle diagnostics, and updated roadmap/testing documentation are local. Latest published checkpoint is `6060ad2`.
 
 ## Next implementation steps
 
 1. Extend exact Android-backed device/profile/settings cases where synthetic references already exist; retain stock-reader claims as unverified.
 2. Continue compression-only large-file behavior and full output validation, then advance companion reliability with local synthetic fixtures.
-3. Test the WebKit worker-context failure serially in CI; if unchanged, leave it blocked on inaccessible traces rather than speculating about layout.
+3. Rerun serial WebKit with bounded CBZ lifecycle diagnostics; if the failure persists, leave it blocked on inaccessible traces rather than speculating about layout.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
 5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47596419643](https://github.com/toshio2011/nooir-website/actions/runs/47596419643) failed two worker conversion E2E cases after the mobile viewport check; **5/7** tests passed. A 45-second targeted timeout did not change the 22.2-second failure; the suite-default timeout is ruled out. The next diagnostic is to set CI workers to one. GitHub annotations identify the cases and archived artifacts, but signed log/artifact downloads return HTTP 403.
+- GitHub Actions run [47596640744](https://github.com/toshio2011/nooir-website/actions/runs/47596640744) failed one worker conversion case after the mobile viewport check; **6/7** tests passed. CI serial execution fixed the EPUB context failure; CBZ still fails. GitHub annotates the test and archives artifacts, but signed log/artifact downloads return HTTP 403. The next CBZ-only instrumentation is prepared locally.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
