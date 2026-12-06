@@ -1195,7 +1195,9 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
     body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
     contentType: "application/json",
   });
-  console.info(`Android row-recovery sampler diagnostic: ${JSON.stringify(comparisons)}`);
+  const summary = JSON.stringify({ browserName, frames: comparisons });
+  console.info(`Android row-recovery sampler diagnostic: ${summary}`);
+  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
 });
 
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
