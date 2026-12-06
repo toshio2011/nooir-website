@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 01:42 UTC
+- **Updated:** 2026-12-06 01:59 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Expanding experimental worker compression parity across source classes
+- **Phase:** Extending pinned Hub settings coverage across device profiles
 
 ## Current checkpoint
 
@@ -16,15 +16,17 @@
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
 - **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
-- **WebKit failure narrowed:** Run [47593539028](https://github.com/toshio2011/nooir-website/actions/runs/47593539028) identifies the two failed cases: profile-sized CBZ and EPUB worker tests. Both lose the page evaluation context; the other **5/7** tests pass. The artifact exists but its download API returns HTTP 403. A local Chromium replay also surfaces a worker error without details, so this remains unresolved.
-- **Unpublished changes:** WebKit diagnostic evidence and report update are local. Latest published commit is `9d42d76`.
+- **New landscape parity:** A synthetic line-art fixture now has a pinned Android `AndroidPageSource` landscape golden at 480×800. Strict Android/Robolectric parity passed **18/18**; the full Chromium smart-compression E2E passed **12/12**, including X4 Pro CBZ, X4 Classic EPUB3 and Picco EPUB3 with Hub `LANDSCAPE` in ORIGINAL/HIGH (**6 profile/mode cases**). ORIGINAL page levels are exact; optimized output passes Hub quality gates. Tests and fixture only; no production behavior changed.
+- **WebKit failure narrowed:** Run [47593539028](https://github.com/toshio2011/nooir-website/actions/runs/47593539028) identifies the two failed cases: profile-sized CBZ and EPUB worker tests. Both lose the page evaluation context; the other **5/7** tests pass. The artifact exists but its download API returns HTTP 403. A local Chromium replay also surfaces a worker error without details, so this remains unresolved. No Actions runs are active; the latest five WebKit runs are completed failures.
+- **Unpublished changes:** Landscape Android golden, Chromium profile/settings matrix test, and progress/test documentation are local. Latest published commit is `bc1d8c5`.
 
 ## Next implementation steps
 
-1. Publish the surfaced WebKit failures, then investigate worker/page lifecycle when diagnostic artifacts can be retrieved; keep layout unchanged pending evidence.
-2. Continue Android-backed renderer settings/writer parity and companion reliability with synthetic local data.
-3. Advance read-only Device Toolkit and backup foundations only where owner-approved identities/layout references are not needed; keep live operations disabled.
-4. Keep production resources, firmware writes, backup restore/recovery and public deployment behind their existing acceptance gates.
+1. Extend exact Android-backed device/profile/settings cases where synthetic references already exist; retain stock-reader claims as unverified.
+2. Continue compression-only large-file behavior and full output validation, then advance companion reliability with local synthetic fixtures.
+3. Investigate the two WebKit worker/page lifecycle failures when CI diagnostics can be retrieved; do not alter layout without assertion evidence.
+4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
+5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.
 
 ## Blockers and dependencies
 

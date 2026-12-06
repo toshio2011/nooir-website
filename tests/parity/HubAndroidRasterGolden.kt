@@ -221,6 +221,18 @@ class HubAndroidRasterGolden {
         }
     }
 
+    @Test fun syntheticLineArtLandscapePageUsesHubOrientationAt480x800() {
+        val sourceBytes = File(fixtures, "hub-smart-compression-line-art-v1/original.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/line-art-landscape-480x800.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val pages = AndroidPageSource(RuntimeEnvironment.getApplication()).pages(
+            listOf(uri), 480, 800, 2, MangaConversionOptions(orientation = "LANDSCAPE"),
+        ).toList()
+        assertEquals("One wide synthetic raster remains one rotated landscape page", 1, pages.size)
+        saveOrCompare("hub-android-page-levels-line-art-480x800-landscape-v1.bin", pages.single().levels)
+    }
+
     @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         val uri = Uri.parse("content://nooir.test/hub-render-source-v1.png")

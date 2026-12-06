@@ -126,9 +126,10 @@ async function runWorkerCompressionPage(
     dither: boolean;
     renderAlgorithm: string;
     compressionMode: Compression.SmartCompressionMode;
+    manga?: { orientation?: "PORTRAIT" | "LANDSCAPE" | "AUTO_FIT" };
   },
 ) {
-  const result = await page.evaluate(async ({ sourceBase64, device, format, title, dither, renderAlgorithm, compressionMode }) => {
+  const result = await page.evaluate(async ({ sourceBase64, device, format, title, dither, renderAlgorithm, compressionMode, manga }) => {
     const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
     const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
     try {
@@ -152,7 +153,7 @@ async function runWorkerCompressionPage(
           id: `android-${device}-${renderAlgorithm}-${compressionMode}-${format}`,
           action: "convert",
           file: new File([sourceBytes], "original.png", { type: "image/png" }),
-          device, format, title, dither, renderAlgorithm, compressionMode,
+          device, format, title, dither, renderAlgorithm, compressionMode, manga,
         });
       });
       if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a page archive.");
@@ -169,6 +170,7 @@ async function runWorkerCompressionPage(
     dither: request.dither,
     renderAlgorithm: request.renderAlgorithm,
     compressionMode: request.compressionMode,
+    manga: request.manga,
   });
 
   if (!result.details) throw new Error("Compression worker omitted page details.");
@@ -909,6 +911,29 @@ test("X4 Pro, X4 Classic and Picco worker profiles follow Hub dimensions and for
         expect(quality.accepted).toBe(true);
         if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
+    }
+  }
+});
+
+test("additional Hub profiles preserve landscape rendering settings", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-page-levels-line-art-480x800-landscape-v1.bin", import.meta.url));
+  for (const profile of [
+    { device: "x4pro", format: "CBZ" },
+    { device: "x4classic", format: "EPUB3" },
+    { device: "picco", format: "EPUB3" },
+  ] as const) {
+    for (const compressionMode of ["ORIGINAL", "HIGH"] as const) {
+      const result = await runWorkerCompressionPage(page, {
+        source, device: profile.device, format: profile.format, title: `Synthetic landscape ${profile.device}`,
+        dither: true, renderAlgorithm: "LEGACY", compressionMode, manga: { orientation: "LANDSCAPE" },
+      });
+      expect(result.details).toMatchObject({ format: profile.format, pageCount: 1, width: 480, height: 800 });
+      const quality = await measureAndroidCompressionQuality(page, result.page, androidLevels, result.imageType, compressionMode);
+      expect(quality.quality.alphaMatches).toBe(true);
+      expect(quality.accepted).toBe(true);
+      if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
     }
   }
 });
