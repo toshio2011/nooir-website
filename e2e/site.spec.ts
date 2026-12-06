@@ -848,6 +848,42 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
               });
               }
             }
+            // Diagnostic-only Android 15 Skia model. Scalar sampling formula from
+            // LineageOS/android_external_skia commit 62ba81ac (BSD license).
+            // SkBitmapProcState quantizes bilinear weights to 1/16 and combines four
+            // premultiplied color samples with
+            // the integer coefficients in its scalar filter_and_scale_by_alpha.
+            let skiaRgbPixelsDiffer = 0, skiaGrayPixelsDiffer = 0, skiaMaxGrayDelta = 0, skiaSumGrayDelta = 0;
+            const skiaFirstMismatches: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
+            for (let py = y; py < y + drawHeight; py++) for (let px = x; px < x + drawWidth; px++) {
+              const sx = Math.max(left, Math.min(right - 1, left + (px - x + 0.5) * (right - left) / drawWidth - 0.5));
+              const sy = Math.max(top, Math.min(bottom - 1, top + (py - y + 0.5) * (bottom - top) / drawHeight - 0.5));
+              const x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(right - 1, x0 + 1), y1 = Math.min(bottom - 1, y0 + 1);
+              const wx = Math.max(0, Math.min(15, Math.floor((sx - x0) * 16)));
+              const wy = Math.max(0, Math.min(15, Math.floor((sy - y0) * 16)));
+              const xy = wx * wy;
+              const weights = [256 - 16 * wy - 16 * wx + xy, 16 * wx - xy, 16 * wy - xy, xy];
+              const coords = [y0 * sourceBitmap.width + x0, y0 * sourceBitmap.width + x1,
+                y1 * sourceBitmap.width + x0, y1 * sourceBitmap.width + x1];
+              const actual = [0, 1, 2].map((channel) => Math.floor(coords.reduce((sum, pixel, index) =>
+                sum + sourcePixels[pixel * 4 + channel]! * weights[index]!, 0) / 256));
+              const at = (py * viewWidth + px) * 4;
+              const expectedGray = Math.trunc((expectedPixels[at]! * 299 + expectedPixels[at + 1]! * 587 + expectedPixels[at + 2]! * 114) / 1000);
+              const actualGray = Math.trunc((actual[0]! * 299 + actual[1]! * 587 + actual[2]! * 114) / 1000);
+              const delta = Math.abs(expectedGray - actualGray);
+              if (actual.some((value, channel) => value !== expectedPixels[at + channel])) skiaRgbPixelsDiffer++;
+              if (delta) skiaGrayPixelsDiffer++;
+              if (delta && skiaFirstMismatches.length < 5) skiaFirstMismatches.push({
+                x: px, y: py, expected: Array.from(expectedPixels.subarray(at, at + 3)), actual,
+              });
+              skiaMaxGrayDelta = Math.max(skiaMaxGrayDelta, delta); skiaSumGrayDelta += delta;
+            }
+            results.push({
+              quality: "software-skia-android15-4bit", rgbPixelsDiffer: skiaRgbPixelsDiffer,
+              grayPixelsDiffer: skiaGrayPixelsDiffer, maxGrayDelta: skiaMaxGrayDelta,
+              meanGrayDelta: Number((skiaSumGrayDelta / (viewWidth * viewHeight)).toFixed(3)),
+              firstMismatches: skiaFirstMismatches,
+            });
             sourceBitmap.close(); referenceBitmap.close();
             return results;
           }, { source, androidRender, frame });

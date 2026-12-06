@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 04:17 UTC
+- **Updated:** 2026-12-06 04:19 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -29,10 +29,11 @@
 - **Published CI follow-up:** [`c95ecff`](https://github.com/toshio2011/nooir-website/commit/c95ecff) ensures PWA and Android-candidate WebKit checks run after row failure when setup succeeds. Actions [47606787964](https://github.com/toshio2011/nooir-website/actions/runs/47606787964) confirms that PWA passes and Android candidate checks run, but Android candidate failure details were missing.
 - **Latest diagnostics checkpoint:** [`8380ddc`](https://github.com/toshio2011/nooir-website/commit/8380ddc) adds GitHub annotations plus failure screenshot/trace/video capture to the Android candidate Playwright config. Actions [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) confirms the independent PWA suite runs after row failure and exposes Android candidate test details.
 - **WebKit raster evidence:** The annotated Android candidate suite reports **13 failed, 3 passed, 2 skipped**. On X4's 480×800 synthetic line-art source, WebKit's direct Canvas pre-quantization frame differs from Android in **73,751 pixels** (max channel delta **27**); baseline XTC/XTCH page bytes and Android quality gates also fail. No WebKit-specific output path is enabled; Android page-byte parity remains an acceptance gate.
+- **Android sampler investigation (unpublished):** Audited Android 15 Skia's pinned BSD source mirror `LineageOS/android_external_skia@62ba81ac`. Its clamp bilinear sampler uses 4-bit fixed-point weights and an integer 4-tap blend. A test-only replica is added to the WebKit diagnostic; local Chromium row conversion passes **1/1**. WebKit pixel counts remain pending.
 
 ## Next implementation steps
 
-1. Use annotated Android/WebKit raster differences from [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) to compare WebKit sampling with Android Canvas; preserve the PWA pass and require exact Hub page-byte parity before enabling those controls.
+1. Publish and inspect WebKit measurements for the Android 15 Skia sampler replica; preserve the PWA pass and require exact Hub page-byte parity before any production change or control enablement.
 2. Continue synthetic companion persistence and large-library edge coverage; live device actions stay disabled pending the master transport contract.
 3. Resume WebKit sampler research only with a concrete mechanism to test beyond current Canvas and bilinear variants; retain the run as evidence and avoid speculative layout changes.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
