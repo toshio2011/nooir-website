@@ -6,6 +6,11 @@
 - Synthetic multi-spine EPUB → XTCH worker/inspection E2E passed **1/1**; production build and PWA asset generation passed. No physical reader was used.
 - Latest CI [47651123069](https://github.com/toshio2011/nooir-website/actions/runs/47651123069) completed with the known mobile WebKit row-conversion failure; no new CI was started for this local checkpoint.
 
+## Prototype rendering labels — 2026-12-06
+
+- Alternate grayscale styles are labeled prototype in desktop and mobile selectors, with a status message explaining that full Hub parity is not established across all profiles and formats. The Hub settings defaults E2E passed **1/1** after its expected values were updated for the current mobile sheet. Production build passed.
+- The published metadata-writer checkpoint above is at `565bec8`; the prototype-label change is unpublished. Actions [47651934536](https://github.com/toshio2011/nooir-website/actions/runs/47651934536) retains the existing WebKit row-raster failure.
+
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 
 ```sh

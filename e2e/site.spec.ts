@@ -1752,6 +1752,8 @@ test("matches the device output matrix and preserves Hub settings defaults", asy
   expect(await renderer.inputValue()).toBe("LEGACY");
   await expect(dither).toBeChecked();
   await renderer.selectOption("ATKINSON");
+  await expect(page.locator(".desktop-render-control .render-parity-note")).toBeVisible();
+  await expect(page.getByLabel("Rendering style · Nooir Hub").locator("option:checked")).toContainText("prototype");
   await expect(dither).toBeDisabled();
   await page.reload();
   // BookTools is lazy-loaded when its section enters the viewport.
@@ -1759,6 +1761,7 @@ test("matches the device output matrix and preserves Hub settings defaults", asy
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   expect(await page.getByLabel("Rendering style · Nooir Hub").inputValue()).toBe("ATKINSON");
   await page.getByLabel("Rendering style · Nooir Hub").selectOption("LEGACY");
+  await expect(page.locator(".render-parity-note")).toHaveCount(0);
   const legacyDither = page.locator(".tool-control-grid").getByLabel(/Legacy dithering/);
   await legacyDither.uncheck();
   await page.reload();
@@ -1769,13 +1772,13 @@ test("matches the device output matrix and preserves Hub settings defaults", asy
   const settings = page.locator("details.tool-settings").last();
   await settings.locator("summary").click();
   const selects = await settings.locator("select").evaluateAll((items) => items.map((item) => (item as HTMLSelectElement).value));
-  expect(selects).toEqual(["OFF", "RTL", "0", "auto", "auto-fit", "0", "50", "1", "clockwise"]);
+  expect(selects).toEqual(["OFF", "RTL", "AUTO", "AUTO_FIT", "0", "8", "auto", "AUTO_FIT", "50", "1", "clockwise"]);
   const checks = settings.locator('input[type="checkbox"]');
   expect(await checks.evaluateAll((items) => items.map((item) => (item as HTMLInputElement).checked))).toEqual([
-    false, true, false, true, true, true, false, false,
+    false, true, true, false, true, true, false, false,
   ]);
-  await expect(settings.locator("select, input[type=checkbox]")).toHaveCount(17);
-  await expect(settings.locator("select:disabled, input[type=checkbox]:disabled")).toHaveCount(14);
+  await expect(settings.locator("select, input[type=checkbox]")).toHaveCount(19);
+  await expect(settings.locator("select:disabled, input[type=checkbox]:disabled")).toHaveCount(13);
 });
 
 test("exports synthetic image inputs in each selectable Hub output format", async ({ page }) => {

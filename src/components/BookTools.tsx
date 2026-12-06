@@ -113,6 +113,7 @@ export default function BookTools() {
   const [renderPrefs] = useState(readRenderPrefs);
   const [dither, setDither] = useState(renderPrefs.dither);
   const [renderAlgorithm, setRenderAlgorithm] = useState<GrayMode>(renderPrefs.renderAlgorithm);
+  const experimentalRenderStyle = renderAlgorithm !== "LEGACY";
   const [panelPrefs, setPanelPrefs] = useState<PanelPrefs>(readPanelPrefs);
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [busy, setBusy] = useState(false);
@@ -515,11 +516,12 @@ export default function BookTools() {
             <label className="field-label" htmlFor="converter-render-style">Rendering style · Nooir Hub</label>
             <select id="converter-render-style" value={renderAlgorithm} onChange={(event) => setRenderAlgorithm(event.target.value as GrayMode)}>
               <option value="LEGACY">Hub legacy · Floyd–Steinberg</option>
-              <option value="FLOYD_STEINBERG">Floyd–Steinberg</option>
-              <option value="ATKINSON">Atkinson</option>
-              <option value="BAYER_8X8">Bayer 8 × 8</option>
-              <option value="THRESHOLD">Threshold</option>
+              <option value="FLOYD_STEINBERG">Floyd–Steinberg · prototype</option>
+              <option value="ATKINSON">Atkinson · prototype</option>
+              <option value="BAYER_8X8">Bayer 8 × 8 · prototype</option>
+              <option value="THRESHOLD">Threshold · prototype</option>
             </select>
+            {experimentalRenderStyle && <p className="field-hint render-parity-note" role="status">Prototype: this style has fixture-specific Android checks, but full Hub parity is not established across every device profile and output format.</p>}
           </div>
           <label className="tool-toggle"><input type="checkbox" checked={dither} disabled={renderAlgorithm !== "LEGACY"} onChange={(event) => setDither(event.target.checked)} /> Legacy dithering {renderAlgorithm === "LEGACY" ? (dither ? "· Floyd–Steinberg (Hub default)" : "· threshold") : "· used only by Hub legacy"}</label>
         </div>
@@ -534,8 +536,9 @@ export default function BookTools() {
           <p className="quiet">Panel-by-panel and row-by-row export paths have Android X3/X4 golden coverage. Row mode preserves each horizontal tier; Context Peek applies to detected panels only. Files remain on this device.</p>
           <label className="field-label" htmlFor="mobile-render-style">Rendering style</label>
           <select id="mobile-render-style" value={renderAlgorithm} onChange={(event) => setRenderAlgorithm(event.target.value as GrayMode)}>
-            <option value="LEGACY">Hub legacy · Floyd–Steinberg</option><option value="FLOYD_STEINBERG">Floyd–Steinberg</option><option value="ATKINSON">Atkinson</option><option value="BAYER_8X8">Bayer 8 × 8</option><option value="THRESHOLD">Threshold</option>
+            <option value="LEGACY">Hub legacy · Floyd–Steinberg</option><option value="FLOYD_STEINBERG">Floyd–Steinberg · prototype</option><option value="ATKINSON">Atkinson · prototype</option><option value="BAYER_8X8">Bayer 8 × 8 · prototype</option><option value="THRESHOLD">Threshold · prototype</option>
           </select>
+          {experimentalRenderStyle && <p className="field-hint render-parity-note" role="status">Prototype: this style has fixture-specific Android checks, but full Hub parity is not established across every device profile and output format.</p>}
           <label className="tool-toggle mobile-dither-setting"><input type="checkbox" checked={dither} disabled={renderAlgorithm !== "LEGACY"} onChange={(event) => setDither(event.target.checked)} /> Legacy dithering {renderAlgorithm === "LEGACY" ? (dither ? "· Floyd–Steinberg (Hub default)" : "· threshold") : "· Hub legacy only"}</label>
           <details className="tool-settings mobile-advanced-settings">
             <summary>Verified panel settings · XTC / XTCH</summary>
