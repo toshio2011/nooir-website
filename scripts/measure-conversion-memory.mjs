@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { chromium, expect } from "@playwright/test";
-import { unzipSync } from "fflate";
+import { unzipSync, zipSync } from "fflate";
 
 const pageCount = 100;
 const pageWidth = 480;
@@ -14,9 +14,14 @@ const pageHeight = 800;
 const chromiumPath = process.env.CHROMIUM_PATH ?? "/usr/bin/chromium";
 const appUrl = process.env.NOOIR_MEMORY_URL ?? "http://127.0.0.1:4178";
 const memoryMode = process.env.NOOIR_MEMORY_MODE ?? "desktop";
-const mobileMode = memoryMode === "mobile" || memoryMode === "mobile-cancel";
-const cancelMode = memoryMode === "mobile-cancel";
+const compressionMode = memoryMode === "compression" || memoryMode === "mobile-compression" || memoryMode === "mobile-compression-cancel";
+const mobileMode = memoryMode === "mobile" || memoryMode === "mobile-cancel" || memoryMode === "mobile-compression" || memoryMode === "mobile-compression-cancel";
+const compressionCancelMode = memoryMode === "mobile-compression-cancel";
+const cancelMode = memoryMode === "mobile-cancel" || compressionCancelMode;
 const clearQueueMode = process.env.NOOIR_MEMORY_MODE === "desktop-clear";
+const compressionMemberMiB = Number(process.env.NOOIR_MEMORY_MEMBER_MIB ?? 32);
+assert.ok(Number.isInteger(compressionMemberMiB) && compressionMemberMiB >= 1 && compressionMemberMiB <= 192,
+  "synthetic compression member must be between 1 and 192 MiB");
 
 function makeNoisePdf() {
   const chunks = [Buffer.from("%PDF-1.4\n", "ascii")];
@@ -94,11 +99,15 @@ function browserTreeRssKiB(rootPid) {
 }
 
 assert.equal(process.platform, "linux", "RSS sampling currently requires Linux ps");
-const pdf = makeNoisePdf();
-assert.ok(pdf.byteLength <= 128 * 1024 * 1024, "synthetic PDF must fit the browser input limit");
+const compressionMember = compressionMode ? new Uint8Array(compressionMemberMiB * 1024 * 1024) : null;
+if (compressionMember) for (let i = 0; i < compressionMember.length; i++) compressionMember[i] = i % 251;
+const inputBytes = compressionMember
+  ? zipSync({ "synthetic/payload.bin": compressionMember }, { level: 9 })
+  : makeNoisePdf();
+assert.ok(inputBytes.byteLength <= 128 * 1024 * 1024, "synthetic input must fit the browser input limit");
 const outputDirectory = await mkdtemp(join(tmpdir(), "nooir-memory-bench-"));
-const inputPath = join(outputDirectory, "synthetic-100-page-noise.pdf");
-await writeFile(inputPath, pdf);
+const inputPath = join(outputDirectory, compressionMode ? "synthetic-memory.cbz" : "synthetic-100-page-noise.pdf");
+await writeFile(inputPath, inputBytes);
 const server = await chromium.launchServer({
   headless: true,
   ...(existsSync(chromiumPath) ? { executablePath: chromiumPath } : {}),
@@ -127,7 +136,7 @@ try {
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await page.getByRole("tab", { name: "Universal Book Converter" }).waitFor();
   phases.tools = await samplePhase();
-  await page.locator("#converter-format").selectOption("EPUB3");
+  await page.locator("#converter-format").selectOption(compressionMode ? "COMPRESS" : "EPUB3");
   await page.locator("#converter-files").setInputFiles(inputPath);
   phases.inputLoaded = await samplePhase();
   await page.evaluate(() => {
@@ -156,7 +165,7 @@ try {
     const queueBar = page.locator(".mobile-action-bar");
     await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
     const firstJob = page.locator(".activity-list li").first();
-    await expect(firstJob.locator("small")).toContainText("Rendered PDF page", { timeout: 180_000 });
+    await expect(firstJob.locator("small")).toContainText(compressionCancelMode ? "Repacking archive members locally" : "Rendered PDF page", { timeout: 180_000 });
     await queueBar.getByRole("button", { name: "Cancel conversion" }).click();
     await expect(firstJob).toContainText("Cancelled");
     assert.equal(downloadCount, 0, "cancelling must not emit a partial download");
@@ -169,14 +178,24 @@ try {
     await page.locator(".activity-list li").first().getByText(/temporary output released/).waitFor({ state: "visible" });
   } else {
     const downloadPromise = page.waitForEvent("download", { timeout: 180_000 });
-    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    if (mobileMode) {
+      await page.getByRole("tab", { name: /Activity Queue/ }).click();
+      await page.locator(".mobile-action-bar").getByRole("button", { name: "Process queued jobs" }).click();
+      await page.locator(".mobile-action-bar").getByText("Converted file is ready. Save it or share it with an installed app.").waitFor({ state: "visible", timeout: 180_000 });
+      await page.locator(".mobile-action-bar").getByRole("button", { name: "Save converted file" }).click();
+    } else await page.getByRole("button", { name: "Convert 1 queued item" }).click();
     const download = await downloadPromise;
-    const outputPath = join(outputDirectory, "synthetic.epub");
+    const outputPath = join(outputDirectory, compressionMode ? "synthetic-compressed.cbz" : "synthetic.epub");
     await download.saveAs(outputPath);
     const output = await readFile(outputPath);
     const archive = unzipSync(output);
-    inspectedPageImages = Object.keys(archive).filter((name) => /^OEBPS\/images\/p\d+\.png$/.test(name)).length;
-    assert.equal(inspectedPageImages, pageCount, "EPUB must contain every synthetic page");
+    if (compressionMember) {
+      assert.deepEqual(archive["synthetic/payload.bin"], compressionMember, "compression-only output must preserve the expanded member exactly");
+      inspectedPageImages = 0;
+    } else {
+      inspectedPageImages = Object.keys(archive).filter((name) => /^OEBPS\/images\/p\d+\.png$/.test(name)).length;
+      assert.equal(inspectedPageImages, pageCount, "EPUB must contain every synthetic page");
+    }
     outputBytes = (await stat(outputPath)).size;
   }
   clearInterval(sampler);
@@ -208,11 +227,12 @@ try {
   });
   console.log(JSON.stringify({
     chromium: browser.version(),
-    mode: cancelMode ? "mobile-cancel" : memoryMode === "mobile" ? "mobile-discard" : clearQueueMode ? "desktop-download-url-expiry-and-queue-clear" : "desktop-download-url-expiry",
+    mode: compressionCancelMode ? memoryMode : cancelMode ? "mobile-cancel" : compressionMode ? memoryMode : memoryMode === "mobile" ? "mobile-discard" : clearQueueMode ? "desktop-download-url-expiry-and-queue-clear" : "desktop-download-url-expiry",
     phases,
-    pageCount,
+    pageCount: compressionMode ? 0 : pageCount,
     pageDimensions: `${pageWidth}x${pageHeight}`,
-    inputBytes: pdf.byteLength,
+    inputBytes: inputBytes.byteLength,
+    expandedCompressionMemberBytes: compressionMember?.byteLength ?? null,
     outputBytes,
     inspectedPageImages,
     baselineBrowserTreeRssMiB: +(baselineKiB / 1024).toFixed(1),

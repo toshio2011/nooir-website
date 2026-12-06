@@ -1930,6 +1930,26 @@ test("compression-only preserves synthetic CBZ pages and metadata byte-for-byte"
   for (const [name, bytes] of Object.entries(original)) expect([...expanded[name]!]).toEqual([...bytes]);
 });
 
+test("mobile compression-only reports stages and cancels without a partial download", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("COMPRESS");
+  const payload = new Uint8Array(32 * 1024 * 1024);
+  for (let index = 0; index < payload.length; index++) payload[index] = index % 251;
+  const archive = zipSync({ "synthetic/payload.bin": payload }, { level: 9 });
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-large.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(archive) });
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  const queueBar = page.locator(".mobile-action-bar");
+  await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+  const job = page.locator(".activity-list li").first();
+  await expect(job.locator("small")).toContainText("Repacking archive members locally", { timeout: 20_000 });
+  await queueBar.getByRole("button", { name: "Cancel conversion" }).click();
+  await expect(job).toContainText("Cancelled");
+  expect(downloads).toEqual([]);
+});
+
 test("compression-only rejects a loose image instead of wrapping it in a ZIP", async ({ page }) => {
   await openTools(page);
   await page.getByLabel("Output format").selectOption("COMPRESS");

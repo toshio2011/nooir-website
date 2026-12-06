@@ -20,6 +20,7 @@ type Reply =
   | { id: string; type: "result"; name: string; mime: string; bytes: ArrayBuffer; details: unknown }
   | { id: string; type: "error"; message: string };
 const send = (msg: Reply, transfer: Transferable[] = []) => postMessage(msg, transfer);
+const yieldToUi = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 const profiles = Object.fromEntries(deviceProfiles.map(({ id, width, height }) => [id, { width, height }])) as
   Record<DeviceId, { width: number; height: number }>;
 function isDeviceId(value: string): value is DeviceId { return Object.hasOwn(profiles, value); }
@@ -383,6 +384,12 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   else if (epubInput) {
     assertZipBounds(input);
+    if (req.format === "COMPRESS") {
+      send({ id: req.id, type: "progress", value: 0.1, message: "Archive bounds checked; preparing local expansion" });
+      await yieldToUi();
+      send({ id: req.id, type: "progress", value: 0.25, message: "Expanding archive members locally" });
+      await yieldToUi();
+    }
     files = unzipSync(input);
     if (req.format !== "COMPRESS") entries = readImagePagesFromEpub(files).map(([, bytes]) => ({
       bytes, chapter: inputTitle, cover: false, namedCover: false,
@@ -393,10 +400,19 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   else {
     if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
-    assertZipBounds(input); files = unzipSync(input); entries = archiveSourceEntries(files, inputTitle);
+    assertZipBounds(input);
+    if (req.format === "COMPRESS") {
+      send({ id: req.id, type: "progress", value: 0.1, message: "Archive bounds checked; preparing local expansion" });
+      await yieldToUi();
+      send({ id: req.id, type: "progress", value: 0.25, message: "Expanding archive members locally" });
+      await yieldToUi();
+    }
+    files = unzipSync(input); entries = archiveSourceEntries(files, inputTitle);
   }
   const title = req.title.trim() || inputTitle;
   if (req.format === "COMPRESS") {
+    send({ id: req.id, type: "progress", value: 0.75, message: "Repacking archive members locally" });
+    await yieldToUi();
     const result = repackArchive(input, files, req.file.name, title);
     const buffer = copyArrayBuffer(result.bytes);
     send({ id: req.id, type: "result", name: result.name, mime: result.mime, bytes: buffer, details: result.details }, [buffer]);
