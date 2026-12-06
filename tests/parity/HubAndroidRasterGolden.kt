@@ -625,6 +625,13 @@ class HubAndroidRasterGolden {
                     showFullPageBeforeSplits = true, enlargeOversizedSplits = true,
                     dither = true, renderAlgorithm = "LEGACY",
                 ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("row-large-grid-x3-xtc-ltr-no-enlarge", "hub-panel-grid-large-v1.png",
+                "x3", "XTC", 528, 792, recovery.copy(
+                    rightToLeft = false, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8, contextPeekPercent = 0,
+                    showFullPageBeforeSplits = true, enlargeOversizedSplits = false,
+                    dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
             WriterParityCase("panel-grid-x3-xtc-rtl-overview-peek", "hub-panel-grid-v1.png",
                 "x3", "XTC", 528, 792, recovery.copy(
                     contextPeekPercent = 4, showFullPageBeforeSplits = true,
@@ -637,6 +644,11 @@ class HubAndroidRasterGolden {
                 "x4", "XTCH", 480, 800, recovery.copy(
                     contextPeekPercent = 4, showFullPageBeforeSplits = true,
                     enlargeOversizedSplits = true,
+                )),
+            WriterParityCase("panel-grid-x4-xtch-rtl-overview-peek-no-enlarge", "hub-panel-grid-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    contextPeekPercent = 4, showFullPageBeforeSplits = true,
+                    enlargeOversizedSplits = false,
                 )),
             WriterParityCase("panel-grid-x4-xtch-rtl-default-legacy", "hub-panel-grid-v1.png",
                 "x4", "XTCH", 480, 800, recovery.copy(
@@ -656,6 +668,13 @@ class HubAndroidRasterGolden {
                     overlapPercent = 8,
                     contextPeekPercent = 0, showFullPageBeforeSplits = false,
                     enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("row-grid-x4-xtch-rtl-autofit-no-enlarge", "hub-panel-grid-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    rightToLeft = true, panelMode = "ROW_BY_ROW", orientation = "AUTO_FIT",
+                    overlapPercent = 8, contextPeekPercent = 0,
+                    showFullPageBeforeSplits = false, enlargeOversizedSplits = false,
+                    dither = true, renderAlgorithm = "LEGACY",
                 ), panelMode = "ROW_BY_ROW"),
             WriterParityCase("row-textured-x4-xtch-rtl-autofit", "hub-render-source-v1.png",
                 "x4", "XTCH", 480, 800, recovery.copy(

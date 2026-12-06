@@ -713,11 +713,12 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
       id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
       dither: boolean; renderAlgorithm: string;
       sourceFrames: number[][];
+      enlargeOversizedSplits: boolean;
       outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
       normalizedBookSha256: string;
     }>;
   };
-  const goldens = ["row-grid-x4-xtch-rtl-autofit", "row-inner-recovery-x4-xtch", "row-textured-x4-xtch-rtl-autofit"]
+  const goldens = ["row-grid-x4-xtch-rtl-autofit", "row-grid-x4-xtch-rtl-autofit-no-enlarge", "row-inner-recovery-x4-xtch", "row-textured-x4-xtch-rtl-autofit"]
     .map((id) => matrix.cases.find((item) => item.id === id)!);
   const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
   await mkdir(screenshotDirectory, { recursive: true });
@@ -734,6 +735,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     }
     await settings.getByLabel("Panel mode").selectOption("ROW_BY_ROW");
     await expect(settings.getByLabel("Context Peek")).toBeDisabled();
+    const enlargeOversized = settings.getByLabel("Enlarge oversized panels");
+    if (index > 0) await expect(enlargeOversized).toBeChecked({ checked: goldens[index - 1]!.enlargeOversizedSplits });
+    if (golden.enlargeOversizedSplits) await enlargeOversized.check();
+    else await enlargeOversized.uncheck();
     await settings.getByLabel("Keep chapter opening page whole").uncheck();
     if (index === 0) {
       await page.screenshot({ path: new URL("nooir-tools-mobile-row-settings.png", screenshotDirectory).pathname, fullPage: true, animations: "disabled" });
