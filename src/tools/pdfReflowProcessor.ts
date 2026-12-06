@@ -1,0 +1,81 @@
+import { MAX_INPUT_BYTES, MAX_OUTPUT_PAGES } from "./conversionBounds";
+import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
+import { pdfJsTextItemsToHubLines } from "./pdfTextAdapter";
+import { pdfReflowParagraphs, type PdfReflowParagraph } from "./pdfReflowLines";
+
+export type PdfTextLayoutPage = {
+  pageNumber: number;
+  width: number;
+  height: number;
+  paragraphs: PdfReflowParagraph[];
+  textCharacters: number;
+};
+export type PdfTextLayoutStream = {
+  pageCount: number;
+  metadata: { title?: string; author?: string };
+  pages: AsyncGenerator<PdfTextLayoutPage>;
+};
+
+const MAX_REFLOW_TEXT_CHARACTERS = 1_000_000;
+
+/**
+ * Extract positioned PDF text through PDF.js, then apply Hub's exact synthetic
+ * paragraph helper. This analysis stream does not produce or advertise an EPUB;
+ * visual fallback and the Hub ReflowEpubWriter are still required for that.
+ */
+export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfTextLayoutStream> {
+  if (data.byteLength === 0 || data.byteLength > MAX_INPUT_BYTES) throw new Error("PDF text analysis input is outside the 128 MiB limit.");
+  const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  // The production converter runs inside a browser Worker and needs Vite's
+  // bundled worker URL. Node-based golden tests use PDF.js's built-in worker.
+  if (typeof WorkerGlobalScope !== "undefined") pdfjs.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+  const loading = pdfjs.getDocument({ data, useSystemFonts: true, enableXfa: false, stopAtErrors: true });
+  try {
+    const document = await loading.promise;
+    if (document.numPages < 1 || document.numPages > MAX_OUTPUT_PAGES) throw new Error("PDF text analysis accepts 1–300 pages.");
+    const info = (await document.getMetadata()).info as { Title?: unknown; Author?: unknown };
+    const metadata: PdfTextLayoutStream["metadata"] = {};
+    if (typeof info.Title === "string" && info.Title.trim()) metadata.title = info.Title.trim().slice(0, 512);
+    if (typeof info.Author === "string" && info.Author.trim()) metadata.author = info.Author.trim().slice(0, 512);
+
+    const pages = (async function* (): AsyncGenerator<PdfTextLayoutPage> {
+      let totalCharacters = 0;
+      try {
+        for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
+          const page = await document.getPage(pageNumber);
+          try {
+            const viewport = page.getViewport({ scale: 1 });
+            const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
+            const items: Array<{ str: string; transform: readonly number[]; height?: number }> = [];
+            let textCharacters = 0;
+            try {
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                for (const item of value.items) {
+                  if (!("str" in item) || typeof item.str !== "string" || !item.str) continue;
+                  textCharacters += item.str.length;
+                  totalCharacters += item.str.length;
+                  if (totalCharacters > MAX_REFLOW_TEXT_CHARACTERS) throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
+                  items.push({ str: item.str, transform: item.transform, height: item.height });
+                }
+              }
+            } catch (error) {
+              await reader.cancel(error).catch(() => undefined);
+              throw error;
+            } finally { reader.releaseLock(); }
+            const lines = pdfJsTextItemsToHubLines(items, viewport.height);
+            const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
+            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters };
+          } finally {
+            page.cleanup();
+          }
+        }
+      } finally { await loading.destroy(); }
+    })();
+    return { pageCount: document.numPages, metadata, pages };
+  } catch (error) {
+    await loading.destroy();
+    throw error;
+  }
+}
