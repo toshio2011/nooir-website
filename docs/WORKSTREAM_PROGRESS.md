@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 02:54 UTC
+- **Updated:** 2026-12-06 02:57 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Narrowing the WebKit CBZ worker failure from CI diagnostics
+- **Phase:** Capturing worker-originated WebKit HTTP failures
 
 ## Current checkpoint
 
@@ -20,13 +20,13 @@
 - **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
 - **WebKit serial experiment:** Run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** tests; only CBZ still loses its page context, while EPUB passes. The 45-second budget did not delay the failure. Sanitized events show two successful `GET /` responses and main-frame navigations before context loss, without crash/console/page errors. Logs/artifacts remain inaccessible.
 - **X3/X4 landscape parity:** Pinned Android landscape page levels now cover X3 **528×792** and X4-family **480×800**. The Chromium worker matrix passes ORIGINAL/HIGH across X3/CBZ, X4 Pro/CBZ, X4 Classic/EPUB3 and Picco/EPUB3 (**8 cases**). Strict Android/Robolectric parity passed **19/19**. The mobile settings flow now exports both X3 CBZ and X4 XTCH against Android at **0 differing pixels**; build passed. Screenshot: [mobile landscape settings](screenshots/nooir-tools-mobile-landscape-settings.png).
-- **Current published head:** `ceda248` adds the 56-case Hub render-style/profile/format matrix; its focused Chromium run passed **1/1** in **25.7 s**. CI run [47600352439](https://github.com/toshio2011/nooir-website/actions/runs/47600352439) failed at the mobile WebKit CBZ worker test. The annotation reports `page.evaluate` context destruction after two root navigations and two HTTP 403 resource responses; the denied paths are not yet included in diagnostics.
+- **Current published head:** `c38cf00` adds sanitized WebKit request/navigation diagnostics. CI run [47600577942](https://github.com/toshio2011/nooir-website/actions/runs/47600577942) failed in the CBZ worker with context destruction after a second non-user-initiated root navigation (`referer=/`, `Sec-Fetch-User` absent). Page-level response capture saw no HTTP errors on that run; an earlier annotation reported two 403 resources without paths.
 - **Compression-only evidence:** Chromium 156.0.8078.79 at 390×844 preserved exact members for 32/64/128/192 MiB synthetic CBZs; process-tree RSS increased **55.8/84.9/149.2/222.3 MiB**. The 32 MiB cancel E2E emitted no download; the 192 MiB local harness canceled at repacking in **2.2 s**. Immediate RSS stayed elevated after worker termination, so OS reclamation is not claimed. Measurements are recorded in `docs/TESTING.md`.
-- **Unpublished WebKit diagnostics:** The test now records sanitized navigation request mode, user-initiation and referrer path, document state, load events, and HTTP error resource types/status/path. Playwright WebKit config lists all **7** tests; WebKit browser installation remains denied locally. The purpose is to expose the failing 403 paths in CI annotations while signed logs remain unavailable.
+- **Unpublished WebKit diagnostics:** Added BrowserContext-level HTTP error capture so the next run can include worker-initiated resource status/path. Earlier page-level checks did not capture a 403 on `47600577942`; navigation metadata and DOM/load events were recorded. Playwright WebKit config lists all **7** tests; WebKit browser installation remains denied locally.
 
 ## Next implementation steps
 
-1. Publish the sanitized WebKit diagnostics and use the next CI annotation to identify the HTTP 403 resource path; avoid speculative layout changes.
+1. Publish BrowserContext response diagnostics and use the next CI annotation to identify any worker-originated HTTP 403 path; avoid speculative layout changes.
 2. Continue full smart-compression and complete output validation only where pinned Hub references exist; keep the UI option disabled until broader codec and reader gates pass.
 3. Continue companion reliability and Bookshelf/Journal coverage with synthetic fixtures; live device actions stay disabled pending the master transport contract.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
@@ -34,7 +34,7 @@
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47600352439](https://github.com/toshio2011/nooir-website/actions/runs/47600352439) failed the mobile WebKit step; annotations identify `e2e-webkit/cbz-writer.spec.ts` `page.evaluate` context destruction, two successful `/` navigations, and two HTTP 403 resource responses. No crash/page error is reported; signed logs return HTTP 403. The exact denied paths are the next diagnostic target.
+- GitHub Actions run [47600577942](https://github.com/toshio2011/nooir-website/actions/runs/47600577942) failed the mobile WebKit step; annotations identify CBZ `page.evaluate` context destruction after a second non-user-initiated `/` navigation (`referer=/`). An earlier run reported 403 responses, but current page-level response listeners did not capture them; signed logs return HTTP 403. Context-wide capture is the next diagnostic.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
