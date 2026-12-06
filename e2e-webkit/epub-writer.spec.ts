@@ -3,6 +3,9 @@ import { readFileSync } from "node:fs";
 import { unzipSync } from "fflate";
 
 test("WebKit worker produces a profile-sized Hub-compatible EPUB 3", async ({ page }) => {
+  // The worker has a 30-second diagnostic timeout; let it report before
+  // Playwright tears down the page's evaluation context at the suite default.
+  test.setTimeout(45_000);
   const source = new Uint8Array(readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url)));
   await page.goto("/");
   const result = await page.evaluate(async ({ sourceBytes }) => {

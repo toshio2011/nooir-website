@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 02:03 UTC
+- **Updated:** 2026-12-06 02:05 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending pinned Hub settings coverage across device profiles
 
@@ -17,9 +17,9 @@
 - **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
 - **Published landscape parity:** [`f6154bd`](https://github.com/toshio2011/nooir-website/commit/f6154bd) pins a synthetic line-art Android `AndroidPageSource` landscape golden at 480×800. Strict Android/Robolectric parity passed **18/18**; the full Chromium smart-compression E2E passed **12/12**, including X4 Pro CBZ, X4 Classic EPUB3 and Picco EPUB3 with Hub `LANDSCAPE` in ORIGINAL/HIGH (**6 profile/mode cases**). ORIGINAL page levels are exact; optimized output passes Hub quality gates. Tests and fixture only; no production behavior changed.
-- **Compression-only CBZ validation:** A browser E2E now repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
-- **WebKit failure narrowed:** Run [47595937286](https://github.com/toshio2011/nooir-website/actions/runs/47595937286) repeats the same two failures: profile-sized CBZ and EPUB worker tests lose the page evaluation context; the other **5/7** tests pass. Failure annotations are available and diagnostics archived, but the signed logs and artifact download return HTTP 403. A local Chromium replay also surfaces a worker error without details, so the cause remains unresolved. No Actions runs are active.
-- **Unpublished changes:** Synthetic CBZ compression-only E2E and updated test/progress documentation are local. Latest published implementation checkpoint is `f6154bd`; progress-only follow-up is `1dbd379`.
+- **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
+- **WebKit failure narrowed:** Run [47596224436](https://github.com/toshio2011/nooir-website/actions/runs/47596224436) repeats the same two failures: profile-sized CBZ and EPUB worker tests lose the page evaluation context; the other **5/7** tests pass. Failure annotations are available and diagnostics archived, but the signed logs and artifact download return HTTP 403. The suite default timeout is 20 seconds while these workers' own timeout is 30 seconds. Local uncommitted test adjustment gives only these specs 45 seconds to determine whether runner teardown explains the destroyed context; CI rerun pending. No layout or conversion changes.
+- **Unpublished changes:** Focused WebKit timeout adjustment and updated progress documentation are local. Latest published implementation checkpoint is `1aae09d`.
 
 ## Next implementation steps
 
@@ -31,7 +31,7 @@
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47595937286](https://github.com/toshio2011/nooir-website/actions/runs/47595937286) failed two worker conversion E2E cases after the mobile viewport check; **5/7** tests passed. GitHub provides assertion names and context-destroyed errors through annotations and reports successful artifact archiving, but the signed log/artifact download endpoints return HTTP 403.
+- GitHub Actions run [47596224436](https://github.com/toshio2011/nooir-website/actions/runs/47596224436) failed two worker conversion E2E cases after the mobile viewport check; **5/7** tests passed. GitHub provides assertion names and context-destroyed errors through annotations and reports successful artifact archiving, but the signed log/artifact download endpoints return HTTP 403. A targeted 45-second Playwright timeout adjustment is prepared for a rerun; its result is pending.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
