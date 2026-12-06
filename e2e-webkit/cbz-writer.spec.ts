@@ -8,6 +8,22 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
   const diagnostics: string[] = [];
   page.on("crash", () => diagnostics.push("page-crashed"));
   page.on("close", () => diagnostics.push("page-closed"));
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      diagnostics.push(`nav-request:${request.method()}:${new URL(request.url()).pathname}`);
+    }
+  });
+  page.on("response", (response) => {
+    const request = response.request();
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      diagnostics.push(`nav-response:${response.status()}:${new URL(response.url()).pathname}`);
+    }
+  });
+  page.on("requestfailed", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+      diagnostics.push(`nav-request-failed:${request.failure()?.errorText ?? "unknown"}`);
+    }
+  });
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) diagnostics.push(`main-frame:${new URL(frame.url()).pathname}`);
   });

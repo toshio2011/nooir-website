@@ -915,21 +915,22 @@ test("X4 Pro, X4 Classic and Picco worker profiles follow Hub dimensions and for
   }
 });
 
-test("additional Hub profiles preserve landscape rendering settings", async ({ page }) => {
+test("Hub X3 and 480x800 profiles preserve landscape rendering settings", async ({ page }) => {
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
-  const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-page-levels-line-art-480x800-landscape-v1.bin", import.meta.url));
   for (const profile of [
-    { device: "x4pro", format: "CBZ" },
-    { device: "x4classic", format: "EPUB3" },
-    { device: "picco", format: "EPUB3" },
+    { device: "x3", format: "CBZ", width: 528, height: 792, golden: "hub-android-page-levels-line-art-528x792-landscape-v1.bin" },
+    { device: "x4pro", format: "CBZ", width: 480, height: 800, golden: "hub-android-page-levels-line-art-480x800-landscape-v1.bin" },
+    { device: "x4classic", format: "EPUB3", width: 480, height: 800, golden: "hub-android-page-levels-line-art-480x800-landscape-v1.bin" },
+    { device: "picco", format: "EPUB3", width: 480, height: 800, golden: "hub-android-page-levels-line-art-480x800-landscape-v1.bin" },
   ] as const) {
+    const androidLevels = readFileSync(new URL(`../tests/fixtures/${profile.golden}`, import.meta.url));
     for (const compressionMode of ["ORIGINAL", "HIGH"] as const) {
       const result = await runWorkerCompressionPage(page, {
         source, device: profile.device, format: profile.format, title: `Synthetic landscape ${profile.device}`,
         dither: true, renderAlgorithm: "LEGACY", compressionMode, manga: { orientation: "LANDSCAPE" },
       });
-      expect(result.details).toMatchObject({ format: profile.format, pageCount: 1, width: 480, height: 800 });
+      expect(result.details).toMatchObject({ format: profile.format, pageCount: 1, width: profile.width, height: profile.height });
       const quality = await measureAndroidCompressionQuality(page, result.page, androidLevels, result.imageType, compressionMode);
       expect(quality.quality.alphaMatches).toBe(true);
       expect(quality.accepted).toBe(true);
