@@ -20,6 +20,11 @@
 
 - Pinned Kotlin Hub writer fixtures now include long multilingual identity fields and chapter names that truncate near fixed-width UTF-8 field ends. Golden regeneration passed at Hub commit `b5edb30235bdf7bb431b03434e708ee856158dbb`; focused tests passed **12/12** with exact whole-file byte comparison and inspector field decoding. These are synthetic strings, not book fixtures.
 
+## PDF reflow helper parity — 2026-12-06
+
+- `npm run test:hub-pdf-reflow-parity` compiles pinned MihonNooir `PdfReflowLines.kt`, regenerates a four-case synthetic golden, and compares the TypeScript port. It passed **1/1**. Cases cover positioned fragments, paragraph-gap grouping, drop caps/soft hyphens, figure-band separation and printed page-number removal.
+- Production build passed. The helper is not integrated with browser PDF extraction or EPUB output; no PDF reflow capability is claimed.
+
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 
 ```sh
