@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 04:14 UTC
+- **Updated:** 2026-12-06 04:17 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -27,11 +27,12 @@
 - **WebKit row raster blocker:** Run [47605198698](https://github.com/toshio2011/nooir-website/actions/runs/47605198698) shows X4 XTCH inner-recovery page 0 differs from Android in **86,990/384,000** quantized pixels. WebKit low/medium Canvas sampling differs at **12,007** raw gray pixels; disabled smoothing differs at **19,567**, software pixel-center at **12,005**, software pixel-edge at **31,844**, and high smoothing at **39,060**. First low-smoothing differences cluster on output row **y=99**, generally by one shade. No layout assertion failed. Chromium row flow passes **1/1** and the production build passes. Unpublished diagnostics compare pixel-center floor/round/ceil; local WebKit download returns HTTP 403.
 - **Current companion implementation:** Bookshelf bulk edits now cover title, author, synopsis, review, status, progress, start/finish dates, rating, favorites, tags and collections, with explicit keep/set/clear actions where blank can be meaningful. Unit coverage confirms validation is atomic, per-book positions/counters remain unchanged and aggregate journal totals are preserved; it also applies a 100-book batch in a 5,000-book fixture. Focused Vitest passed **18/18**; mobile Chromium passed **1/1**; build passed. Screenshot: [mobile bulk editor](screenshots/nooir-bookshelf-bulk-mobile.png). Browser-local mock only; not connected-device persistence.
 - **Published CI follow-up:** [`c95ecff`](https://github.com/toshio2011/nooir-website/commit/c95ecff) ensures PWA and Android-candidate WebKit checks run after row failure when setup succeeds. Actions [47606787964](https://github.com/toshio2011/nooir-website/actions/runs/47606787964) confirms that PWA passes and Android candidate checks run, but Android candidate failure details were missing.
-- **Latest diagnostics checkpoint:** [`8380ddc`](https://github.com/toshio2011/nooir-website/commit/8380ddc) adds GitHub annotations plus failure screenshot/trace/video capture to the Android candidate Playwright config. It lists **18 tests** under CI configuration. Actions [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) is queued to validate the diagnostics and independent suites.
+- **Latest diagnostics checkpoint:** [`8380ddc`](https://github.com/toshio2011/nooir-website/commit/8380ddc) adds GitHub annotations plus failure screenshot/trace/video capture to the Android candidate Playwright config. Actions [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) confirms the independent PWA suite runs after row failure and exposes Android candidate test details.
+- **WebKit raster evidence:** The annotated Android candidate suite reports **13 failed, 3 passed, 2 skipped**. On X4's 480×800 synthetic line-art source, WebKit's direct Canvas pre-quantization frame differs from Android in **73,751 pixels** (max channel delta **27**); baseline XTC/XTCH page bytes and Android quality gates also fail. No WebKit-specific output path is enabled; Android page-byte parity remains an acceptance gate.
 
 ## Next implementation steps
 
-1. Review WebKit Actions [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) for Android candidate failure annotations and preserve the PWA result; then continue isolating the full worker's alternate-style frame handoff, requiring exact XTC/XTCH page-byte parity before enabling those controls.
+1. Use annotated Android/WebKit raster differences from [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) to compare WebKit sampling with Android Canvas; preserve the PWA pass and require exact Hub page-byte parity before enabling those controls.
 2. Continue synthetic companion persistence and large-library edge coverage; live device actions stay disabled pending the master transport contract.
 3. Resume WebKit sampler research only with a concrete mechanism to test beyond current Canvas and bilinear variants; retain the run as evidence and avoid speculative layout changes.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
@@ -39,7 +40,7 @@
 
 ## Blockers and dependencies
 
-- Latest completed GitHub Actions run [47606787964](https://github.com/toshio2011/nooir-website/actions/runs/47606787964) passes mobile WebKit, fails row raster parity with 86,990/384,000 quantized pixels different, passes offline PWA, and runs but fails the Android candidate suite without test-level details. The workflow condition is validated; reporter/artifact improvements are pending in [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688). Signed logs/artifacts return HTTP 403.
+- Latest completed GitHub Actions run [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) passes mobile WebKit and offline PWA, fails row raster parity at 86,990/384,000 quantized pixels, and annotates 13 Android candidate failures. WebKit's pre-quantized canvas differs from Android by 73,751/384,000 pixels on the synthetic line-art frame; exact worker page bytes remain non-parity. Reporter summaries are accessible; signed logs/artifact downloads still return HTTP 403.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
