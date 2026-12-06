@@ -73,6 +73,48 @@ async function compareAndroidPagePixels(
     imageType,
   });
 }
+
+async function measureAndroidCompressionQuality(
+  page: Page,
+  encodedPage: Uint8Array,
+  androidLevels: Uint8Array,
+  imageType: "PNG" | "JPEG",
+  mode: Compression.SmartCompressionMode,
+) {
+  return page.evaluate(async ({ pageBase64, levelsBase64, imageType, mode }) => {
+    const loadModule = new Function("path", "return import(path)") as (path: string) => Promise<unknown>;
+    const { compareSmartCompressionRows, acceptsSmartCompressionQuality } = await loadModule("/src/tools/smartCompression.ts") as typeof import("../src/tools/smartCompression");
+    const pageBytes = Uint8Array.from(atob(pageBase64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([pageBytes], { type: imageType === "JPEG" ? "image/jpeg" : "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Compression quality canvas is unavailable.");
+      context.drawImage(bitmap, 0, 0);
+      const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const levels = Uint8Array.from(atob(levelsBase64), (character) => character.charCodeAt(0));
+      const originalRows = (y: number, row: Uint32Array) => {
+        for (let x = 0; x < canvas.width; x++) {
+          const gray = levels[y * canvas.width + x]! * 85;
+          row[x] = (0xff000000 | (gray << 16) | (gray << 8) | gray) >>> 0;
+        }
+      };
+      const candidateRows = (y: number, row: Uint32Array) => {
+        for (let x = 0; x < canvas.width; x++) {
+          const p = (y * canvas.width + x) * 4;
+          row[x] = ((rgba[p + 3]! << 24) | (rgba[p]! << 16) | (rgba[p + 1]! << 8) | rgba[p + 2]!) >>> 0;
+        }
+      };
+      const quality = compareSmartCompressionRows(canvas.width, canvas.height, originalRows, candidateRows);
+      return { width: canvas.width, height: canvas.height, accepted: acceptsSmartCompressionQuality(quality, mode), quality };
+    } finally { bitmap.close(); }
+  }, {
+    pageBase64: Buffer.from(encodedPage).toString("base64"),
+    levelsBase64: Buffer.from(androidLevels).toString("base64"),
+    imageType,
+    mode,
+  });
+}
 const browserArchiveGoldenPath = new URL("../tests/fixtures/hub-smart-compression-chromium-archives-v1.json", import.meta.url);
 const updateBrowserArchiveGolden = process.env.UPDATE_HUB_COMPRESSION_BROWSER_GOLDENS === "true";
 const browserArchiveGolden = updateBrowserArchiveGolden ? null : JSON.parse(readFileSync(browserArchiveGoldenPath, "utf8")) as {
@@ -633,4 +675,54 @@ test("default worker archive writers preserve Android alpha compositing", async 
     expect(comparison).toEqual({ width: 480, height: 800, differingPixels: 0 });
   }
   expect(compressionModuleRequests).toEqual([]);
+});
+
+test("alpha-derived worker pages stay within Hub compression quality gates", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-alpha-source-v1.png", import.meta.url));
+  const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-alpha-page-levels-xtch-x4-v1.bin", import.meta.url));
+  for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
+    const result = await page.evaluate(async ({ sourceBase64, compressionMode }) => {
+      const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+      const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+      try {
+        const response = await new Promise<{ type: string; bytes?: ArrayBuffer; details?: { format: string; pageCount: number; width: number; height: number }; message?: string }>((resolve, reject) => {
+          const timeout = window.setTimeout(() => reject(new Error("Alpha-compression worker timed out.")), 30_000);
+          worker.onmessage = (event: MessageEvent) => {
+            if (event.data.type === "progress") return;
+            window.clearTimeout(timeout);
+            resolve(event.data);
+          };
+          worker.onerror = (event) => {
+            window.clearTimeout(timeout);
+            reject(new Error(event.message));
+          };
+          worker.postMessage({
+            id: "android-alpha-compression-" + compressionMode,
+            action: "convert",
+            file: new File([sourceBytes], "hub-alpha-source-v1.png", { type: "image/png" }),
+            device: "x4", format: "CBZ", title: "Synthetic alpha parity",
+            dither: true, renderAlgorithm: "LEGACY", compressionMode,
+          });
+        });
+        if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a CBZ.");
+        return {
+          archiveBase64: btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join("")),
+          details: response.details,
+        };
+      } finally { worker.terminate(); }
+    }, { sourceBase64: source.toString("base64"), compressionMode: mode });
+
+    expect(result.details).toMatchObject({ format: "CBZ", pageCount: 1, width: 480, height: 800 });
+    const archive = unzipSync(Buffer.from(result.archiveBase64, "base64"));
+    const image = Object.entries(archive).find(([name]) => /p00001\.(png|jpg)$/i.test(name));
+    expect(image).toBeDefined();
+    const imageType = image![0].endsWith(".jpg") ? "JPEG" : "PNG";
+    const quality = await measureAndroidCompressionQuality(page, image![1], androidLevels, imageType, mode);
+    expect(quality.width).toBe(480);
+    expect(quality.height).toBe(800);
+    expect(quality.quality.alphaMatches).toBe(true);
+    expect(quality.accepted).toBe(true);
+    if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+  }
 });

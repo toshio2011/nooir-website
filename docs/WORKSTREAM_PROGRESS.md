@@ -1,16 +1,16 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 00:42 UTC
+- **Updated:** 2026-12-06 00:48 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Measuring experimental worker compression parity across platform codecs
 
 ## Current checkpoint
 
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
-- **Completed/published:** Compression-worker matrix and byte report are pushed through `1cfefe5`; the current branch also includes report commit `656ab20`. One-page Android X3/X4 fixtures cover four modes × three formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH (12 cases). The transparent Android X4 page now also checks CBZ/EPUB 2/3 output and confirms the default ORIGINAL worker requests neither lazy compression module.
-- **Validation:** Full `e2e/smart-compression.spec.ts` passed **5/5** at the compression checkpoint; strict Android/Robolectric parity **14/14**; the focused byte-snapshot E2E passed **1/1** in update and strict modes. New alpha/lazy-load E2E passed **1/1**. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint. No production code changed in this follow-up.
+- **Completed/published:** Compression-worker matrix and byte report are pushed through `1cfefe5`; alpha compositing/lazy-load coverage is pushed through `bebcca3`. One-page Android X3/X4 fixtures cover four modes × three formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH (12 cases).
+- **Validation:** Full `e2e/smart-compression.spec.ts` now passes **7/7** in Chromium; strict Android/Robolectric parity **14/14**; the focused byte-snapshot E2E passed **1/1** in update and strict modes. Alpha-derived worker pages pass all Hub compression quality gates, and default alpha CBZ/EPUB 2/3 output matches Android pixels while loading no compression modules. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint. No production code changed in the alpha follow-up.
 - **Measured difference:** In Chromium 156.0.8078.79, original browser PNGs were **90,571–90,765 bytes larger** than Android. HIGH/BALANCED/SMALL reduced the gap to **1,611 bytes (X3)** and **2,028 bytes (X4)**; CBZ/EPUB 2 archive deltas were **1,591/2,024 bytes**. EPUB 3 total size is excluded because its random UUID changes DEFLATE length. Smart compression remains experimental and has no UI control.
-- **Unpublished changes:** The alpha compositing/lazy-load test and its documentation are local and uncommitted; the latest published branch is `656ab20`.
+- **Unpublished changes:** Alpha-derived compression quality-gate test and CI diagnostic update are local and uncommitted; latest published commit is `bebcca3`.
 
 ## Next implementation steps
 
@@ -21,6 +21,7 @@
 
 ## Blockers and dependencies
 
+- GitHub Actions run [47589204757](https://github.com/toshio2011/nooir-website/actions/runs/47589204757) installed WebKit but failed `Run mobile WebKit checks`; later row, PWA and compression steps were skipped. Public annotations show only exit code 1; log/artifact downloads return HTTP 403, so the failing browser assertion remains unknown. The separate WebKit compression step has not run.
 - Local WebKit is unavailable. Playwright's dry run identified `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`; a restricted-network draft adding these domains was saved and requires publication. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
