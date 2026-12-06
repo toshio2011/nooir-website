@@ -811,6 +811,8 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
             sourceContext.drawImage(sourceBitmap, 0, 0);
             const sourcePixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
             for (const convention of ["pixel-center", "pixel-edge"] as const) {
+              const roundingModes = convention === "pixel-center" ? ["floor", "round", "ceil"] as const : ["round"] as const;
+              for (const rounding of roundingModes) {
               let rgbPixelsDiffer = 0, grayPixelsDiffer = 0, maxGrayDelta = 0, sumGrayDelta = 0;
               const firstMismatches: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
               for (let py = y; py < y + drawHeight; py++) for (let px = x; px < x + drawWidth; px++) {
@@ -825,8 +827,9 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
                   const p10 = (y0 * sourceBitmap.width + x1) * 4 + channel;
                   const p01 = (y1 * sourceBitmap.width + x0) * 4 + channel;
                   const p11 = (y1 * sourceBitmap.width + x1) * 4 + channel;
-                  return Math.round((sourcePixels[p00]! * (1 - fx) + sourcePixels[p10]! * fx) * (1 - fy) +
-                    (sourcePixels[p01]! * (1 - fx) + sourcePixels[p11]! * fx) * fy);
+                  const interpolated = (sourcePixels[p00]! * (1 - fx) + sourcePixels[p10]! * fx) * (1 - fy) +
+                    (sourcePixels[p01]! * (1 - fx) + sourcePixels[p11]! * fx) * fy;
+                  return rounding === "floor" ? Math.floor(interpolated) : rounding === "ceil" ? Math.ceil(interpolated) : Math.round(interpolated);
                 });
                 const expectedGray = Math.trunc((expectedPixels[at]! * 299 + expectedPixels[at + 1]! * 587 + expectedPixels[at + 2]! * 114) / 1000);
                 const actualGray = Math.trunc((actual[0]! * 299 + actual[1]! * 587 + actual[2]! * 114) / 1000);
@@ -840,9 +843,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
                 maxGrayDelta = Math.max(maxGrayDelta, delta); sumGrayDelta += delta;
               }
               results.push({
-                quality: `software-${convention}`, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta,
+                quality: `software-${convention}-${rounding}`, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta,
                 meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)), firstMismatches,
               });
+              }
             }
             sourceBitmap.close(); referenceBitmap.close();
             return results;
