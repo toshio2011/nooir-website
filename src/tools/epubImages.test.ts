@@ -42,7 +42,7 @@ describe("image-led EPUB import", () => {
 
   it("promotes OPF cover-image and legacy cover metadata ahead of spine pages", () => {
     for (const marker of [
-      "<item id='cover' href='images/cover.png' media-type='image/png' properties='cover-image'/>",
+      "<item id='cover' href='images/cover.png' media-type='IMAGE/PNG' properties='cover-image'/>",
       "<item id='cover' href='images/cover.png' media-type='image/png'/>",
     ]) {
       const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));

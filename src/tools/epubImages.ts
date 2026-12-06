@@ -150,13 +150,13 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     const mediaType = String(item["@_media-type"] ?? "");
     const properties = String(item["@_properties"] ?? "");
     byId.set(id, { path, mediaType, properties });
-    if (properties.split(/\s+/).includes("cover-image") && mediaType.startsWith("image/")) officialCoverPath = path;
+    if (properties.split(/\s+/).includes("cover-image") && mediaType.toLowerCase().startsWith("image/")) officialCoverPath = path;
   }
   if (!officialCoverPath) {
     const legacyCoverId = asList(meta?.meta).map(asObject)
       .find((item) => item?.["@_name"] === "cover")?.["@_content"];
     const legacyCover = byId.get(String(legacyCoverId ?? ""));
-    if (legacyCover?.mediaType.startsWith("image/")) officialCoverPath = legacyCover.path;
+    if (legacyCover?.mediaType.toLowerCase().startsWith("image/")) officialCoverPath = legacyCover.path;
   }
   const pages: EpubImagePage[] = [];
   let officialCover: Uint8Array | undefined;
