@@ -105,3 +105,19 @@ test("keeps a waiting PWA update until the reader explicitly requests reload", a
   expect(await workerMessages()).toEqual([{ type: "NOOIR_ACTIVATE_UPDATE" }]);
   await expect(notice.getByRole("button")).toHaveText("Updating…");
 });
+
+test("makes the PWA update retryable if activation does not arrive", async ({ page }) => {
+  await page.clock.install();
+  await page.goto("./");
+  await page.evaluate(() => {
+    const worker = { postMessage() {} };
+    window.dispatchEvent(new CustomEvent("nooir-update-ready", { detail: worker }));
+  });
+  const notice = page.getByRole("region", { name: "Nooir update available" });
+  const update = notice.getByRole("button", { name: "Reload to update" });
+  await update.click();
+  await expect(notice.getByRole("button")).toHaveText("Updating…");
+  await page.clock.fastForward(15_000);
+  await expect(notice).toContainText("The update did not activate. Check the connection and try reloading again.");
+  await expect(update).toBeEnabled();
+});

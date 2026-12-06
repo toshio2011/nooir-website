@@ -12,8 +12,10 @@ const DeviceWorkspace = lazy(() => import("./components/DeviceWorkspace"));
 function PwaUpdateNotice() {
   const waitingRef = useRef<ServiceWorker | null>(null);
   const updatingRef = useRef(false);
+  const activationTimeoutRef = useRef<number | null>(null);
   const [available, setAvailable] = useState(false);
   const [updating, setUpdating] = useState(false);
+  const [updateError, setUpdateError] = useState("");
 
   useEffect(() => {
     const onReady = (event: Event) => {
@@ -22,22 +24,35 @@ function PwaUpdateNotice() {
       waitingRef.current = worker;
       setAvailable(true);
     };
-    const onControllerChange = () => { if (updatingRef.current) window.location.reload(); };
+    const onControllerChange = () => {
+      if (!updatingRef.current) return;
+      if (activationTimeoutRef.current !== null) window.clearTimeout(activationTimeoutRef.current);
+      window.location.reload();
+    };
     window.addEventListener("nooir-update-ready", onReady);
     navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
     return () => {
       window.removeEventListener("nooir-update-ready", onReady);
       navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange);
+      if (activationTimeoutRef.current !== null) window.clearTimeout(activationTimeoutRef.current);
     };
   }, []);
 
   if (!available) return null;
   return <aside className="pwa-update-notice" role="region" aria-label="Nooir update available">
     <div role="status" aria-live="polite"><strong>A Nooir update is ready.</strong><span>Save your work first. Reloading ends any conversion currently running in this tab.</span></div>
+    {updateError && <p role="alert">{updateError}</p>}
     <button className="button button-secondary" type="button" disabled={updating} onClick={() => {
       updatingRef.current = true;
+      setUpdateError("");
       setUpdating(true);
       waitingRef.current?.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" });
+      activationTimeoutRef.current = window.setTimeout(() => {
+        updatingRef.current = false;
+        activationTimeoutRef.current = null;
+        setUpdating(false);
+        setUpdateError("The update did not activate. Check the connection and try reloading again.");
+      }, 15_000);
     }}>{updating ? "Updating…" : "Reload to update"}</button>
   </aside>;
 }
