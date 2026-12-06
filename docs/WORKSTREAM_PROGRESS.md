@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 04:19 UTC
+- **Updated:** 2026-12-06 04:21 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -28,6 +28,7 @@
 - **Current companion implementation:** Bookshelf bulk edits now cover title, author, synopsis, review, status, progress, start/finish dates, rating, favorites, tags and collections, with explicit keep/set/clear actions where blank can be meaningful. Unit coverage confirms validation is atomic, per-book positions/counters remain unchanged and aggregate journal totals are preserved; it also applies a 100-book batch in a 5,000-book fixture. Focused Vitest passed **18/18**; mobile Chromium passed **1/1**; build passed. Screenshot: [mobile bulk editor](screenshots/nooir-bookshelf-bulk-mobile.png). Browser-local mock only; not connected-device persistence.
 - **Published CI follow-up:** [`c95ecff`](https://github.com/toshio2011/nooir-website/commit/c95ecff) ensures PWA and Android-candidate WebKit checks run after row failure when setup succeeds. Actions [47606787964](https://github.com/toshio2011/nooir-website/actions/runs/47606787964) confirms that PWA passes and Android candidate checks run, but Android candidate failure details were missing.
 - **Latest diagnostics checkpoint:** [`8380ddc`](https://github.com/toshio2011/nooir-website/commit/8380ddc) adds GitHub annotations plus failure screenshot/trace/video capture to the Android candidate Playwright config. Actions [47607131688](https://github.com/toshio2011/nooir-website/actions/runs/47607131688) confirms the independent PWA suite runs after row failure and exposes Android candidate test details.
+- **Current sampler experiment:** Published as [`a59f6eb`](https://github.com/toshio2011/nooir-website/commit/a59f6eb), it compares an Android 15 Skia 4-bit bilinear sampling port in the raster diagnostic. Focused Chromium row conversion passed **1/1** with unchanged Android-matched exports. WebKit run [47608145602](https://github.com/toshio2011/nooir-website/actions/runs/47608145602) is in progress; the same-origin workflow will separately run PWA and Android candidate checks after row failure.
 - **WebKit raster evidence:** The annotated Android candidate suite reports **13 failed, 3 passed, 2 skipped**. On X4's 480×800 synthetic line-art source, WebKit's direct Canvas pre-quantization frame differs from Android in **73,751 pixels** (max channel delta **27**); baseline XTC/XTCH page bytes and Android quality gates also fail. No WebKit-specific output path is enabled; Android page-byte parity remains an acceptance gate.
 - **Android sampler investigation (unpublished):** Audited Android 15 Skia's pinned BSD source mirror `LineageOS/android_external_skia@62ba81ac`. Its clamp bilinear sampler uses 4-bit fixed-point weights and an integer 4-tap blend. A test-only replica is added to the WebKit diagnostic; local Chromium row conversion passes **1/1**. WebKit pixel counts remain pending.
 
