@@ -17,6 +17,7 @@ type RenderPrefs = { dither: boolean; renderAlgorithm: GrayMode };
 type PanelPrefs = {
   panelMode: "OFF" | "ROW_BY_ROW" | "PANEL_BY_PANEL";
   rightToLeft: boolean;
+  epubDirectionMode: "AUTO" | "LTR" | "RTL";
   contextPeekPercent: 0 | 4;
   orientation: HubOrientation;
   showFullPageBeforeSplits: boolean;
@@ -43,7 +44,7 @@ function readRenderPrefs(): RenderPrefs {
 
 function readPanelPrefs(): PanelPrefs {
   const defaults: PanelPrefs = {
-    panelMode: "OFF", rightToLeft: true, contextPeekPercent: 0,
+    panelMode: "OFF", rightToLeft: true, epubDirectionMode: "AUTO", contextPeekPercent: 0,
     orientation: "AUTO_FIT",
     showFullPageBeforeSplits: false, keepChapterFirstPageWhole: true, enlargeOversizedSplits: true,
     rowOverlapPercent: 8,
@@ -53,6 +54,7 @@ function readPanelPrefs(): PanelPrefs {
     return {
       panelMode: value?.panelMode === "ROW_BY_ROW" || value?.panelMode === "PANEL_BY_PANEL" ? value.panelMode : "OFF",
       rightToLeft: value?.rightToLeft !== false,
+      epubDirectionMode: value?.epubDirectionMode === "LTR" || value?.epubDirectionMode === "RTL" ? value.epubDirectionMode : "AUTO",
       contextPeekPercent: value?.contextPeekPercent === 4 ? 4 : 0,
       orientation: value?.orientation === "LANDSCAPE" || value?.orientation === "PORTRAIT" ? value.orientation : "AUTO_FIT",
       showFullPageBeforeSplits: value?.showFullPageBeforeSplits === true,
@@ -313,6 +315,7 @@ export default function BookTools() {
       worker.postMessage({
         id: item.id, action: "convert", file: item.file, device, format,
         title, dither, renderAlgorithm,
+        epubDirectionMode: panelPrefs.epubDirectionMode,
         manga: {
           layout: panelPrefs.panelMode === "OFF" ? "AUTO" : "PAGED",
           cropWhiteMargins: false,
@@ -539,6 +542,7 @@ export default function BookTools() {
             <div className="reference-settings verified-settings">
               <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
               <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+              <label>EPUB reading direction<select aria-label="EPUB reading direction" value={panelPrefs.epubDirectionMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, epubDirectionMode: event.target.value as PanelPrefs["epubDirectionMode"] }))}><option value="AUTO">Auto from spine or language · Hub default</option><option value="LTR">Left to right</option><option value="RTL">Right to left</option></select></label>
               <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE">Landscape · Android X3/X4 raster verified</option></select></label>
               <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
               <label>Row overlap<select aria-label="Row overlap" value={panelPrefs.rowOverlapPercent} disabled={panelPrefs.panelMode !== "ROW_BY_ROW"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rowOverlapPercent: Number(event.target.value) as PanelPrefs["rowOverlapPercent"] }))}><option value="8">8% · Hub default</option><option value="0">0%</option></select></label>
@@ -558,6 +562,7 @@ export default function BookTools() {
           <div className="reference-settings">
             <label>Panel mode<select aria-label="Panel mode" value={panelPrefs.panelMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, panelMode: event.target.value as PanelPrefs["panelMode"] }))}><option value="OFF">Off · whole page</option><option value="ROW_BY_ROW">Row by row · Auto Fit</option><option value="PANEL_BY_PANEL">Panel by panel · Auto Fit</option></select></label>
             <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
+            <label>EPUB reading direction<select aria-label="EPUB reading direction" value={panelPrefs.epubDirectionMode} onChange={(event) => setPanelPrefs((old) => ({ ...old, epubDirectionMode: event.target.value as PanelPrefs["epubDirectionMode"] }))}><option value="AUTO">Auto from spine or language · Hub default</option><option value="LTR">Left to right</option><option value="RTL">Right to left</option></select></label>
             <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE">Landscape · Android X3/X4 raster verified</option></select></label>
             <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
             <label>Row overlap<select aria-label="Row overlap" value={panelPrefs.rowOverlapPercent} disabled={panelPrefs.panelMode !== "ROW_BY_ROW"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rowOverlapPercent: Number(event.target.value) as PanelPrefs["rowOverlapPercent"] }))}><option value="8">8% · Hub default</option><option value="0">0%</option></select></label>

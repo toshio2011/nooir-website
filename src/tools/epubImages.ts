@@ -108,7 +108,7 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
 }
 
 export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string; cover?: boolean };
-export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string };
+export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string; rightToLeft?: boolean };
 export type ImageEpubPackage = { pages: EpubImagePage[]; metadata: EpubPackageMetadata };
 
 /** Read only image-led EPUB pages in OPF spine order; never fetch remote assets. */
@@ -139,6 +139,10 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     title: metadataField("title", 150), author: metadataField("creator", 90),
     description: metadataField("description", 2000), language: metadataField("language", 35),
   };
+  const declaredDirection = String(spine["@_page-progression-direction"] ?? "").trim().toLowerCase();
+  const languageCode = (metadata.language ?? "").trim().toLowerCase().split(/[-_]/, 1)[0];
+  const rtlLanguages = new Set(["ar", "fa", "he", "ur", "ps", "sd", "ug", "yi"]);
+  metadata.rightToLeft = declaredDirection === "rtl" ? true : declaredDirection === "ltr" ? false : rtlLanguages.has(languageCode ?? "");
   const byId = new Map<string, { path: string; mediaType: string; properties: string }>();
   let officialCoverPath: string | undefined;
   for (const raw of asList(manifest.item)) {

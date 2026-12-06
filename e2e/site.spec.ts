@@ -815,6 +815,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     await settings.getByLabel("Page orientation").selectOption(golden.orientation);
     const rowOverlap = settings.getByLabel("Row overlap");
     if (index > 0) await expect(rowOverlap).toHaveValue(String(goldens[index - 1]!.overlapPercent));
+    const epubDirection = settings.getByLabel("EPUB reading direction");
+    if (index === 0) await expect(epubDirection).toHaveValue("AUTO");
+    else await expect(epubDirection).toHaveValue("LTR");
+    if (index === 0) await epubDirection.selectOption("LTR");
     await rowOverlap.selectOption(String(golden.overlapPercent));
     await settings.getByLabel("Row overlap").selectOption(String(golden.overlapPercent));
     await expect(settings.getByLabel("Context Peek")).toBeDisabled();
@@ -2086,7 +2090,7 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   const sourceArchive = unzipSync(new Uint8Array(epub));
   const sourcePages = readImagePagesFromEpub(sourceArchive);
   expect(readImagePackageFromEpub(sourceArchive).metadata)
-    .toEqual({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", language: "fi" });
+    .toMatchObject({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", language: "fi", rightToLeft: false });
   expect(sourcePages.map(([name]) => name)).toEqual(multiSpineSourcePages.map((page) => page.name));
   expect(readImagePageEntriesFromEpub(sourceArchive).map(({ chapter }) => chapter))
     .toEqual(["Section 1", "Section 2", "Section 2", "Section 3"]);
@@ -2160,6 +2164,7 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
             id: "multi-spine-epub-export", action: "convert",
             file: new File([Uint8Array.from(sourceBytes)], "multi-spine-irregular.epub", { type: "application/epub+zip" }),
             device: "x4", format, title: format === "EPUB2" ? "" : "multi-spine-irregular", dither: false, renderAlgorithm: "LEGACY",
+            epubDirectionMode: format === "EPUB2" ? "AUTO" : "RTL",
             manga: {
               layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
               orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF",
@@ -2188,6 +2193,7 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
       `OEBPS/images/p${String(index + 1).padStart(5, "0")}.png`));
     const outputOpf = new TextDecoder().decode(output["OEBPS/package.opf"]);
     expect(outputOpf).toContain(`<dc:title>${format === "EPUB2" ? "Fixture Collection" : "multi-spine-irregular"}</dc:title>`);
+    if (format === "EPUB3") expect(outputOpf).toContain('<spine page-progression-direction="rtl">');
     expect(outputOpf).toContain("<dc:creator>Fixture Author</dc:creator>");
     expect(outputOpf).toContain("<dc:description>Synthetic metadata only</dc:description>");
     expect(outputOpf).toContain("<dc:language>fi</dc:language>");

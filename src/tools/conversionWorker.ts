@@ -12,7 +12,7 @@ import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel"
 import { recoverHubInnerPanels } from "./hubRecovery";
 import { deviceProfiles, type DeviceId } from "../deviceCatalog";
 
-type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; compressionMode?: SmartCompressionMode };
+type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; epubDirectionMode?: "AUTO" | "LTR" | "RTL"; compressionMode?: SmartCompressionMode };
 type InspectRequest = { id: string; action: "inspect"; file: File };
 type Request = ConvertRequest | InspectRequest;
 type Reply =
@@ -426,7 +426,11 @@ async function convert(req: ConvertRequest): Promise<void> {
   if (!inputPageCount) throw new Error("No supported raster images were found in the archive.");
   if (inputPageCount > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
+  if (req.epubDirectionMode !== undefined && !["AUTO", "LTR", "RTL"].includes(req.epubDirectionMode)) throw new Error("Unsupported EPUB reading direction mode.");
   const baseMangaOptions = mangaOptions(req.manga);
+  const effectiveMangaOptions = epubInput && sourceMetadata.rightToLeft !== undefined
+    ? { ...baseMangaOptions, rightToLeft: req.epubDirectionMode === "RTL" ? true : req.epubDirectionMode === "LTR" ? false : sourceMetadata.rightToLeft }
+    : baseMangaOptions;
   const pages: QuantizedPage[] = [], archivePages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
   const writesXtc = req.format === "XTC" || req.format === "XTCH";
   const writesImageArchive = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3" || req.format === "CBZ";
@@ -450,8 +454,8 @@ async function convert(req: ConvertRequest): Promise<void> {
     const firstChapterPage = !cover && chapter !== lastNonCoverChapter;
     if (!cover) lastNonCoverChapter = chapter;
     let sourceOptions: RasterFrameOptions = source.namedCover
-      ? { ...baseMangaOptions, panelMode: "OFF", layout: "PAGED", splitSpreads: false, cropWhiteMargins: false, orientation: "PORTRAIT", overlapPercent: 0 }
-      : baseMangaOptions;
+      ? { ...effectiveMangaOptions, panelMode: "OFF", layout: "PAGED", splitSpreads: false, cropWhiteMargins: false, orientation: "PORTRAIT", overlapPercent: 0 }
+      : effectiveMangaOptions;
     if (firstChapterPage && sourceOptions.keepChapterFirstPageWhole) {
       sourceOptions = { ...sourceOptions, panelMode: "OFF", splitSpreads: false, cropWhiteMargins: false, layout: "PAGED" };
     }
@@ -481,7 +485,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   const archiveMetadata = {
     title, author: sourceMetadata.author, description: sourceMetadata.description,
     series: title, language: sourceMetadata.language ?? "en",
-    direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
+    direction: effectiveMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
   };
   if (req.format === "XTC" || req.format === "XTCH") {
     output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";

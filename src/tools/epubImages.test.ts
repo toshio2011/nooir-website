@@ -37,7 +37,20 @@ describe("image-led EPUB import", () => {
     const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
     const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
     archive["OPS/book.opf"] = text(opf.replace("<manifest>", "<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>  A local title </dc:title><dc:creator>Writer</dc:creator><dc:description>  A   short note </dc:description><dc:language>fi</dc:language></metadata><manifest>"));
-    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A   short note", language: "fi" });
+    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A   short note", language: "fi", rightToLeft: true });
+  });
+
+  it("uses spine direction first, then Hub's RTL language fallback", () => {
+    const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
+    let opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
+    opf = opf.replace("<spine page-progression-direction='rtl'>", "<spine page-progression-direction='ltr'>");
+    opf = opf.replace("<manifest>", "<metadata><language>ar-EG</language></metadata><manifest>");
+    archive["OPS/book.opf"] = text(opf);
+    expect(readImagePackageFromEpub(archive).metadata.rightToLeft).toBe(false);
+    archive["OPS/book.opf"] = text(opf.replace("page-progression-direction='ltr'", "page-progression-direction='default'"));
+    expect(readImagePackageFromEpub(archive).metadata.rightToLeft).toBe(true);
+    archive["OPS/book.opf"] = text(opf.replace("<language>ar-EG</language>", "<language>fi</language>"));
+    expect(readImagePackageFromEpub(archive).metadata.rightToLeft).toBe(false);
   });
 
   it("keeps Hub's source title and creator length bounds", () => {
