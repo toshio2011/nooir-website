@@ -861,13 +861,14 @@ test("line-art worker modes preserve all explicit Hub rendering styles", async (
   }
 });
 
-test("explicit Hub rendering styles work through X4 Pro, X4 Classic and Picco profiles", async ({ page }) => {
+test("Hub render styles retain Android pages across X4 Pro, X4 Classic and Picco output formats", async ({ page }) => {
+  test.setTimeout(90_000);
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
   const profiles = [
-    { profile: deviceProfiles.find(({ id }) => id === "x4pro")!, format: "CBZ", levelsDevice: "x4" },
-    { profile: deviceProfiles.find(({ id }) => id === "x4classic")!, format: "EPUB3", levelsDevice: "x4" },
-    { profile: deviceProfiles.find(({ id }) => id === "picco")!, format: "EPUB3", levelsDevice: "x4" },
+    { profile: deviceProfiles.find(({ id }) => id === "x4pro")!, formats: ["CBZ", "EPUB2", "EPUB3"] as const, levelsDevice: "x4" },
+    { profile: deviceProfiles.find(({ id }) => id === "x4classic")!, formats: ["EPUB2", "EPUB3"] as const, levelsDevice: "x4" },
+    { profile: deviceProfiles.find(({ id }) => id === "picco")!, formats: ["EPUB2", "EPUB3"] as const, levelsDevice: "x4" },
   ] as const;
   const renderings = [
     { algorithm: "FLOYD_STEINBERG", dither: true },
@@ -883,17 +884,19 @@ test("explicit Hub rendering styles work through X4 Pro, X4 Classic and Picco pr
         import.meta.url,
       ));
       for (const compressionMode of ["ORIGINAL", "HIGH"] as const) {
-        const result = await runWorkerCompressionPage(page, {
-          source, device: profile.profile.id, format: profile.format, title: "Synthetic profile render parity",
-          dither: rendering.dither, renderAlgorithm: rendering.algorithm, compressionMode,
-        });
-        expect(result.details).toMatchObject({ format: profile.format, pageCount: 1, width: profile.profile.width, height: profile.profile.height });
-        const quality = await measureAndroidCompressionQuality(page, result.page, androidLevels, result.imageType, compressionMode);
-        expect(quality.width).toBe(profile.profile.width);
-        expect(quality.height).toBe(profile.profile.height);
-        expect(quality.quality.alphaMatches).toBe(true);
-        expect(quality.accepted).toBe(true);
-        if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+        for (const format of profile.formats) {
+          const result = await runWorkerCompressionPage(page, {
+            source, device: profile.profile.id, format, title: "Synthetic profile render parity",
+            dither: rendering.dither, renderAlgorithm: rendering.algorithm, compressionMode,
+          });
+          expect(result.details).toMatchObject({ format, pageCount: 1, width: profile.profile.width, height: profile.profile.height });
+          const quality = await measureAndroidCompressionQuality(page, result.page, androidLevels, result.imageType, compressionMode);
+          expect(quality.width).toBe(profile.profile.width);
+          expect(quality.height).toBe(profile.profile.height);
+          expect(quality.quality.alphaMatches).toBe(true);
+          expect(quality.accepted).toBe(true);
+          if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+        }
       }
     }
   }
