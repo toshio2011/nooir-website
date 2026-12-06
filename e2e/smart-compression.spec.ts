@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { unzipSync, zipSync } from "fflate";
 import { deviceProfiles } from "../src/deviceCatalog";
+import type { HubMangaOptions } from "../src/tools/hubGeometry";
 import { encodeXtcPage, inspectXtcBook, quantizeGray } from "../src/tools/xtc";
 import type * as Compression from "../src/tools/smartCompression";
 
@@ -128,7 +129,7 @@ async function runWorkerCompressionPage(
     dither: boolean;
     renderAlgorithm: string;
     compressionMode: Compression.SmartCompressionMode;
-    manga?: { orientation?: "PORTRAIT" | "LANDSCAPE" | "AUTO_FIT" };
+    manga?: Partial<HubMangaOptions>;
   },
 ) {
   const result = await page.evaluate(async ({ sourceBase64, device, format, title, dither, renderAlgorithm, compressionMode, manga }) => {
@@ -185,8 +186,8 @@ async function runWorkerCompressionPage(
     : /^OEBPS\/images\/p\d+\.(png|jpg)$/i.test(name));
   expect(pageImages).toHaveLength(result.details.pageCount);
   if (request.format === "CBZ") {
-    expect(Object.keys(archive)).toEqual([image[0], "ComicInfo.xml", "nooir-metadata.json"]);
-    expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain("<PageCount>1</PageCount>");
+    expect(Object.keys(archive)).toEqual([...pageImages, "ComicInfo.xml", "nooir-metadata.json"]);
+    expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain(`<PageCount>${result.details.pageCount}</PageCount>`);
     expect(JSON.parse(new TextDecoder().decode(archive["nooir-metadata.json"]))).toMatchObject({ title: request.title });
   } else {
     const view = new DataView(archiveBytes.buffer, archiveBytes.byteOffset, archiveBytes.byteLength);
@@ -212,6 +213,9 @@ async function runWorkerCompressionPage(
     details: result.details,
     page: image[1],
     imageType: image[0].endsWith(".jpg") ? "JPEG" as const : "PNG" as const,
+    pages: pageImages.map((name) => ({
+      page: archive[name]!, imageType: name.endsWith(".jpg") ? "JPEG" as const : "PNG" as const,
+    })),
   };
 }
 
@@ -257,6 +261,27 @@ async function runWorkerXtcPage(
     inspection: inspectXtcBook(bytes), bytes,
     originalPreview: result.originalPreviewBase64 ? Buffer.from(result.originalPreviewBase64, "base64") : null,
   };
+}
+
+function decodeAndroidXtchBook(book: Uint8Array): Uint8Array[] {
+  const view = new DataView(book.buffer, book.byteOffset, book.byteLength);
+  const pageCount = view.getUint16(6, true), table = Number(view.getBigUint64(24, true));
+  const levels: Uint8Array[] = [];
+  const grayMap = [3, 1, 2, 0] as const;
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    const entry = table + pageIndex * 16;
+    const offset = Number(view.getBigUint64(entry, true)), length = view.getUint32(entry + 8, true);
+    const width = view.getUint16(entry + 12, true), height = view.getUint16(entry + 14, true);
+    const page = book.subarray(offset, offset + length), columnBytes = Math.ceil(height / 8), plane = width * columnBytes;
+    const pixels = new Uint8Array(width * height);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const at = 22 + (width - 1 - x) * columnBytes + (y >> 3), mask = 0x80 >>> (y % 8);
+      const packed = ((page[at]! & mask) ? 2 : 0) | ((page[at + plane]! & mask) ? 1 : 0);
+      pixels[y * width + x] = grayMap.indexOf(packed as (typeof grayMap)[number]);
+    }
+    levels.push(pixels);
+  }
+  return levels;
 }
 
 const browserArchiveGoldenPath = new URL("../tests/fixtures/hub-smart-compression-chromium-archives-v1.json", import.meta.url);
@@ -939,6 +964,40 @@ test("line-art worker modes preserve Android profiles and Hub quality gates", as
         expect(quality.height).toBe(profile.height);
         expect(quality.quality.alphaMatches).toBe(true);
         expect(quality.accepted, `Android compression gate (${profile.device}, ${format}, ${mode}): ${JSON.stringify(quality)}`).toBe(true);
+        if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+      }
+    }
+  }
+});
+
+test("smart-compression modes retain quality on the Android oversized-row writer fixture", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-android-oversized-row-v1.png", import.meta.url));
+  const androidBook = readFileSync(new URL(
+    "../tests/fixtures/hub-android-oversized-row-x4-xtch-landscape-enlarge-book-v1.bin", import.meta.url,
+  ));
+  const androidPages = decodeAndroidXtchBook(androidBook);
+  expect(androidPages).toHaveLength(3);
+  const manga: Partial<HubMangaOptions> = {
+    layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: true,
+    orientation: "LANDSCAPE", overlapPercent: 0, panelMode: "ROW_BY_ROW",
+    showFullPageBeforeSplits: false, contextPeekPercent: 0,
+    enlargeOversizedSplits: true, minimumScreenFillPercent: 50,
+    keepChapterFirstPageWhole: false,
+  };
+  for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
+    const formats = mode === "HIGH" ? ["CBZ", "EPUB2", "EPUB3"] as const : ["CBZ"] as const;
+    for (const format of formats) {
+      const result = await runWorkerCompressionPage(page, {
+        source, device: "x4", format, title: "Synthetic oversized-row compression",
+        dither: true, renderAlgorithm: "LEGACY", compressionMode: mode, manga,
+      });
+      expect(result.details).toMatchObject({ format, pageCount: 3, width: 480, height: 800 });
+      expect(result.pages).toHaveLength(androidPages.length);
+      for (const [index, candidate] of result.pages.entries()) {
+        const quality = await measureAndroidCompressionQuality(page, candidate.page, androidPages[index]!, candidate.imageType, mode);
+        expect(quality).toMatchObject({ width: 480, height: 800, accepted: true, quality: { alphaMatches: true } });
         if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
     }
