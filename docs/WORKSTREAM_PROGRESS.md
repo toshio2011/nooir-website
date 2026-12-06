@@ -1,10 +1,14 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 05:02 UTC
+- **Updated:** 2026-12-06 05:10 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
 ## Current checkpoint
+
+- **Latest CI integration check:** Actions [47611178810](https://github.com/toshio2011/nooir-website/actions/runs/47611178810) for `77f5783` completed; no branch jobs remain queued or running. Mobile WebKit and offline PWA passed; WebKit row raster and Android candidate parity remain failed at the already documented platform-rendering delta. Diagnostics archived successfully. The zero-byte converted-payload guard is now included in the tested commit.
+- **Current unpublished change:** PWA updates now wait for an explicit user reload, with a warning to save active local work; first install remains immediate. The service-worker cache namespace is v4. The PWA suite passed **2/2**, including the existing offline/private-content checks and the new explicit-update prompt; production build ran as part of the suite. A reviewed synthetic screenshot is [here](screenshots/nooir-pwa-update-prompt.png). This change has not yet been published or included in Actions.
+- **Next implementation:** Add an integration check for the actual waiting service-worker lifecycle, then resume isolated Android Skia sampling across all planned worker frames; do not promote the test-only sampler without exact exported-page parity. Continue local companion and read-only toolkit work independently of the Master/C3 live-transport blockers.
 
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
 - **Completed/published:** Compression-worker matrix and byte report are pushed through `1cfefe5`; alpha compositing/lazy-load and alpha quality-gate coverage are pushed through `3a60513`. One-page Android X3/X4 fixtures cover four modes × three formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH (12 cases).
@@ -33,7 +37,7 @@
 - **Android sampler investigation:** Audited Android 15 Skia's pinned BSD source mirror `LineageOS/android_external_skia@62ba81ac`. Its clamp bilinear sampler uses 4-bit fixed-point weights and an integer 4-tap blend. In WebKit run 47608145602, the test-only sampler replica matched all **480×800 RGBA pixels** in the pinned Android rendered-frame diagnostic. This is one opaque synthetic source/frame, not end-to-end conversion parity. A local broad worker integration attempt changed the existing Chromium row-grid page-byte goldens and was reverted; the shipped worker remains unchanged. Page-byte and multi-source/device parity are still required before integration.
 - **New local converter handoff work:** The local metadata-only transfer queue now calculates SHA-256 hashes in bounded 256 KiB chunks before queuing a converted output, reports progress, and aborts verification when conversion is canceled. Only size/hash metadata are retained; the Blob is not cached or uploaded. A mobile save/download race that erased the handoff note is fixed by exposing the save action after checksum calculation and preserving its status. Focused Vitest passed **22/22**, the 390×844 Chromium conversion → queue → save → cancel → retry flow passed **1/1**, and the production build passed. These are integrity snapshots, not authenticity or a real transfer. Payload resume remains blocked on the accepted secure transport contract.
 - **Published mobile follow-up:** [`8f64c94`](https://github.com/toshio2011/nooir-website/commit/8f64c94) fixes the mobile handoff race, adds the 390×844 conversion → queue → save → cancel → retry screenshot/test, and updates the report. Focused Vitest passed **22/22**, Chromium E2E passed **1/1**, production build passed, and Actions [47610571724](https://github.com/toshio2011/nooir-website/actions/runs/47610571724) archived diagnostics successfully while recording the same known WebKit/Android parity failures.
-- **Current unpublished change:** Reject zero-byte converted Blobs before the metadata queue accepts them. Focused Vitest passed **22/22** and the production build passed. This small safety check awaits publication and its Actions run.
+- **Published transfer safety:** `77f5783` rejects zero-byte converted Blobs before the metadata queue accepts them. Focused Vitest passed **22/22** and the production build passed. Actions [47611178810](https://github.com/toshio2011/nooir-website/actions/runs/47611178810) confirms it is included in the completed CI run.
 
 ## Next implementation steps
 

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 
 test("updates the local app shell and reopens offline without caching user content", async ({ page, context }) => {
   // Seed the previous release's shell namespace before the new worker installs.
@@ -28,7 +28,7 @@ test("updates the local app shell and reopens offline without caching user conte
     }
     return { names, urls };
   });
-  expect(cacheState.names.filter((name) => name.startsWith("nooir-shell-"))).toEqual(["nooir-shell-v3"]);
+  expect(cacheState.names.filter((name) => name.startsWith("nooir-shell-"))).toEqual(["nooir-shell-v4"]);
   const appAssets = cacheState.urls;
   expect(appAssets.some((path) => path.endsWith("index.html"))).toBe(true);
   expect(appAssets.some((path) => path.includes("/assets/") && path.endsWith(".js"))).toBe(true);
@@ -78,10 +78,30 @@ test("updates the local app shell and reopens offline without caching user conte
   await page.locator("#converter-files").setInputFiles({ name: "offline-pages.pdf", mimeType: "application/pdf", buffer: pdf });
   expect(await convertAndSave()).toBe("offline-pages.xtch");
   const cachedPathsAfterConversion = await page.evaluate(async () => {
-    const cache = await caches.open("nooir-shell-v3");
+    const cache = await caches.open("nooir-shell-v4");
     return (await cache.keys()).map((request) => new URL(request.url).pathname);
   });
   expect(cachedPathsAfterConversion.some((path) => /\.(?:epub|cbz|zip|pdf|xtc|xtch|bin)$/i.test(path))).toBe(false);
-  const manifest = await page.evaluate(async () => (await caches.open("nooir-shell-v3")).match(new URL("manifest.webmanifest", location.href).href).then((response) => response?.json()));
+  const manifest = await page.evaluate(async () => (await caches.open("nooir-shell-v4")).match(new URL("manifest.webmanifest", location.href).href).then((response) => response?.json()));
   expect(manifest).toMatchObject({ short_name: "Nooir", display: "standalone", start_url: "./", scope: "./" });
+});
+
+test("keeps a waiting PWA update until the reader explicitly requests reload", async ({ page }) => {
+  await page.goto("./");
+  await expect(page).toHaveTitle(/Nooir/);
+  await page.evaluate(() => {
+    const waitingWorker = { messages: [] as unknown[], postMessage(message: unknown) { this.messages.push(message); } };
+    (window as Window & { __testWaitingWorker?: typeof waitingWorker }).__testWaitingWorker = waitingWorker;
+    window.dispatchEvent(new CustomEvent("nooir-update-ready", { detail: waitingWorker }));
+  });
+  const notice = page.getByRole("region", { name: "Nooir update available" });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("Save your work first");
+  const workerMessages = () => page.evaluate(() => (window as Window & { __testWaitingWorker?: { messages: unknown[] } }).__testWaitingWorker?.messages ?? []);
+  expect(await workerMessages()).toEqual([]);
+  await mkdir(new URL("../docs/screenshots/", import.meta.url), { recursive: true });
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-pwa-update-prompt.png", import.meta.url).pathname, fullPage: false });
+  await notice.getByRole("button", { name: "Reload to update" }).click();
+  expect(await workerMessages()).toEqual([{ type: "NOOIR_ACTIVATE_UPDATE" }]);
+  await expect(notice.getByRole("button")).toHaveText("Updating…");
 });

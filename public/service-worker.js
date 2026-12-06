@@ -1,7 +1,7 @@
 /* Nooir app shell only. Book inputs, archives, exports, releases, and firmware are never cached. */
 const CACHE_PREFIX = "nooir-shell-";
 // Bump this on a release so activation clears stale shell assets from the prior build.
-const CACHE_NAME = `${CACHE_PREFIX}v3`;
+const CACHE_NAME = `${CACHE_PREFIX}v4`;
 // Replaced after Vite writes the hashed bundle manifest during the production build.
 const PRECACHE_ASSETS = [];
 
@@ -20,8 +20,14 @@ self.addEventListener("install", (event) => {
   event.waitUntil((async () => {
     const cache = await caches.open(CACHE_NAME);
     await cache.addAll(shellFiles());
-    await self.skipWaiting();
+    // First install can activate immediately. An update waits until the app
+    // offers the user an explicit, safe reload point.
+    if (!self.registration.active) await self.skipWaiting();
   })());
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data?.type === "NOOIR_ACTIVATE_UPDATE") event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener("activate", (event) => {

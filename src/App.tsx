@@ -9,6 +9,39 @@ const BookTools = lazy(() => import("./components/BookTools"));
 const Installer = lazy(() => import("./components/Installer"));
 const DeviceWorkspace = lazy(() => import("./components/DeviceWorkspace"));
 
+function PwaUpdateNotice() {
+  const waitingRef = useRef<ServiceWorker | null>(null);
+  const [available, setAvailable] = useState(false);
+  const [updating, setUpdating] = useState(false);
+
+  useEffect(() => {
+    const onReady = (event: Event) => {
+      const worker = (event as CustomEvent<ServiceWorker>).detail;
+      if (!worker || typeof worker.postMessage !== "function") return;
+      waitingRef.current = worker;
+      setAvailable(true);
+    };
+    const onControllerChange = () => {
+      if (updating) window.location.reload();
+    };
+    window.addEventListener("nooir-update-ready", onReady);
+    navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
+    return () => {
+      window.removeEventListener("nooir-update-ready", onReady);
+      navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange);
+    };
+  }, [updating]);
+
+  if (!available) return null;
+  return <aside className="pwa-update-notice" role="region" aria-label="Nooir update available">
+    <div role="status" aria-live="polite"><strong>A Nooir update is ready.</strong><span>Save your work first. Reloading ends any conversion currently running in this tab.</span></div>
+    <button className="button button-secondary" type="button" disabled={updating} onClick={() => {
+      setUpdating(true);
+      waitingRef.current?.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" });
+    }}>{updating ? "Updating…" : "Reload to update"}</button>
+  </aside>;
+}
+
 function LoadWhenNear({ children, label }: { children: ReactNode; label: string }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const [load, setLoad] = useState(false);
@@ -142,6 +175,7 @@ function App() {
   return (
     <>
       <a className="skip-link" href="#main">Skip to content</a>
+      <PwaUpdateNotice />
       <Header />
       <main id="main">
         <section id="home" className="hero section-shell">
