@@ -5,6 +5,9 @@ const ci = process.env.CI === "true";
 export default defineConfig({
   testDir: "./e2e-webkit",
   fullyParallel: false,
+  // The raster worker tests can compete for WebKit processes on CI; run that
+  // suite serially so context destruction is distinguishable from contention.
+  ...(ci ? { workers: 1 } : {}),
   reporter: ci
     ? [["github"], ["list"], ["html", { outputFolder: "playwright-report", open: "never" }]]
     : "list",
