@@ -117,5 +117,6 @@ jobs:
             playwright-report/
             docs/screenshots/nooir-tools-mobile-webkit.png
             docs/screenshots/nooir-tools-mobile-webkit-landscape.png
+            docs/screenshots/nooir-bookshelf-mobile-webkit.png
           if-no-files-found: ignore
           retention-days: 90

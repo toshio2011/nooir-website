@@ -866,7 +866,7 @@ test("alpha-derived worker pages stay within Hub compression quality gates", asy
     expect(quality.width).toBe(480);
     expect(quality.height).toBe(800);
     expect(quality.quality.alphaMatches).toBe(true);
-    expect(quality.accepted).toBe(true);
+    expect(quality.accepted, `Android compression gate (${mode}, ${imageType}): ${JSON.stringify(quality)}`).toBe(true);
     if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
   }
 });
@@ -891,7 +891,7 @@ test("line-art worker modes preserve Android profiles and Hub quality gates", as
         expect(quality.width).toBe(profile.width);
         expect(quality.height).toBe(profile.height);
         expect(quality.quality.alphaMatches).toBe(true);
-        expect(quality.accepted).toBe(true);
+        expect(quality.accepted, `Android compression gate (${profile.device}, ${format}, ${mode}): ${JSON.stringify(quality)}`).toBe(true);
         if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
     }
@@ -928,7 +928,7 @@ test("line-art worker modes preserve all explicit Hub rendering styles", async (
         expect(quality.width).toBe(profile.width);
         expect(quality.height).toBe(profile.height);
         expect(quality.quality.alphaMatches).toBe(true);
-        expect(quality.accepted).toBe(true);
+        expect(quality.accepted, `Android compression gate (${profile.device}, ${rendering.algorithm}, ${compressionMode}): ${JSON.stringify(quality)}`).toBe(true);
         if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
     }
@@ -968,7 +968,7 @@ test("Hub render styles retain Android pages across X4 Pro, X4 Classic and Picco
           expect(quality.width).toBe(profile.profile.width);
           expect(quality.height).toBe(profile.profile.height);
           expect(quality.quality.alphaMatches).toBe(true);
-          expect(quality.accepted).toBe(true);
+          expect(quality.accepted, `Android compression gate (${profile.profile.id}, ${rendering.algorithm}, ${compressionMode}): ${JSON.stringify(quality)}`).toBe(true);
           if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
         }
       }
@@ -1267,7 +1267,7 @@ test("worker compression modes preserve the textured Android raster across forma
         expect(quality.width).toBe(profile.width);
         expect(quality.height).toBe(profile.height);
         expect(quality.quality.alphaMatches).toBe(true);
-        expect(quality.accepted).toBe(true);
+        expect(quality.accepted, `Android compression gate (${profile.device}, ${compressionMode}): ${JSON.stringify(quality)}`).toBe(true);
         if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
     }
@@ -1295,7 +1295,7 @@ test("X4 Pro, X4 Classic and Picco worker profiles follow Hub dimensions and for
         expect(quality.width).toBe(profile.width);
         expect(quality.height).toBe(profile.height);
         expect(quality.quality.alphaMatches).toBe(true);
-        expect(quality.accepted).toBe(true);
+        expect(quality.accepted, `Android compression gate (${profile.device}, ${compressionMode}): ${JSON.stringify(quality)}`).toBe(true);
         if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
       }
     }
@@ -1320,7 +1320,7 @@ test("Hub X3 and 480x800 profiles preserve landscape rendering settings", async 
       expect(result.details).toMatchObject({ format: profile.format, pageCount: 1, width: profile.width, height: profile.height });
       const quality = await measureAndroidCompressionQuality(page, result.page, androidLevels, result.imageType, compressionMode);
       expect(quality.quality.alphaMatches).toBe(true);
-      expect(quality.accepted).toBe(true);
+      expect(quality.accepted, `Android compression gate (${profile.device}, ${profile.format}, ${compressionMode}): ${JSON.stringify(quality)}`).toBe(true);
       if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
     }
   }
