@@ -79,6 +79,7 @@ const browserArchiveGolden = updateBrowserArchiveGolden ? null : JSON.parse(read
   hubCommit: string;
   cases: Array<{ fixture: string; mode: string; format: string; browserBytes: number; androidBytes: number; deltaBytes: number }>;
 };
+const updateWorkerSizeGolden = process.env.UPDATE_HUB_WORKER_SIZE_GOLDENS === "true";
 
 test("Browser decodes Hub Android candidates and preserves mode decisions", async ({ page }) => {
   await page.goto("/");
@@ -406,6 +407,7 @@ test("X4 worker CBZ page pixels match the Android quantized raster golden", asyn
 test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", async ({ page }) => {
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
+  const sizeCases: Array<Record<string, string | number | null>> = [];
   for (const profile of [
     { device: "x4", width: 480, height: 800, levelsFile: "hub-android-page-levels-xtch-x4-v1.bin" },
     { device: "x3", width: 528, height: 792, levelsFile: "hub-android-page-levels-xtch-x3-v1.bin" },
@@ -480,6 +482,20 @@ test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", as
     );
     const imageEntry = entries.find(({ name }) => name.endsWith("p00001.png") || name.endsWith("p00001.jpg"))!;
     expect(imageEntry.name.endsWith(expected.imageType === "JPEG" ? ".jpg" : ".png")).toBe(true);
+    const androidImage = expected.entries.find(({ name }) => /p00001\.(?:png|jpg)$/i.test(name))!;
+    sizeCases.push({
+      device: profile.device,
+      mode,
+      format,
+      androidImageBytes: androidImage.byteLength,
+      browserImageBytes: imageEntry.byteLength,
+      imageDeltaBytes: imageEntry.byteLength - androidImage.byteLength,
+      androidImageSha256: expected.imageSha256,
+      browserImageSha256: imageEntry.sha256,
+      androidArchiveBytes: expected.totalBytes,
+      browserArchiveBytes: expected.totalBytes === null ? null : archiveBytes.byteLength,
+      archiveDeltaBytes: expected.totalBytes === null ? null : archiveBytes.byteLength - expected.totalBytes,
+    });
     const imageBytes = unzipSync(new Uint8Array(archiveBytes))[imageEntry.name]!;
     const pixelComparison = await compareAndroidPagePixels(page, imageBytes, androidLevels, expected.imageType);
     expect(pixelComparison).toEqual({ width: golden.width, height: golden.height, differingPixels: 0 });
@@ -490,6 +506,20 @@ test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", as
     expect(imageEntry.byteLength, mode + " reduces the browser-generated page image").toBeLessThan(originalBrowserPngBytes);
     }
   }
+  }
+  const sizeReport = {
+    hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb",
+    androidApi: 35,
+    browserName: page.context().browser()?.browserType().name() ?? "unknown",
+    chromiumVersion: page.context().browser()?.version() ?? "unknown",
+    cases: sizeCases,
+  };
+  const sizeGoldenPath = new URL("../tests/fixtures/hub-smart-compression-worker-sizes-v1.json", import.meta.url);
+  if (updateWorkerSizeGolden) {
+    expect(sizeReport.browserName).toBe("chromium");
+    writeFileSync(sizeGoldenPath, JSON.stringify(sizeReport, null, 2) + "\n");
+  } else if (sizeReport.browserName === "chromium") {
+    expect(JSON.parse(readFileSync(sizeGoldenPath, "utf8"))).toEqual(sizeReport);
   }
 });
 
