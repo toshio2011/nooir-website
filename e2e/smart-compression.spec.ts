@@ -175,9 +175,38 @@ async function runWorkerCompressionPage(
   });
 
   if (!result.details) throw new Error("Compression worker omitted page details.");
-  const archive = unzipSync(Buffer.from(result.archiveBase64, "base64"));
+  const archiveBytes = Buffer.from(result.archiveBase64, "base64");
+  const archive = unzipSync(archiveBytes);
   const image = Object.entries(archive).find(([name]) => /p00001\.(png|jpg)$/i.test(name));
   if (!image) throw new Error("Compression worker archive omitted page 1.");
+  const pageImages = Object.keys(archive).filter((name) => request.format === "CBZ"
+    ? /^pages\/p\d+\.(png|jpg)$/i.test(name)
+    : /^OEBPS\/images\/p\d+\.(png|jpg)$/i.test(name));
+  expect(pageImages).toHaveLength(result.details.pageCount);
+  if (request.format === "CBZ") {
+    expect(Object.keys(archive)).toEqual([image[0], "ComicInfo.xml", "nooir-metadata.json"]);
+    expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain("<PageCount>1</PageCount>");
+    expect(JSON.parse(new TextDecoder().decode(archive["nooir-metadata.json"]))).toMatchObject({ title: request.title });
+  } else {
+    const view = new DataView(archiveBytes.buffer, archiveBytes.byteOffset, archiveBytes.byteLength);
+    expect(view.getUint32(0, true)).toBe(0x04034b50);
+    expect(view.getUint16(8, true)).toBe(0);
+    const nameLength = view.getUint16(26, true), extraLength = view.getUint16(28, true);
+    expect(archiveBytes.subarray(30, 30 + nameLength).toString("utf8")).toBe("mimetype");
+    expect(new TextDecoder().decode(archive["mimetype"])).toBe("application/epub+zip");
+    expect(Object.hasOwn(archive, "META-INF/container.xml")).toBe(true);
+    const packageDocument = new TextDecoder().decode(archive["OEBPS/package.opf"]);
+    expect(packageDocument).toContain("images/p00001.");
+    expect(packageDocument).toContain('<itemref idref="p1"/>');
+    const pageDocument = new TextDecoder().decode(archive["OEBPS/text/p00001.xhtml"]);
+    expect(pageDocument).toContain("images/p00001.");
+    if (request.format === "EPUB2") expect(Object.hasOwn(archive, "OEBPS/toc.ncx")).toBe(true);
+    else {
+      expect(Object.hasOwn(archive, "OEBPS/nav.xhtml")).toBe(true);
+      expect(Object.hasOwn(archive, "META-INF/nooir-metadata.json")).toBe(true);
+    }
+    expect(extraLength).toBe(0);
+  }
   return {
     details: result.details,
     page: image[1],

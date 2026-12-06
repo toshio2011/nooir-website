@@ -26,6 +26,10 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
     const request = response.request();
     diagnostics.push(`context-http-error:${response.status()}:${request.method()}:${request.resourceType()}:${new URL(response.url()).pathname}`);
   });
+  page.context().on("requestfailed", (request) => {
+    const failure = request.failure()?.errorText?.slice(0, 120) ?? "unknown";
+    diagnostics.push(`context-request-failed:${request.method()}:${request.resourceType()}:${new URL(request.url()).pathname}:${failure}`);
+  });
   page.on("requestfailed", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       diagnostics.push(`nav-request-failed:${request.failure()?.errorText ?? "unknown"}`);
@@ -38,7 +42,10 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
   page.on("load", () => diagnostics.push("window-load"));
   page.on("pageerror", (error) => diagnostics.push(`page-error:${error.name}:${error.message.slice(0, 160)}`));
   page.on("console", (message) => {
-    if (message.type() === "error") diagnostics.push(`console-error:${message.text().replace(/https?:\/\/\S+/g, "[url]").slice(0, 160)}`);
+    if (message.type() !== "error") return;
+    const location = message.location();
+    const sourcePath = location.url ? new URL(location.url).pathname : "none";
+    diagnostics.push(`console-error:${message.text().replace(/https?:\/\/\S+/g, "[url]").slice(0, 120)}:source=${sourcePath}:${location.lineNumber}:${location.columnNumber}`);
   });
   const source = new Uint8Array(readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url)));
   await page.goto("/");
