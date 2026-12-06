@@ -726,3 +726,61 @@ test("alpha-derived worker pages stay within Hub compression quality gates", asy
     if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
   }
 });
+
+test("line-art worker modes preserve Android profiles and Hub quality gates", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  for (const profile of [
+    { device: "x4", width: 480, height: 800, levelsFile: "hub-android-page-levels-line-art-x4-v1.bin" },
+    { device: "x3", width: 528, height: 792, levelsFile: "hub-android-page-levels-line-art-x3-v1.bin" },
+  ]) {
+    const androidLevels = readFileSync(new URL("../tests/fixtures/" + profile.levelsFile, import.meta.url));
+    for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
+      const formats = mode === "HIGH" ? ["CBZ", "EPUB2", "EPUB3"] as const : ["CBZ"] as const;
+      for (const format of formats) {
+        const result = await page.evaluate(async ({ sourceBase64, device, format, compressionMode }) => {
+          const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+          const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+          try {
+            const response = await new Promise<{ type: string; bytes?: ArrayBuffer; details?: { format: string; pageCount: number; width: number; height: number }; message?: string }>((resolve, reject) => {
+              const timeout = window.setTimeout(() => reject(new Error("Line-art worker timed out.")), 30_000);
+              worker.onmessage = (event: MessageEvent) => {
+                if (event.data.type === "progress") return;
+                window.clearTimeout(timeout);
+                resolve(event.data);
+              };
+              worker.onerror = (event) => {
+                window.clearTimeout(timeout);
+                reject(new Error(event.message));
+              };
+              worker.postMessage({
+                id: "android-line-art-" + device + "-" + compressionMode + "-" + format,
+                action: "convert",
+                file: new File([sourceBytes], "original.png", { type: "image/png" }),
+                device, format, title: "Synthetic line-art parity",
+                dither: true, renderAlgorithm: "LEGACY", compressionMode,
+              });
+            });
+            if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a line-art archive.");
+            return {
+              archiveBase64: btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join("")),
+              details: response.details,
+            };
+          } finally { worker.terminate(); }
+        }, { sourceBase64: source.toString("base64"), device: profile.device, format, compressionMode: mode });
+
+        expect(result.details).toMatchObject({ format, pageCount: 1, width: profile.width, height: profile.height });
+        const archive = unzipSync(Buffer.from(result.archiveBase64, "base64"));
+        const image = Object.entries(archive).find(([name]) => /p00001\.(png|jpg)$/i.test(name));
+        expect(image).toBeDefined();
+        const imageType = image![0].endsWith(".jpg") ? "JPEG" : "PNG";
+        const quality = await measureAndroidCompressionQuality(page, image![1], androidLevels, imageType, mode);
+        expect(quality.width).toBe(profile.width);
+        expect(quality.height).toBe(profile.height);
+        expect(quality.quality.alphaMatches).toBe(true);
+        expect(quality.accepted).toBe(true);
+        if (mode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+      }
+    }
+  }
+});

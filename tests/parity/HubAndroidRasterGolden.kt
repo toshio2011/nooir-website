@@ -141,6 +141,21 @@ class HubAndroidRasterGolden {
         }
     }
 
+    @Test fun lineArtSourceHasAndroidX3AndX4PageLevelGoldens() {
+        val sourceBytes = File(fixtures, "hub-smart-compression-line-art-v1/original.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/hub-smart-compression-line-art-v1.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val pageSource = AndroidPageSource(RuntimeEnvironment.getApplication())
+        for ((device, width, height) in listOf(
+            Triple("x3", 528, 792),
+            Triple("x4", 480, 800),
+        )) {
+            val page = pageSource.pages(listOf(uri), width, height, 2, MangaConversionOptions()).single()
+            saveOrCompare("hub-android-page-levels-line-art-${device}-v1.bin", page.levels)
+        }
+    }
+
     @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         val uri = Uri.parse("content://nooir.test/hub-render-source-v1.png")
