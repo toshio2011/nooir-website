@@ -7,7 +7,7 @@ import { MockTransfers } from "../devices/MockCompanionPanels";
 import WebBookConverter from "./WebBookConverter";
 
 type QueueState = "Queued" | "Working" | "Ready" | "Downloaded" | "Shared" | "Error" | "Cancelled" | "Discarded";
-type QueueItem = { id: string; file: File; state: QueueState; progress: number; message?: string };
+type QueueItem = { id: string; file: File; state: QueueState; progress: number; message?: string; handoffNote?: string };
 type Preview = { width: number; height: number; pixels: ArrayBuffer };
 type ConversionDetails = { format?: string; pageCount?: number; width?: number; height?: number; previews?: Preview[]; originalPreview?: ArrayBuffer };
 type CompletedPreview = { name: string; format: XtcFormat; pages: Preview[]; width: number; height: number; sourceUrl: string };
@@ -255,8 +255,7 @@ export default function BookTools() {
         } else if (result.type === "result") {
           const blob = new Blob([result.bytes], { type: result.mime || "application/octet-stream" });
           const mobile = window.matchMedia("(max-width: 700px)").matches;
-          if (mobile) setLastExport({ queueId: item.id, blob, name: result.name, mime: result.mime || "application/octet-stream" });
-          else {
+          if (!mobile) {
             const href = URL.createObjectURL(blob), anchor = document.createElement("a");
             anchor.href = href; anchor.download = result.name; document.body.append(anchor); anchor.click(); anchor.remove();
             window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
@@ -273,12 +272,15 @@ export default function BookTools() {
               });
               if (settled) return;
               setShowDemoTransferQueue(true);
-              transferNote = ` · computed ${transfer.integrity?.chunkHashes.length ?? 0} SHA-256 chunk hashes; metadata-only reader simulation`;
+              const handoff = `computed ${transfer.integrity?.chunkHashes.length ?? 0} SHA-256 chunk hashes; metadata-only reader simulation`;
+              transferNote = ` · ${handoff}`;
+              setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, handoffNote: handoff } : entry));
             } catch (error) {
               if (settled) return;
               transferNote = ` · simulation queue: ${error instanceof Error ? error.message : "could not add item"}`;
             }
           }
+          if (mobile) setLastExport({ queueId: item.id, blob, name: result.name, mime: result.mime || "application/octet-stream" });
           if (details.previews?.length && details.width && details.height && details.originalPreview) {
             if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
             const sourceUrl = URL.createObjectURL(new Blob([details.originalPreview], { type: "image/png" }));
@@ -378,7 +380,9 @@ export default function BookTools() {
     const href = URL.createObjectURL(lastExport.blob), anchor = document.createElement("a");
     anchor.href = href; anchor.download = lastExport.name; document.body.append(anchor); anchor.click(); anchor.remove();
     window.setTimeout(() => URL.revokeObjectURL(href), 30_000);
-    setQueue((old) => old.map((item) => item.id === lastExport.queueId ? { ...item, state: "Downloaded", message: `Saved ${lastExport.name}` } : item));
+    setQueue((old) => old.map((item) => item.id === lastExport.queueId
+      ? { ...item, state: "Downloaded", message: `Saved ${lastExport.name}${item.handoffNote ? ` · ${item.handoffNote}` : ""}` }
+      : item));
     setShareMessage("The converted file is ready in your downloads.");
     setLastExport(null);
   }

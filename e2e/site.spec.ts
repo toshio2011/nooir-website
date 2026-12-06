@@ -1509,6 +1509,7 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
 });
 
 test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
   await openTools(page);
@@ -1519,14 +1520,19 @@ test("Nooir Tools can enqueue converted output in the shared metadata-only trans
     name: "synthetic-page.png", mimeType: "image/png",
     buffer: await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)),
   });
+  await page.getByRole("button", { name: /Convert (?:1 queued item|next item)/ }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
   const downloadWait = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("button", { name: "Save converted file" }).click();
   expect((await downloadWait).suggestedFilename()).toBe("synthetic-page.xtch");
   await page.getByRole("tab", { name: /Activity Queue/ }).click();
   await expect(page.locator(".activity-list li small")).toContainText("metadata-only reader simulation");
   const transfers = page.getByRole("region", { name: "Simulated transfer queue" });
   await expect(transfers).toContainText("synthetic-page.xtch");
   await expect(transfers).toContainText("SHA-256 hashes computed for 1 bounded chunks");
+  const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
+  await mkdir(screenshotDirectory, { recursive: true });
+  await transfers.screenshot({ path: new URL("nooir-mobile-converter-transfer-queue.png", screenshotDirectory).pathname, animations: "disabled" });
   await transfers.getByRole("button", { name: "Start" }).click();
   await transfers.getByRole("button", { name: "Cancel" }).click();
   await expect(transfers).toContainText("Cancelled");
