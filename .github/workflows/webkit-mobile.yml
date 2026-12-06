@@ -109,6 +109,7 @@ jobs:
           name: webkit-mobile-playwright-diagnostics
           path: |
             test-results/
+            playwright-report/
             docs/screenshots/nooir-tools-mobile-webkit.png
             docs/screenshots/nooir-tools-mobile-webkit-landscape.png
           if-no-files-found: ignore

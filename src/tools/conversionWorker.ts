@@ -10,6 +10,7 @@ import type { SmartCompressionMode } from "./smartCompression";
 import { runHubPanelDetection, runHubSourceRegions } from "./hubPanel";
 import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel";
 import { recoverHubInnerPanels } from "./hubRecovery";
+import { deviceProfiles, type DeviceId } from "../deviceCatalog";
 
 type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; compressionMode?: SmartCompressionMode };
 type InspectRequest = { id: string; action: "inspect"; file: File };
@@ -19,11 +20,9 @@ type Reply =
   | { id: string; type: "result"; name: string; mime: string; bytes: ArrayBuffer; details: unknown }
   | { id: string; type: "error"; message: string };
 const send = (msg: Reply, transfer: Transferable[] = []) => postMessage(msg, transfer);
-const profiles: Record<string, { width: number; height: number }> = {
-  x3: { width: 528, height: 792 }, x4: { width: 480, height: 800 },
-  x4pro: { width: 480, height: 800 }, x4classic: { width: 480, height: 800 },
-  picco: { width: 480, height: 800 },
-};
+const profiles = Object.fromEntries(deviceProfiles.map(({ id, width, height }) => [id, { width, height }])) as
+  Record<DeviceId, { width: number; height: number }>;
+function isDeviceId(value: string): value is DeviceId { return Object.hasOwn(profiles, value); }
 function copyArrayBuffer(bytes: Uint8Array): ArrayBuffer {
   const copy = new Uint8Array(bytes.length);
   copy.set(bytes);
@@ -360,7 +359,9 @@ function pagePreview(page: QuantizedPage, depth: number): { width: number; heigh
 }
 async function convert(req: ConvertRequest): Promise<void> {
   assertInputSize(req.file.size);
-  if (!profiles[req.device]) throw new Error("Choose a Nooir Hub device profile.");
+  const deviceId = req.device;
+  if (!isDeviceId(deviceId)) throw new Error("Choose a Nooir Hub device profile.");
+  const target = profiles[deviceId];
   if (!["XTC", "XTCH", "CBZ", "EPUB2", "EPUB3", "COMPRESS"].includes(req.format)) throw new Error("This output format is not available.");
   const compressionMode: SmartCompressionMode = req.compressionMode ?? "ORIGINAL";
   if (!["ORIGINAL", "HIGH", "BALANCED", "SMALL"].includes(compressionMode)) throw new Error("Unsupported experimental compression mode.");
@@ -388,7 +389,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     }));
   }
   else if (pdfInput) {
-    pdfPageStream = await openPdfStream(input, profiles[req.device]!, req.id);
+    pdfPageStream = await openPdfStream(input, target, req.id);
   }
   else {
     if (!/\.(zip|cbz)$/i.test(req.file.name)) throw new Error("This browser build accepts images, image-led EPUBs, PDFs, CBZ and image ZIP archives.");
@@ -405,7 +406,6 @@ async function convert(req: ConvertRequest): Promise<void> {
   const inputPageCount = pdfPageStream?.pageCount ?? entries.length;
   if (!inputPageCount) throw new Error("No supported raster images were found in the archive.");
   if (inputPageCount > MAX_OUTPUT_PAGES) throw new Error("Archive contains more than 300 pages; split it into smaller books.");
-  const target = profiles[req.device]!;
   if (req.format === "XTCH" && target.height % 8) throw new Error("Selected profile height is incompatible with XTCH.");
   const baseMangaOptions = mangaOptions(req.manga);
   const pages: QuantizedPage[] = [], archivePages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];

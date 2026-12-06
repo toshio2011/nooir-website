@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { deviceProfiles, type DeviceId } from "../deviceCatalog";
+import { deviceCanvasLabel, deviceProfiles, type DeviceId } from "../deviceCatalog";
 import { findManifestArtifact, findManualFirmwareAsset, findReleaseChecksumAsset, loadReleaseNotes, verifyReleaseManifest, type PublicRelease, type ReleaseAsset, type VerifiedRelease, downloadVerifiedArtifact } from "../installer/releases";
 import { sha256Hex } from "../installer/manifest";
 import { readOnlyDiagnostic } from "../installer/serialDiagnostics";
@@ -136,7 +136,7 @@ export default function Installer() {
           <select id="installer-device" value={deviceId} onChange={(event) => { setDeviceId(event.target.value as DeviceId); setDiagnostic(null); }}>
             {deviceProfiles.map((device) => <option value={device.id} key={device.id}>{device.name}</option>)}
           </select>
-          <p className="field-hint">{selectedDevice.platform} · {selectedDevice.canvas} · {selectedDevice.installNote}</p>
+          <p className="field-hint">{selectedDevice.platform} · {deviceCanvasLabel(selectedDevice)} · {selectedDevice.installNote}</p>
 
           <div className="form-row">
             <div>

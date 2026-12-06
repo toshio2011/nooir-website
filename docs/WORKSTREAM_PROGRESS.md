@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 01:22 UTC
+- **Updated:** 2026-12-06 01:31 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Expanding experimental worker compression parity across source classes
 
@@ -14,13 +14,15 @@
 - **Prior implementation validation:** Alpha-derived pages passed Hub PSNR, dark-recall and tile-MSE gates; default alpha CBZ/EPUB 2/3 output matched Android pixels without loading compression modules. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint.
 - **Measured difference:** In Chromium 156.0.8078.79, original browser PNGs were **90,571–90,765 bytes larger** than Android. HIGH/BALANCED/SMALL reduced the gap to **1,611 bytes (X3)** and **2,028 bytes (X4)**; CBZ/EPUB 2 archive deltas were **1,591/2,024 bytes**. EPUB 3 total size is excluded because its random UUID changes DEFLATE length. Smart compression remains experimental and has no UI control.
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
-- **Unpublished changes:** None. Latest published source commit is `b69e051`.
+- **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
+- **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
+- **Unpublished changes:** Profile-source consolidation, WebKit diagnostic capture and documentation updates are local. Latest published commit is `93e0b9b`.
 
 ## Next implementation steps
 
-1. Publish this validated device-profile matrix.
-2. Diagnose the mobile WebKit `test:webkit` failure; the latest run's log endpoint is blocked, so try a local WebKit run if the browser can be obtained.
-3. Continue companion reliability with local synthetic data; keep connected-device data separate and live operations disabled.
+1. Publish profile-source consolidation and WebKit diagnostic capture, then use the next CI assertion to investigate the mobile failure.
+2. Continue converter settings/writer parity and companion reliability with synthetic local data.
+3. Advance read-only Device Toolkit and backup foundations only where owner-approved identities/layout references are not needed; keep live operations disabled.
 4. Keep production resources, firmware writes, backup restore/recovery and public deployment behind their existing acceptance gates.
 
 ## Blockers and dependencies

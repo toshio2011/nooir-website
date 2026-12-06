@@ -4,7 +4,9 @@ export type DeviceProfile = {
   id: DeviceId;
   name: string;
   platform: string;
-  canvas: string;
+  width: number;
+  height: number;
+  ppi?: number;
   formats: readonly string[];
   confirmedHardware: readonly string[];
   installerStatus: "candidate" | "experimental";
@@ -22,7 +24,8 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     id: "x3",
     name: "XTEINK X3",
     platform: "ESP32-C3",
-    canvas: "528 × 792 px",
+    width: 528,
+    height: 792,
     formats: ["XTC", "XTCH", "EPUB 2", "EPUB 3", "CBZ"],
     confirmedHardware: ["E Ink display", "physical page controls", "tilt gestures with compatible firmware"],
     installerStatus: "candidate",
@@ -33,7 +36,8 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     id: "x4",
     name: "Original XTEINK X4",
     platform: "ESP32-C3",
-    canvas: "480 × 800 px",
+    width: 480,
+    height: 800,
     formats: ["XTC", "XTCH", "EPUB 2", "EPUB 3", "CBZ"],
     confirmedHardware: ["E Ink display", "physical page controls"],
     installerStatus: "candidate",
@@ -44,7 +48,8 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     id: "x4pro",
     name: "XTEINK X4 Pro",
     platform: "ESP32-S3",
-    canvas: "480 × 800 px",
+    width: 480,
+    height: 800,
     formats: ["XTC / XTCH / EPUB 2 / EPUB 3 / CBZ · compatible firmware profile"],
     confirmedHardware: ["E Ink display", "touch input", "frontlight"],
     installerStatus: "experimental",
@@ -55,7 +60,8 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     id: "x4classic",
     name: "XTEINK X4 Classic",
     platform: "ESP32-S3",
-    canvas: "480 × 800 px",
+    width: 480,
+    height: 800,
     formats: ["EPUB 2 / EPUB 3 · stock profile", "XTC / XTCH · experimental CrossPoint profile"],
     confirmedHardware: ["E Ink display", "physical page controls"],
     installerStatus: "experimental",
@@ -66,7 +72,9 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     id: "picco",
     name: "BOOX Picco",
     platform: "ESP32-S3 profile",
-    canvas: "480 × 800 px · 235 PPI",
+    width: 480,
+    height: 800,
+    ppi: 235,
     formats: ["EPUB 2 / EPUB 3 · stock profile", "XTC / XTCH · experimental CrossPoint profile"],
     confirmedHardware: ["E Ink display", "tilt sensor", "function switch"],
     installerStatus: "experimental",
@@ -74,6 +82,10 @@ export const deviceProfiles: readonly DeviceProfile[] = [
     transferNote: "For the stock profile, save EPUB and use BOOX Tiles or supported USB/SD transfer. Experimental CrossPoint transfer is not public.",
   },
 ];
+
+export function deviceCanvasLabel(profile: DeviceProfile): string {
+  return `${profile.width} × ${profile.height} px${profile.ppi ? ` · ${profile.ppi} PPI` : ""}`;
+}
 
 export const releaseFilenameByDevice: Record<DeviceId, string> = {
   x3: "firmware.bin",

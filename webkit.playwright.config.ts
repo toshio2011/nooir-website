@@ -1,9 +1,13 @@
 import { defineConfig } from "@playwright/test";
 
+const ci = process.env.CI === "true";
+
 export default defineConfig({
   testDir: "./e2e-webkit",
   fullyParallel: false,
-  reporter: "list",
+  reporter: ci
+    ? [["github"], ["list"], ["html", { outputFolder: "playwright-report", open: "never" }]]
+    : "list",
   timeout: 20_000,
   use: {
     baseURL: "http://127.0.0.1:4175",
@@ -12,6 +16,7 @@ export default defineConfig({
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true,
+    ...(ci ? { screenshot: "only-on-failure" as const, trace: "retain-on-failure" as const, video: "retain-on-failure" as const } : {}),
   },
   webServer: {
     command: "npm run dev -- --host 0.0.0.0 --port 4175 --strictPort --bypass-lock",

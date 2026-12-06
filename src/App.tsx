@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import ResourceCatalog from "./components/ResourceCatalog";
-import { deviceProfiles } from "./deviceCatalog";
+import { deviceCanvasLabel, deviceProfiles } from "./deviceCatalog";
 import { loadReleaseNotes, type PublicRelease } from "./installer/releases";
 
 const hubRelease = "https://github.com/toshio2011/mihon-nooir/releases/tag/v1.0.22";
@@ -256,7 +256,7 @@ function App() {
                 <thead><tr><th scope="col">Device</th><th scope="col">Profile</th><th scope="col">Hardware capabilities</th><th scope="col">Firmware installer</th><th scope="col">Transfer route</th><th scope="col">Output profile</th></tr></thead>
                 <tbody>{deviceProfiles.map((device) => <tr key={device.id}>
                   <th scope="row">{device.name}</th>
-                  <td>{device.platform}<br /><span className="quiet">{device.canvas}</span></td>
+                  <td>{device.platform}<br /><span className="quiet">{deviceCanvasLabel(device)}</span></td>
                   <td>{device.confirmedHardware.join(" · ")}</td>
                   <td><span className={`maturity maturity-${device.installerStatus}`}>{device.installerStatus === "candidate" ? "Candidate · disabled" : "Experimental · disabled"}</span><br /><span className="quiet">{device.installNote}</span></td>
                   <td>{device.transferNote}</td>

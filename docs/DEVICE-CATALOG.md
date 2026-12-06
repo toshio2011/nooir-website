@@ -2,6 +2,8 @@
 
 Nooir Hub canvas dimensions and format profiles follow MihonNooir v1.0.22, commit b5edb30235bdf7bb431b03434e708ee856158dbb, especially `NooirDeviceProfiles.kt` and `docs/DEVICE_PROFILES.md`. Canvas dimensions describe output geometry; they do not establish panel resolution, stock format compatibility, or firmware install support.
 
+`src/deviceCatalog.ts` is the website's single numeric canvas-profile source. The conversion worker reads these dimensions directly, and UI labels derive their displayed dimensions from the same entries. Android parity tests compile Hub's `NooirDeviceProfiles.kt` and `ExportFormats.kt` and compare profile dimensions and format allowlists; conversion matrices then compare Android page levels with worker output. Do not add separate per-worker device dimensions.
+
 | Device | Hub canvas | Hub output profile | Browser firmware installer | Transfer note |
 |---|---:|---|---|---|
 | XTEINK X3 | 528×792 | XTC, XTCH, EPUB 2/3, CBZ | Candidate, disabled pending first-install and recovery acceptance | Wi-Fi needs compatible Folio Nooir / CrossPoint firmware and its server |

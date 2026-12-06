@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
-import type { DeviceId } from "../deviceCatalog";
+import { deviceCanvasLabel, deviceProfiles, type DeviceId } from "../deviceCatalog";
 import type { GrayMode, XtcFormat, XtcInspection } from "../tools/xtc";
 import { getDemoReaderApi } from "../devices/mockReaderApi";
 import { MockTransfers } from "../devices/MockCompanionPanels";
@@ -54,13 +54,10 @@ function readPanelPrefs(): PanelPrefs {
   } catch { return defaults; }
 }
 
-const deviceLabels: Record<DeviceId, string> = {
-  x3: "XTEINK X3 · 528 × 792",
-  x4: "Original XTEINK X4 · 480 × 800",
-  x4pro: "XTEINK X4 Pro · 480 × 800",
-  x4classic: "XTEINK X4 Classic · stock EPUB profile",
-  picco: "BOOX Picco · stock EPUB profile",
-};
+const deviceLabels = Object.fromEntries(deviceProfiles.map((profile) => [
+  profile.id,
+  `${profile.name} · ${deviceCanvasLabel(profile)}${profile.id === "x4classic" || profile.id === "picco" ? " · stock EPUB profile" : ""}`,
+])) as Record<DeviceId, string>;
 const formats = [
   ["XTC", "XTC · crisp black & white"],
   ["XTCH", "XTCH · 4 gray levels"],
