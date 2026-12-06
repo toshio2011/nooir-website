@@ -484,6 +484,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   const safe = safeName(title);
   const archiveMetadata = {
     title, author: sourceMetadata.author, description: sourceMetadata.description,
+    publisher: sourceMetadata.publisher, rights: sourceMetadata.rights, genres: sourceMetadata.genres,
     series: title, language: sourceMetadata.language ?? "en",
     direction: effectiveMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
   };

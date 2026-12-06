@@ -36,8 +36,8 @@ describe("image-led EPUB import", () => {
   it("reads bounded Dublin Core book metadata locally from the OPF", () => {
     const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
     const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
-    archive["OPS/book.opf"] = text(opf.replace("<manifest>", "<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>  A local title </dc:title><dc:creator>Writer</dc:creator><dc:description>  A   short note </dc:description><dc:language>fi</dc:language></metadata><manifest>"));
-    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A   short note", language: "fi", rightToLeft: true });
+    archive["OPS/book.opf"] = text(opf.replace("<manifest>", "<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>  A local title </dc:title><dc:creator>Writer</dc:creator><dc:description>  A   short note </dc:description><dc:language>fi</dc:language><dc:publisher>Press</dc:publisher><dc:rights>Rights</dc:rights><dc:subject>Drama</dc:subject><dc:subject> Mystery </dc:subject></metadata><manifest>"));
+    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A   short note", language: "fi", publisher: "Press", rights: "Rights", genres: ["Drama", "Mystery"], rightToLeft: true });
   });
 
   it("uses spine direction first, then Hub's RTL language fallback", () => {

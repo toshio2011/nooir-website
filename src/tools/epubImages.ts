@@ -108,7 +108,7 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
 }
 
 export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string; cover?: boolean };
-export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string; rightToLeft?: boolean };
+export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string; publisher?: string; rights?: string; genres?: string[]; rightToLeft?: boolean };
 export type ImageEpubPackage = { pages: EpubImagePage[]; metadata: EpubPackageMetadata };
 
 /** Read only image-led EPUB pages in OPF spine order; never fetch remote assets. */
@@ -139,6 +139,12 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
   const metadata: EpubPackageMetadata = {
     title: metadataField("title", 150), author: metadataField("creator", 90),
     description: metadataField("description", 2000), language: metadataField("language", 35),
+    publisher: metadataField("publisher", 160), rights: metadataField("rights", 512),
+    genres: asList(meta?.subject).map((raw) => {
+      const item = asObject(raw);
+      const value = typeof raw === "string" ? raw : String(item?.["#text"] ?? "");
+      return value.trim().slice(0, 160);
+    }).filter(Boolean).slice(0, 64),
   };
   const declaredDirection = String(spine["@_page-progression-direction"] ?? "").trim().toLowerCase();
   const languageCode = (metadata.language ?? "").trim().toLowerCase().split(/[-_]/, 1)[0];

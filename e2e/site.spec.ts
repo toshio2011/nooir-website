@@ -2090,7 +2090,7 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   const sourceArchive = unzipSync(new Uint8Array(epub));
   const sourcePages = readImagePagesFromEpub(sourceArchive);
   expect(readImagePackageFromEpub(sourceArchive).metadata)
-    .toMatchObject({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", language: "fi", rightToLeft: false });
+    .toMatchObject({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", language: "fi", publisher: "Fixture Press", rights: "Synthetic rights", genres: ["Adventure", "Drama"], rightToLeft: false });
   expect(sourcePages.map(([name]) => name)).toEqual(multiSpineSourcePages.map((page) => page.name));
   expect(readImagePageEntriesFromEpub(sourceArchive).map(({ chapter }) => chapter))
     .toEqual(["Section 1", "Section 2", "Section 2", "Section 3"]);
@@ -2117,8 +2117,10 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   expect(comicInfo).toContain("<Title>Fixture Collection</Title>");
   expect(comicInfo).toContain("<Writer>Fixture Author</Writer>");
   expect(comicInfo).toContain("<Summary>Synthetic metadata only</Summary>");
+  expect(comicInfo).toContain("<Publisher>Fixture Press</Publisher>");
+  expect(comicInfo).toContain("<Genre>Adventure, Drama</Genre>");
   expect(comicInfo).toContain("<LanguageISO>fi</LanguageISO>");
-  expect(JSON.parse(new TextDecoder().decode(archive["nooir-metadata.json"]))).toMatchObject({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", language: "fi" });
+  expect(JSON.parse(new TextDecoder().decode(archive["nooir-metadata.json"]))).toMatchObject({ title: "Fixture Collection", author: "Fixture Author", description: "Synthetic metadata only", publisher: "Fixture Press", rights: "Synthetic rights", genres: ["Adventure", "Drama"], language: "fi" });
   expect(comicInfo).toContain('<Page Image="0" Bookmark="Section 1"/>');
   expect(comicInfo).toContain('<Page Image="1" Bookmark="Section 2"/>');
   expect(comicInfo).toContain('<Page Image="5" Bookmark="Section 3"/>');
@@ -2197,6 +2199,10 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
     expect(outputOpf).toContain("<dc:creator>Fixture Author</dc:creator>");
     expect(outputOpf).toContain("<dc:description>Synthetic metadata only</dc:description>");
     expect(outputOpf).toContain("<dc:language>fi</dc:language>");
+    expect(outputOpf).toContain("<dc:publisher>Fixture Press</dc:publisher>");
+    if (format === "EPUB3") expect(outputOpf).toContain("<dc:rights>Synthetic rights</dc:rights>");
+    else expect(outputOpf).not.toContain("<dc:rights>");
+    expect(outputOpf).toContain("<dc:subject>Adventure</dc:subject><dc:subject>Drama</dc:subject>");
     const inspected = await page.evaluate(async (pngs) => Promise.all(pngs.map(async (base64) => {
       const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
       const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
