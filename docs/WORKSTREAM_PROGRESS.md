@@ -16,7 +16,7 @@
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
 - **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
-- **Unpublished changes:** Profile-source consolidation, WebKit diagnostic capture and documentation updates are local. Latest published commit is `93e0b9b`.
+- **Unpublished changes:** None. Latest published commit is `c045061`.
 
 ## Next implementation steps
 
