@@ -1836,6 +1836,26 @@ test("compression-only preserves archive members byte-for-byte", async ({ page }
   expect([...expanded["assets/readme.bin"]!]).toEqual([...original]);
 });
 
+test("compression-only preserves synthetic CBZ pages and metadata byte-for-byte", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("COMPRESS");
+  const original = {
+    "pages/p00001.png": new Uint8Array(await readFile(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url))),
+    "ComicInfo.xml": Buffer.from("<ComicInfo><Title>Synthetic</Title><Page Image=\"0\"/></ComicInfo>", "utf8"),
+    "nooir-metadata.json": Buffer.from('{"title":"Synthetic","tags":["fixture"]}', "utf8"),
+  };
+  const archive = zipSync(original, { level: 0 });
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic.cbz", mimeType: "application/vnd.comicbook+zip", buffer: Buffer.from(archive) });
+  const waitDownload = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await waitDownload;
+  expect(download.suggestedFilename()).toBe("synthetic_compressed.cbz");
+  const path = await download.path();
+  const expanded = unzipSync(new Uint8Array(await readFile(path!)));
+  expect(Object.keys(expanded)).toEqual(Object.keys(original));
+  for (const [name, bytes] of Object.entries(original)) expect([...expanded[name]!]).toEqual([...bytes]);
+});
+
 test("compression-only rejects a loose image instead of wrapping it in a ZIP", async ({ page }) => {
   await openTools(page);
   await page.getByLabel("Output format").selectOption("COMPRESS");
