@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 01:31 UTC
+- **Updated:** 2026-12-06 01:42 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Expanding experimental worker compression parity across source classes
 
@@ -16,18 +16,19 @@
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
 - **Profile source consolidation:** Removed the worker's duplicate dimensions; worker rendering and all displayed dimension labels now use `deviceCatalog.ts`, pinned to Hub geometry and allowlists. The validated 28-case Android-backed matrix is unchanged. Local validation: Vitest **135/135**, build passed, profile conversion **1/1**, profile/settings workflow **1/1**.
 - **WebKit diagnostics:** CI reporter now emits GitHub test annotations and list output; CI captures failure-only screenshots, traces and video in addition to the HTML report artifact. Config loading succeeded and lists **7** WebKit tests. No layout changes were made without a failing assertion.
-- **Unpublished changes:** None. Latest published commit is `c045061`.
+- **WebKit failure narrowed:** Run [47593539028](https://github.com/toshio2011/nooir-website/actions/runs/47593539028) identifies the two failed cases: profile-sized CBZ and EPUB worker tests. Both lose the page evaluation context; the other **5/7** tests pass. The artifact exists but its download API returns HTTP 403. A local Chromium replay also surfaces a worker error without details, so this remains unresolved.
+- **Unpublished changes:** WebKit diagnostic evidence and report update are local. Latest published commit is `9d42d76`.
 
 ## Next implementation steps
 
-1. Publish profile-source consolidation and WebKit diagnostic capture, then use the next CI assertion to investigate the mobile failure.
-2. Continue converter settings/writer parity and companion reliability with synthetic local data.
+1. Publish the surfaced WebKit failures, then investigate worker/page lifecycle when diagnostic artifacts can be retrieved; keep layout unchanged pending evidence.
+2. Continue Android-backed renderer settings/writer parity and companion reliability with synthetic local data.
 3. Advance read-only Device Toolkit and backup foundations only where owner-approved identities/layout references are not needed; keep live operations disabled.
 4. Keep production resources, firmware writes, backup restore/recovery and public deployment behind their existing acceptance gates.
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47591475682](https://github.com/toshio2011/nooir-website/actions/runs/47591475682) completed with `Run mobile WebKit checks` failed; later row, PWA and Android candidate-parity steps were skipped. The job API confirms the failed step; GitHub's log endpoint returns HTTP 403, leaving the failing assertion unknown.
+- GitHub Actions run [47593539028](https://github.com/toshio2011/nooir-website/actions/runs/47593539028) failed two worker conversion E2E cases after the mobile viewport check; **5/7** tests passed. GitHub provides assertion names and context-destroyed errors through annotations, but its artifact and log download endpoints return HTTP 403.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
