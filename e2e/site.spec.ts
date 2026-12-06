@@ -806,6 +806,44 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
               }
               results.push({ quality, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta, meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)), firstMismatches });
             }
+            const sourceCanvas = new OffscreenCanvas(sourceBitmap.width, sourceBitmap.height);
+            const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true })!;
+            sourceContext.drawImage(sourceBitmap, 0, 0);
+            const sourcePixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
+            for (const convention of ["pixel-center", "pixel-edge"] as const) {
+              let rgbPixelsDiffer = 0, grayPixelsDiffer = 0, maxGrayDelta = 0, sumGrayDelta = 0;
+              const firstMismatches: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
+              for (let py = y; py < y + drawHeight; py++) for (let px = x; px < x + drawWidth; px++) {
+                const offsetX = px - x + (convention === "pixel-center" ? 0.5 : 0);
+                const offsetY = py - y + (convention === "pixel-center" ? 0.5 : 0);
+                const sx = Math.max(left, Math.min(right - 1, left + offsetX * (right - left) / drawWidth - (convention === "pixel-center" ? 0.5 : 0)));
+                const sy = Math.max(top, Math.min(bottom - 1, top + offsetY * (bottom - top) / drawHeight - (convention === "pixel-center" ? 0.5 : 0)));
+                const x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(right - 1, x0 + 1), y1 = Math.min(bottom - 1, y0 + 1);
+                const fx = sx - x0, fy = sy - y0, at = (py * viewWidth + px) * 4;
+                const actual = [0, 1, 2].map((channel) => {
+                  const p00 = (y0 * sourceBitmap.width + x0) * 4 + channel;
+                  const p10 = (y0 * sourceBitmap.width + x1) * 4 + channel;
+                  const p01 = (y1 * sourceBitmap.width + x0) * 4 + channel;
+                  const p11 = (y1 * sourceBitmap.width + x1) * 4 + channel;
+                  return Math.round((sourcePixels[p00]! * (1 - fx) + sourcePixels[p10]! * fx) * (1 - fy) +
+                    (sourcePixels[p01]! * (1 - fx) + sourcePixels[p11]! * fx) * fy);
+                });
+                const expectedGray = Math.trunc((expectedPixels[at]! * 299 + expectedPixels[at + 1]! * 587 + expectedPixels[at + 2]! * 114) / 1000);
+                const actualGray = Math.trunc((actual[0]! * 299 + actual[1]! * 587 + actual[2]! * 114) / 1000);
+                const delta = Math.abs(expectedGray - actualGray);
+                if (actual.some((value, channel) => value !== expectedPixels[at + channel])) rgbPixelsDiffer++;
+                if (delta) grayPixelsDiffer++;
+                if (delta && firstMismatches.length < 5) firstMismatches.push({
+                  x: px, y: py,
+                  expected: Array.from(expectedPixels.subarray(at, at + 3)), actual,
+                });
+                maxGrayDelta = Math.max(maxGrayDelta, delta); sumGrayDelta += delta;
+              }
+              results.push({
+                quality: `software-${convention}`, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta,
+                meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)), firstMismatches,
+              });
+            }
             sourceBitmap.close(); referenceBitmap.close();
             return results;
           }, { source, androidRender, frame });
