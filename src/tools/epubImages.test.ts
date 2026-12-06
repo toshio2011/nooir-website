@@ -117,4 +117,10 @@ describe("image-led EPUB import", () => {
       .toThrow(/unsupported XML declarations/i);
     expect(() => readImagePagesFromEpub({})).toThrow(/valid EPUB package/i);
   });
+
+  it("rejects encrypted EPUBs without trying to decode protected resources", () => {
+    const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
+    archive["META-INF/encryption.xml"] = text("<encryption xmlns='urn:oasis:names:tc:opendocument:xmlns:container'/>");
+    expect(() => readImagePackageFromEpub(archive)).toThrow(/encrypted EPUB resources are not supported; no DRM bypass/i);
+  });
 });

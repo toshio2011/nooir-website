@@ -117,6 +117,7 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
   if (!mime || new TextDecoder().decode(mime) !== "application/epub+zip") throw new Error("The ZIP is not a valid EPUB package.");
   const containerBytes = files["META-INF/container.xml"];
   if (!containerBytes) throw new Error("EPUB package is missing META-INF/container.xml.");
+  if (files["META-INF/encryption.xml"]) throw new Error("Encrypted EPUB resources are not supported; no DRM bypass is attempted.");
   const container = parseXml(containerBytes, "EPUB container");
   const rootfile = asObject(asObject(asObject(container.container)?.rootfiles)?.rootfile);
   const opfPath = String(rootfile?.["@_full-path"] ?? "");
