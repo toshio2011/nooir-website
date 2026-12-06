@@ -632,7 +632,7 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
 });
 
-test("mobile orientation setting exports the Android landscape X4 golden", async ({ page }) => {
+test("mobile orientation setting exports the Android landscape X3 and X4 goldens", async ({ page }) => {
   test.setTimeout(45_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await openTools(page);
@@ -653,13 +653,44 @@ test("mobile orientation setting exports the Android landscape X4 golden", async
   await expect(x3Settings.getByLabel("Page orientation")).toHaveValue("LANDSCAPE");
   await expect(x3Settings.getByLabel("Page orientation").locator("option[value=LANDSCAPE]")).toBeEnabled();
   await x3Settings.getByRole("button", { name: "Done" }).click();
+  const source = await readFile(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  await page.locator("#converter-format").selectOption("CBZ");
+  await page.locator("#converter-title").fill("landscape-x3-golden");
+  await page.locator("#converter-files").setInputFiles({ name: "line-art-x3.png", mimeType: "image/png", buffer: source });
+  await page.getByRole("button", { name: "Convert next item" }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Converted file is ready" })).toBeVisible({ timeout: 15_000 });
+  const x3DownloadWait = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Save converted file" }).click();
+  const x3Download = await x3DownloadWait;
+  expect(x3Download.suggestedFilename()).toBe("landscape-x3-golden.cbz");
+  const x3Archive = unzipSync(new Uint8Array(await readFile((await x3Download.path())!)));
+  const x3Image = x3Archive["pages/p00001.png"]!;
+  const expectedX3 = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-page-levels-line-art-528x792-landscape-v1.bin", import.meta.url)));
+  const x3Pixels = await page.evaluate(async ({ pngBase64, levelsBase64 }) => {
+    const png = Uint8Array.from(atob(pngBase64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([png], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d");
+      if (!context) throw new Error("Could not inspect X3 landscape output.");
+      context.drawImage(bitmap, 0, 0);
+      const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const levels = Uint8Array.from(atob(levelsBase64), (character) => character.charCodeAt(0));
+      let differingPixels = 0;
+      for (let index = 0; index < levels.length; index++) {
+        const gray = levels[index]! * 85, offset = index * 4;
+        if (rgba[offset] !== gray || rgba[offset + 1] !== gray || rgba[offset + 2] !== gray || rgba[offset + 3] !== 255) differingPixels++;
+      }
+      return { width: bitmap.width, height: bitmap.height, differingPixels };
+    } finally { bitmap.close(); }
+  }, { pngBase64: Buffer.from(x3Image).toString("base64"), levelsBase64: Buffer.from(expectedX3).toString("base64") });
+  expect(x3Pixels).toEqual({ width: 528, height: 792, differingPixels: 0 });
   await page.locator("#converter-device").selectOption("x4");
+  await page.locator("#converter-format").selectOption("XTCH");
   await page.locator("button.mobile-settings-launch").click();
   const x4Settings = page.getByRole("dialog", { name: "Conversion settings" });
   await x4Settings.locator("details").first().locator("summary").click();
   await x4Settings.getByLabel("Page orientation").selectOption("LANDSCAPE");
   await x4Settings.getByRole("button", { name: "Done" }).click();
-  const source = await readFile(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
   await page.locator("#converter-title").fill("landscape-x4-golden");
   await page.locator("#converter-files").setInputFiles({ name: "line-art.png", mimeType: "image/png", buffer: source });
   await page.getByRole("button", { name: "Convert next item" }).click();
