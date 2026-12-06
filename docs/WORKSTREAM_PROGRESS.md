@@ -1,30 +1,29 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 00:34 UTC
+- **Updated:** 2026-12-06 00:40 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Measuring worker output parity across platform codecs
+- **Phase:** Measuring experimental worker compression parity across platform codecs
 
 ## Current checkpoint
 
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
-- **Completed locally:** The internal worker path runs Hub compression selection for CBZ, EPUB 2 and EPUB 3. Single-page Android X3/X4 fixtures cover all four modes across all formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH modes (12 cases), with source order and page pixels checked against Android levels. A pinned Chromium size report now measures Android/Chromium byte deltas. The UI remains on `ORIGINAL`; no smart-compression control is exposed.
-- **Validation:** Full `e2e/smart-compression.spec.ts` passed **5/5**; strict Android/Robolectric parity passed **14/14** without golden updates. The updated worker size-snapshot check passed **1/1** in update and strict modes. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint; this follow-up changes tests and synthetic fixtures only.
-- **Unpublished changes:** The measurement/test follow-up is in progress on top of local commit `9243106`. Remote publication status is being rechecked through the configured Git transport.
-- **Evidence:** Synthetic fixtures and results are documented in [TESTING.md](TESTING.md). This checkpoint is non-visual; no new screenshot was needed.
+- **Completed/published:** Commit `1cfefe5` is pushed. The internal worker uses Hub compression selection for CBZ, EPUB 2 and EPUB 3. One-page Android X3/X4 fixtures cover four modes and three formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH (12 cases), with page order and decoded levels checked against Android.
+- **Validation:** Full `e2e/smart-compression.spec.ts` passed **5/5**; strict Android/Robolectric parity **14/14**; focused Chromium byte-snapshot check **1/1** in update and strict modes. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint. No production code changed in the fixture/measurement follow-ups.
+- **Measured difference:** In Chromium 156.0.8078.79, original browser PNGs were **90,571–90,765 bytes larger** than Android. HIGH/BALANCED/SMALL reduced the gap to **1,611 bytes (X3)** and **2,028 bytes (X4)**; CBZ/EPUB 2 archive deltas were **1,591/2,024 bytes**. EPUB 3 total size is excluded because its random UUID changes DEFLATE length. Smart compression remains experimental and has no UI control.
+- **Unpublished changes:** None. Commit `1cfefe5` and this report are pushed to the assigned branch.
 
 ## Next implementation steps
 
-1. Extend the pinned byte-delta measurements to additional source images and device profiles; compare WebKit codecs when the browser runtime is available. Keep the control disabled until output and reader gates pass.
-2. Continue Android inner-panel recovery/settings parity and mobile interruption/PWA validation without repeating already-passing cases.
+1. Exercise the worker compression path on more Android raster inputs, including alpha and line-art cases, and broaden profile coverage.
+2. Compare WebKit codec behavior after the browser download environment change is published; continue the existing Android recovery/settings parity work.
 3. Continue companion reliability with local synthetic data; keep connected-device data separate and live operations disabled.
-4. Keep resource publication, firmware writes, backup restore/recovery and public deployment gated by their accepted contracts and device-specific validation.
+4. Keep production resources, firmware writes, backup restore/recovery and public deployment behind their existing acceptance gates.
 
 ## Blockers and dependencies
 
-- The existing WebKit inner-recovery export discrepancy is **86,990/384,000** quantized pixels; a diagnostic awaits an authenticated CI rerun. Local WebKit download returned HTTP 403. Physical iPhone validation is unavailable.
-- Native GitHub read access works through the environment proxy. A read check does not prove push permission; the current local commits still need a non-mutating push-permission check before publication.
-- The Cloud environment exposes SSH only and no HTTP preview port. A private phone preview still needs port **5173**.
-- Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending. Independent converter work continues.
+- Local WebKit is unavailable. Playwright's dry run identified `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`; a restricted-network environment draft adding these domains was saved and requires publication. WebKit parity is not claimed.
+- The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
+- Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
 - No physical device, firmware write, recovery, production resource delivery or public deployment occurred.
 
-**Approval decisions:** none for ongoing local synthetic work. Owner action is required to configure reviewed GitHub write access and a private HTTP preview if remote publication or phone preview is needed.
+**Approval decisions:** none for local synthetic work. The owner must publish the saved environment draft for WebKit downloads and add an HTTP portal if a private phone preview is still required.
