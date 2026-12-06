@@ -103,6 +103,44 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-book-xtch-x4-v1.bin", book)
     }
 
+    @Test fun invertedSourcePageHasAndroidX3AndX4LevelGoldens() {
+        val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
+        val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory failed to decode the synthetic source")
+        val invertedBytes = try {
+            val pixels = IntArray(decoded.width * decoded.height)
+            decoded.getPixels(pixels, 0, decoded.width, 0, 0, decoded.width, decoded.height)
+            for (index in pixels.indices) {
+                val color = pixels[index]
+                pixels[index] = (Color.alpha(color) shl 24) or
+                    ((255 - Color.red(color)) shl 16) or
+                    ((255 - Color.green(color)) shl 8) or
+                    (255 - Color.blue(color))
+            }
+            val inverted = Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888)
+            try {
+                inverted.setPixels(pixels, 0, decoded.width, 0, 0, decoded.width, decoded.height)
+                ByteArrayOutputStream().use { stream ->
+                    check(inverted.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                    stream.toByteArray()
+                }
+            } finally { inverted.recycle() }
+        } finally { decoded.recycle() }
+        saveOrCompare("hub-render-source-inverted-v1.png", invertedBytes)
+
+        val uri = Uri.parse("content://nooir.test/hub-render-source-inverted-v1.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(invertedBytes) }
+        val pageSource = AndroidPageSource(RuntimeEnvironment.getApplication())
+        for ((device, width, height) in listOf(
+            Triple("x3", 528, 792),
+            Triple("x4", 480, 800),
+        )) {
+            val page = pageSource.pages(listOf(uri), width, height, 2, MangaConversionOptions()).single()
+            saveOrCompare("hub-android-page-levels-xtch-${device}-inverted-v1.bin", page.levels)
+        }
+    }
+
     @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         val uri = Uri.parse("content://nooir.test/hub-render-source-v1.png")

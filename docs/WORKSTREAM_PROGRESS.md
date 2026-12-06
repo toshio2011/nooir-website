@@ -1,15 +1,15 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 00:20 UTC
+- **Updated:** 2026-12-06 00:28 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Hub compression worker parity remains experimental
 
 ## Current checkpoint
 
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
-- **Completed locally:** The internal worker path now runs Hub compression selection for CBZ, EPUB 2 and EPUB 3. Synthetic Android X3/X4 raster goldens cover all four modes across all three formats (24 cases). The product UI remains on `ORIGINAL`; no smart-compression control is exposed.
-- **Validation:** Focused Chromium worker E2E **1/1** across the 24 cases; strict Android/Robolectric parity **13/13** without golden updates; Vitest **135/135 across 22 files**; production build passed. Listed outputs preserve Android page pixels and non-image metadata; optimized modes reduce browser PNG size on these fixtures. Browser and Android PNG bytes and whole-archive bytes remain different.
-- **Unpublished changes:** Implementation/test/golden checkpoint `cfc2714` is committed locally and unpushed. Remote publication is blocked by unavailable valid GitHub write credentials.
+- **Completed locally:** The internal worker path runs Hub compression selection for CBZ, EPUB 2 and EPUB 3. Single-page Android X3/X4 fixtures cover all four modes across all formats (24 cases); two-page worker exports now cover both profiles, all three formats and ORIGINAL/HIGH modes (12 cases), with source order and each page checked against Android levels. The UI remains on `ORIGINAL`; no smart-compression control is exposed.
+- **Validation:** Full `e2e/smart-compression.spec.ts` passed **5/5**; strict Android/Robolectric parity passed **14/14** without golden updates. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint; this follow-up only changes tests and synthetic fixtures. Optimized modes reduce browser PNG size on the checked fixtures. Browser and Android PNG bytes and whole-archive bytes remain different.
+- **Unpublished changes:** Follow-up source/test/golden checkpoint is in progress on top of local commit `cfc2714`. Remote publication remains blocked by unavailable valid GitHub write credentials.
 - **Evidence:** Synthetic fixtures and results are documented in [TESTING.md](TESTING.md). This checkpoint is non-visual; no new screenshot was needed.
 
 ## Next implementation steps

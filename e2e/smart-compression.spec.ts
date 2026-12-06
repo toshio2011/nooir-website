@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { expect, test } from "@playwright/test";
-import { unzipSync } from "fflate";
+import { expect, test, type Page } from "@playwright/test";
+import { unzipSync, zipSync } from "fflate";
 import type * as Compression from "../src/tools/smartCompression";
 
 type CandidateGolden = {
@@ -43,6 +43,36 @@ const candidateGroups = [
   });
   return { directory, golden, fixtures };
 });
+
+async function compareAndroidPagePixels(
+  page: Page,
+  encodedPage: Uint8Array,
+  androidLevels: Uint8Array,
+  imageType: "PNG" | "JPEG",
+) {
+  return page.evaluate(async ({ pageBase64, levelsBase64, imageType }) => {
+    const pageBytes = Uint8Array.from(atob(pageBase64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([pageBytes], { type: imageType === "JPEG" ? "image/jpeg" : "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Worker compression output could not be decoded.");
+      context.drawImage(bitmap, 0, 0);
+      const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      const levels = Uint8Array.from(atob(levelsBase64), (character) => character.charCodeAt(0));
+      let differingPixels = 0;
+      for (let i = 0; i < levels.length; i++) {
+        const gray = levels[i]! * 85, offset = i * 4;
+        if (rgba[offset] !== gray || rgba[offset + 1] !== gray || rgba[offset + 2] !== gray || rgba[offset + 3] !== 255) differingPixels++;
+      }
+      return { width: canvas.width, height: canvas.height, differingPixels };
+    } finally { bitmap.close(); }
+  }, {
+    pageBase64: Buffer.from(encodedPage).toString("base64"),
+    levelsBase64: Buffer.from(androidLevels).toString("base64"),
+    imageType,
+  });
+}
 const browserArchiveGoldenPath = new URL("../tests/fixtures/hub-smart-compression-chromium-archives-v1.json", import.meta.url);
 const updateBrowserArchiveGolden = process.env.UPDATE_HUB_COMPRESSION_BROWSER_GOLDENS === "true";
 const browserArchiveGolden = updateBrowserArchiveGolden ? null : JSON.parse(readFileSync(browserArchiveGoldenPath, "utf8")) as {
@@ -451,24 +481,7 @@ test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", as
     const imageEntry = entries.find(({ name }) => name.endsWith("p00001.png") || name.endsWith("p00001.jpg"))!;
     expect(imageEntry.name.endsWith(expected.imageType === "JPEG" ? ".jpg" : ".png")).toBe(true);
     const imageBytes = unzipSync(new Uint8Array(archiveBytes))[imageEntry.name]!;
-    const pixelComparison = await page.evaluate(async ({ pageBase64, levelsBase64, imageType }) => {
-      const pageBytes = Uint8Array.from(atob(pageBase64), (character) => character.charCodeAt(0));
-      const bitmap = await createImageBitmap(new Blob([pageBytes], { type: imageType === "JPEG" ? "image/jpeg" : "image/png" }));
-      try {
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        if (!context) throw new Error("Worker compression output could not be decoded.");
-        context.drawImage(bitmap, 0, 0);
-        const rgba = context.getImageData(0, 0, canvas.width, canvas.height).data;
-        const levels = Uint8Array.from(atob(levelsBase64), (character) => character.charCodeAt(0));
-        let differingPixels = 0;
-        for (let i = 0; i < levels.length; i++) {
-          const gray = levels[i]! * 85, offset = i * 4;
-          if (rgba[offset] !== gray || rgba[offset + 1] !== gray || rgba[offset + 2] !== gray || rgba[offset + 3] !== 255) differingPixels++;
-        }
-        return { width: canvas.width, height: canvas.height, differingPixels };
-      } finally { bitmap.close(); }
-    }, { pageBase64: Buffer.from(imageBytes).toString("base64"), levelsBase64: androidLevels.toString("base64"), imageType: expected.imageType });
+    const pixelComparison = await compareAndroidPagePixels(page, imageBytes, androidLevels, expected.imageType);
     expect(pixelComparison).toEqual({ width: golden.width, height: golden.height, differingPixels: 0 });
     if (mode === "ORIGINAL") {
       originalBrowserPngBytes = imageEntry.byteLength;
@@ -477,5 +490,67 @@ test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", as
     expect(imageEntry.byteLength, mode + " reduces the browser-generated page image").toBeLessThan(originalBrowserPngBytes);
     }
   }
+  }
+});
+
+test("multi-page worker compression keeps Android page order in all archive writers", async ({ page }) => {
+  await page.goto("/");
+  const firstPage = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
+  const secondPage = readFileSync(new URL("../tests/fixtures/hub-render-source-inverted-v1.png", import.meta.url));
+  const sourceArchive = zipSync({ "001-original.png": firstPage, "002-inverted.png": secondPage }, { level: 0 });
+  for (const profile of [
+    { device: "x4", width: 480, height: 800, levelsFiles: ["hub-android-page-levels-xtch-x4-v1.bin", "hub-android-page-levels-xtch-x4-inverted-v1.bin"] },
+    { device: "x3", width: 528, height: 792, levelsFiles: ["hub-android-page-levels-xtch-x3-v1.bin", "hub-android-page-levels-xtch-x3-inverted-v1.bin"] },
+  ]) {
+    const androidPages = profile.levelsFiles.map((file) => readFileSync(new URL("../tests/fixtures/" + file, import.meta.url)));
+    for (const mode of ["ORIGINAL", "HIGH"] as const) {
+      const formats = ["CBZ", "EPUB2", "EPUB3"] as const;
+      for (const format of formats) {
+        const result = await page.evaluate(async ({ archiveBase64, compressionMode, device, format }) => {
+          const archive = Uint8Array.from(atob(archiveBase64), (character) => character.charCodeAt(0));
+          const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+          try {
+            const response = await new Promise<{ type: string; bytes?: ArrayBuffer; details?: { format: string; pageCount: number; width: number; height: number }; message?: string }>((resolve, reject) => {
+              const timeout = window.setTimeout(() => reject(new Error("Multi-page worker timed out.")), 30_000);
+              worker.onmessage = (event: MessageEvent) => {
+                if (event.data.type === "progress") return;
+                window.clearTimeout(timeout);
+                resolve(event.data);
+              };
+              worker.onerror = (event) => {
+                window.clearTimeout(timeout);
+                reject(new Error(event.message));
+              };
+              worker.postMessage({
+                id: "android-multipage-" + device + "-" + compressionMode + "-" + format,
+                action: "convert",
+                file: new File([archive], "synthetic-pages.cbz", { type: "application/vnd.comicbook+zip" }),
+                device, format, title: "Synthetic multipage parity",
+                dither: true, renderAlgorithm: "LEGACY", compressionMode,
+              });
+            });
+            if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a converted archive.");
+            return {
+              archiveBase64: btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join("")),
+              details: response.details,
+            };
+          } finally { worker.terminate(); }
+        }, { archiveBase64: Buffer.from(sourceArchive).toString("base64"), compressionMode: mode, device: profile.device, format });
+
+        expect(result.details).toMatchObject({ format, pageCount: 2, width: profile.width, height: profile.height });
+        const output = unzipSync(Buffer.from(result.archiveBase64, "base64"));
+        const outputPages = Object.entries(output)
+          .filter(([name]) => /p\d{5}\.(?:png|jpg)$/i.test(name))
+          .sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true }));
+        expect(outputPages).toHaveLength(2);
+        expect(outputPages.map(([name]) => name.match(/p(\d{5})\./)?.[1])).toEqual(["00001", "00002"]);
+        for (let index = 0; index < outputPages.length; index++) {
+          const [name, bytes] = outputPages[index]!;
+          const imageType = name.endsWith(".jpg") ? "JPEG" : "PNG";
+          const comparison = await compareAndroidPagePixels(page, bytes, androidPages[index]!, imageType);
+          expect(comparison).toEqual({ width: profile.width, height: profile.height, differingPixels: 0 });
+        }
+      }
+    }
   }
 });
