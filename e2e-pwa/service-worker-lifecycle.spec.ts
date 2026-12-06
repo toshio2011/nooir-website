@@ -12,6 +12,7 @@ test("same-origin service worker update installs a waiting version without displ
         self.addEventListener("install", (event) => { if (VERSION === "v1") event.waitUntil(self.skipWaiting()); });
         self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
         self.addEventListener("message", (event) => {
+          if (event.data?.type === "NOOIR_ACTIVATE_UPDATE") event.waitUntil(self.skipWaiting());
           if (event.data === "VERSION" && event.ports[0]) event.ports[0].postMessage(VERSION);
         });
       `);
@@ -36,11 +37,10 @@ test("same-origin service worker update installs a waiting version without displ
       if (!navigator.serviceWorker.controller) {
         await new Promise<void>((resolve) => navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), { once: true }));
       }
-      (window as Window & { __nooirLifecycleRegistration?: ServiceWorkerRegistration }).__nooirLifecycleRegistration = registration;
     });
 
     const readVersion = (worker: "active" | "waiting" | "controller") => page.evaluate(async (which) => {
-      const registration = (window as Window & { __nooirLifecycleRegistration?: ServiceWorkerRegistration }).__nooirLifecycleRegistration;
+      const registration = await navigator.serviceWorker.getRegistration();
       const target = which === "controller" ? navigator.serviceWorker.controller : registration?.[which];
       if (!target) return null;
       const channel = new MessageChannel();
@@ -57,12 +57,27 @@ test("same-origin service worker update installs a waiting version without displ
     await expect.poll(() => readVersion("controller")).toBe("v1");
     version = "v2";
     await page.evaluate(async () => {
-      const registration = (window as Window & { __nooirLifecycleRegistration?: ServiceWorkerRegistration }).__nooirLifecycleRegistration!;
-      await registration.update();
+      const registration = await navigator.serviceWorker.getRegistration();
+      await registration?.update();
     });
     await expect.poll(() => readVersion("waiting")).toBe("v2");
     expect(await readVersion("active")).toBe("v1");
     expect(await readVersion("controller")).toBe("v1");
+    await page.evaluate(() => {
+      sessionStorage.removeItem("nooir-activation-reloaded");
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        sessionStorage.setItem("nooir-activation-reloaded", "yes");
+      }, { once: true });
+    });
+    await page.evaluate(async () => {
+      const registration = await navigator.serviceWorker.getRegistration();
+      registration?.waiting?.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" });
+    });
+    await expect.poll(() => readVersion("active")).toBe("v2");
+    await expect.poll(() => readVersion("controller")).toBe("v2");
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("nooir-activation-reloaded"))).toBe("yes");
+    await page.reload();
+    await expect.poll(() => readVersion("controller")).toBe("v2");
   } finally {
     await page.goto("about:blank");
     await new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));

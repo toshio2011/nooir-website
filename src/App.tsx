@@ -11,6 +11,7 @@ const DeviceWorkspace = lazy(() => import("./components/DeviceWorkspace"));
 
 function PwaUpdateNotice() {
   const waitingRef = useRef<ServiceWorker | null>(null);
+  const updatingRef = useRef(false);
   const [available, setAvailable] = useState(false);
   const [updating, setUpdating] = useState(false);
 
@@ -21,21 +22,20 @@ function PwaUpdateNotice() {
       waitingRef.current = worker;
       setAvailable(true);
     };
-    const onControllerChange = () => {
-      if (updating) window.location.reload();
-    };
+    const onControllerChange = () => { if (updatingRef.current) window.location.reload(); };
     window.addEventListener("nooir-update-ready", onReady);
     navigator.serviceWorker?.addEventListener("controllerchange", onControllerChange);
     return () => {
       window.removeEventListener("nooir-update-ready", onReady);
       navigator.serviceWorker?.removeEventListener("controllerchange", onControllerChange);
     };
-  }, [updating]);
+  }, []);
 
   if (!available) return null;
   return <aside className="pwa-update-notice" role="region" aria-label="Nooir update available">
     <div role="status" aria-live="polite"><strong>A Nooir update is ready.</strong><span>Save your work first. Reloading ends any conversion currently running in this tab.</span></div>
     <button className="button button-secondary" type="button" disabled={updating} onClick={() => {
+      updatingRef.current = true;
       setUpdating(true);
       waitingRef.current?.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" });
     }}>{updating ? "Updating…" : "Reload to update"}</button>
