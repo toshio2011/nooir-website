@@ -91,16 +91,21 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install npm dependencies
+        id: npm_dependencies
+        run: npm ci
       - name: Install supported WebKit browser
+        id: webkit_browser
         run: npx playwright install --with-deps webkit
       - name: Run mobile WebKit checks
         run: npm run test:webkit
       - name: Run mobile row conversion in WebKit
         run: npm run test:webkit:tools -- --grep "mobile row settings export Android-matched" --reporter=github,list
       - name: Run offline PWA checks in WebKit
+        if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
         run: npm run test:pwa:webkit
       - name: Run Android candidate parity in WebKit
+        if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
         run: npm run test:webkit-smart-compression
       - name: Archive Playwright diagnostics
         if: always()
