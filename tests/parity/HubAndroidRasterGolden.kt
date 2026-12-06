@@ -44,6 +44,27 @@ class HubAndroidRasterGolden {
         .apply { mkdirs() }
     private val updateGoldens = System.getProperty("nooir.updateGoldens") == "true"
 
+    @Test fun sourceFixtureDecodeHashesPinAndroidBitmapFactoryPixels() {
+        val sources = listOf(
+            "hub-render-source-v1.png",
+            "hub-inner-recovery-source-v1.png",
+            "hub-panel-grid-v1.png",
+            "hub-panel-grid-large-v1.png",
+        )
+        val rows = sources.map { name ->
+            val bytes = File(fixtures, name).readBytes()
+            val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                ?: error("Android BitmapFactory failed to decode $name")
+            try {
+                val rgba = bitmapRgba(bitmap)
+                """{"name":"$name","width":${bitmap.width},"height":${bitmap.height},"rgbaSha256":"${sha256(rgba)}"}"""
+            } finally { bitmap.recycle() }
+        }
+        val json = """{"androidRuntime":"API 35 Android BitmapFactory","sources":[${rows.joinToString(",")}]}
+"""
+        saveOrCompare("hub-android-source-decode-goldens-v1.json", json.toByteArray())
+    }
+
     private data class WriterParityCase(
         val id: String,
         val source: String,
@@ -780,4 +801,19 @@ class HubAndroidRasterGolden {
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")
         .digest(bytes).joinToString("") { "%02x".format(it) }
+
+    private fun bitmapRgba(bitmap: Bitmap): ByteArray {
+        val argb = IntArray(bitmap.width * bitmap.height)
+        bitmap.getPixels(argb, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        val rgba = ByteArray(argb.size * 4)
+        for (index in argb.indices) {
+            val color = argb[index]
+            val offset = index * 4
+            rgba[offset] = Color.red(color).toByte()
+            rgba[offset + 1] = Color.green(color).toByte()
+            rgba[offset + 2] = Color.blue(color).toByte()
+            rgba[offset + 3] = Color.alpha(color).toByte()
+        }
+        return rgba
+    }
 }

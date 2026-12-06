@@ -609,6 +609,34 @@ test("X4 worker CBZ page pixels match the Android quantized raster golden", asyn
   expect(createHash("sha256").update(browserPage).digest("hex")).toMatch(/^[a-f0-9]{64}$/);
 });
 
+test("browser decoded source pixels match Android BitmapFactory for conversion fixtures", async ({ page }) => {
+  await page.goto("/");
+  const reference = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-android-source-decode-goldens-v1.json", import.meta.url), "utf8")) as {
+    androidRuntime: string;
+    sources: Array<{ name: string; width: number; height: number; rgbaSha256: string }>;
+  };
+  const observed = await page.evaluate(async (sources) => {
+    const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const results: Array<{ name: string; width: number; height: number; rgbaSha256: string }> = [];
+    for (const source of sources) {
+      const bitmap = await createImageBitmap(new Blob([decode(source.base64)], { type: "image/png" }));
+      try {
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Decoded-source parity canvas is unavailable.");
+        context.drawImage(bitmap, 0, 0);
+        const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+        const owned = new Uint8Array(pixels.byteLength); owned.set(pixels);
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", owned.buffer as ArrayBuffer));
+        const rgbaSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+        results.push({ name: source.name, width: bitmap.width, height: bitmap.height, rgbaSha256 });
+      } finally { bitmap.close(); }
+    }
+    return results;
+  }, reference.sources.map(({ name }) => ({ name, base64: readFileSync(new URL(`../tests/fixtures/${name}`, import.meta.url)).toString("base64") })));
+  expect(observed, `Browser decoded RGBA compared with ${reference.androidRuntime}`).toEqual(reference.sources);
+});
+
 test("worker compression modes preserve Android X3/X4 pages in CBZ and EPUB", async ({ page }) => {
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
@@ -1130,7 +1158,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRows: Array<{ y: number; channels: number }>; differingColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; skiaPageSha256: string; canvasPageSha256: string }> = [];
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; skiaPageSha256: string; canvasPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1212,7 +1240,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             }
             if (native[offset] !== expected[offset] || native[offset + 1] !== expected[offset + 1] || native[offset + 2] !== expected[offset + 2] || native[offset + 3] !== expected[offset + 3]) {
               minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y);
-              if (firstCanvasDifferences.length < (index === 1 ? 512 : 8)) firstCanvasDifferences.push({ x, y,
+              if (firstCanvasDifferences.length < 8) firstCanvasDifferences.push({ x, y,
                 expected: [expected[offset]!, expected[offset + 1]!, expected[offset + 2]!, expected[offset + 3]!],
                 actual: [native[offset]!, native[offset + 1]!, native[offset + 2]!, native[offset + 3]!] });
             }
@@ -1231,10 +1259,14 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           const algorithm = androidRenderAlgorithm as "LEGACY" | "FLOYD_STEINBERG" | "ATKINSON" | "BAYER_8X8" | "THRESHOLD";
           const skiaPage = encodeXtcPage(quantizeGray(480, 800, gray, depth, algorithm, androidDither), androidFormat);
           const canvasPage = encodeXtcPage(quantizeGray(480, 800, canvasGray, depth, algorithm, androidDither), androidFormat);
+          const differingRows = Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0);
+          const differingColumns = Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0);
           result.push({ index, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
             canvasDifferenceBounds: maxX < 0 ? null : [minX, minY, maxX, maxY], firstCanvasDifferences,
-            differingRows: index === 1 ? Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0) : [],
-            differingColumns: index === 1 ? Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0) : [],
+            differingRowCount: index === 1 ? differingRows.length : 0,
+            differingColumnCount: index === 1 ? differingColumns.length : 0,
+            mostAffectedRows: index === 1 ? differingRows.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
+            mostAffectedColumns: index === 1 ? differingColumns.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             smoothingVariantDifferences,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage) });
         } finally { expectedBitmap.close(); }
