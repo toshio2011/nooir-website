@@ -1,20 +1,20 @@
 # Validation evidence
 
-## Latest unpublished XTC/XTCH writer checkpoint — 2026-12-06
+## Published XTC/XTCH writer checkpoint — 2026-12-06
 
 - `scripts/test-hub-xtc-inspector-parity.sh` regenerated the synthetic golden from pinned MihonNooir commit `b5edb30235bdf7bb431b03434e708ee856158dbb`; focused XTC tests passed **12/12**. Full metadata-bearing XTC and XTCH outputs match Hub bytes exactly, including author, publisher, language, cover, direction and chapter offsets.
 - Synthetic multi-spine EPUB → XTCH worker/inspection E2E passed **1/1**; production build and PWA asset generation passed. No physical reader was used.
-- Latest CI [47651123069](https://github.com/toshio2011/nooir-website/actions/runs/47651123069) completed with the known mobile WebKit row-conversion failure; no new CI was started for this local checkpoint.
+- Writer/EPUB metadata implementation is published at `565bec8`; UTF-8 boundary goldens are published at `23f6bc7`. Full Vitest passes **152/152** after the PDF reflow helper addition. Production build passed. Current Actions [47653373092](https://github.com/toshio2011/nooir-website/actions/runs/47653373092) was in progress.
 
 ## Prototype rendering labels — 2026-12-06
 
 - Alternate grayscale styles are labeled prototype in desktop and mobile selectors, with a status message explaining that full Hub parity is not established across all profiles and formats. The Hub settings defaults E2E passed **1/1** after its expected values were updated for the current mobile sheet. Production build passed.
-- The metadata-writer checkpoint is at `565bec8`, and prototype labels are published at `5b5d927`. A focused mobile X4/XTCH panel E2E additionally verified the notice appears in the mobile settings sheet and goes away when Hub legacy is restored (**1/1**). Actions [47652342458](https://github.com/toshio2011/nooir-website/actions/runs/47652342458) was still in progress when this evidence was recorded.
+- The metadata-writer checkpoint is at `565bec8`, and prototype labels are published at `5b5d927`. A focused mobile X4/XTCH panel E2E additionally verified the notice appears in the mobile settings sheet and goes away when Hub legacy is restored (**1/1**). Actions [47652463463](https://github.com/toshio2011/nooir-website/actions/runs/47652463463) completed with only the existing WebKit raster gates failing.
 
 ## PDF metadata parity — 2026-12-06
 
 - Synthetic Info-dictionary title and author flow through PDF→XTC and PDF→EPUB3 exports. XTC inspection verifies title, author, LTR, cover page 0 and a `PDF` chapter spanning both pages; EPUB OPF verifies title and creator. Focused Chromium E2Es passed **2/2**; production build passed.
-- The prototype labels are published at `5b5d927`, the mobile notice assertion and screenshots at `97315f7`, and PDF identity handling at `d03b882`. Actions [47652793573](https://github.com/toshio2011/nooir-website/actions/runs/47652793573) was still running when the next focused XTC golden work started.
+- The prototype labels are published at `5b5d927`, the mobile notice assertion and screenshots at `97315f7`, and PDF identity handling at `d03b882`. Actions [47652793573](https://github.com/toshio2011/nooir-website/actions/runs/47652793573) was superseded/canceled by a later push.
 
 ## XTC/XTCH UTF-8 metadata boundary parity — 2026-12-06
 
