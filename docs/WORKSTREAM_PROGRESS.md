@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 00:55 UTC
+- **Updated:** 2026-12-06 01:02 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Expanding experimental worker compression parity across source classes
 
@@ -9,13 +9,14 @@
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
 - **Completed/published:** Compression-worker matrix and byte report are pushed through `1cfefe5`; alpha compositing/lazy-load and alpha quality-gate coverage are pushed through `3a60513`. One-page Android X3/X4 fixtures cover four modes × three formats (24 cases); two-page exports cover both profiles, all formats and ORIGINAL/HIGH (12 cases).
 - **New checkpoint:** Published as [`f518ecd`](https://github.com/toshio2011/nooir-website/commit/f518ecd). Synthetic line-art has pinned Android `AndroidPageSource` X3/X4 page-level goldens. Both profiles pass ORIGINAL/HIGH/BALANCED/SMALL CBZ checks and HIGH EPUB2/3 checks (12 cases); ORIGINAL is pixel-exact. Strict Android/Robolectric parity passed **15/15** and the full compression E2E passed **8/8**. No production code changed.
+- **Ongoing settings matrix:** The same line-art input now has pinned Android levels for the four explicit render algorithms. Focused Chromium passed **32/32** X3/X4 × renderer × compression combinations; strict Android parity passed **16/16** and the full compression E2E passed **9/9**. This addition changes tests/fixtures only and remains internal.
 - **Prior implementation validation:** Alpha-derived pages passed Hub PSNR, dark-recall and tile-MSE gates; default alpha CBZ/EPUB 2/3 output matched Android pixels without loading compression modules. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint.
 - **Measured difference:** In Chromium 156.0.8078.79, original browser PNGs were **90,571–90,765 bytes larger** than Android. HIGH/BALANCED/SMALL reduced the gap to **1,611 bytes (X3)** and **2,028 bytes (X4)**; CBZ/EPUB 2 archive deltas were **1,591/2,024 bytes**. EPUB 3 total size is excluded because its random UUID changes DEFLATE length. Smart compression remains experimental and has no UI control.
-- **Unpublished changes:** None. Latest published commit is `f518ecd`.
+- **Unpublished changes:** Android line-art goldens for the four rendering algorithms, the 32-case worker matrix and parity documentation are local and uncommitted. Latest published source commit is `c06dabb`.
 
 ## Next implementation steps
 
-1. Extend Android-versus-worker validation to another synthetic raster class and more settings combinations.
+1. Publish the renderer-settings matrix, then extend Android-versus-worker validation to another synthetic raster class and more device profiles.
 2. Compare WebKit codec behavior when browser download access is restored; continue Android recovery/settings parity work.
 3. Continue companion reliability with local synthetic data; keep connected-device data separate and live operations disabled.
 4. Keep production resources, firmware writes, backup restore/recovery and public deployment behind their existing acceptance gates.

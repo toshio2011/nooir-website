@@ -784,3 +784,77 @@ test("line-art worker modes preserve Android profiles and Hub quality gates", as
     }
   }
 });
+
+test("line-art worker modes preserve all explicit Hub rendering styles", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  const profiles = [
+    { device: "x4", width: 480, height: 800 },
+    { device: "x3", width: 528, height: 792 },
+  ];
+  const renderings = [
+    { algorithm: "FLOYD_STEINBERG", dither: true },
+    { algorithm: "ATKINSON", dither: true },
+    { algorithm: "BAYER_8X8", dither: true },
+    { algorithm: "THRESHOLD", dither: false },
+  ] as const;
+
+  for (const profile of profiles) {
+    for (const rendering of renderings) {
+      const androidLevels = readFileSync(new URL(
+        `../tests/fixtures/hub-android-page-levels-line-art-${profile.device}-${rendering.algorithm.toLowerCase()}-v1.bin`,
+        import.meta.url,
+      ));
+      for (const compressionMode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
+        const result = await page.evaluate(async ({ sourceBase64, device, algorithm, dither, compressionMode }) => {
+          const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+          const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+          try {
+            const response = await new Promise<{ type: string; bytes?: ArrayBuffer; details?: { format: string; pageCount: number; width: number; height: number }; message?: string }>((resolve, reject) => {
+              const timeout = window.setTimeout(() => reject(new Error("Render-style worker timed out.")), 30_000);
+              worker.onmessage = (event: MessageEvent) => {
+                if (event.data.type === "progress") return;
+                window.clearTimeout(timeout);
+                resolve(event.data);
+              };
+              worker.onerror = (event) => {
+                window.clearTimeout(timeout);
+                reject(new Error(event.message));
+              };
+              worker.postMessage({
+                id: `android-render-style-${device}-${algorithm}-${compressionMode}`,
+                action: "convert",
+                file: new File([sourceBytes], "original.png", { type: "image/png" }),
+                device, format: "CBZ", title: "Synthetic line-art render parity",
+                dither, renderAlgorithm: algorithm, compressionMode,
+              });
+            });
+            if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "Worker did not return a render-style archive.");
+            return {
+              archiveBase64: btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join("")),
+              details: response.details,
+            };
+          } finally { worker.terminate(); }
+        }, {
+          sourceBase64: source.toString("base64"),
+          device: profile.device,
+          algorithm: rendering.algorithm,
+          dither: rendering.dither,
+          compressionMode,
+        });
+
+        expect(result.details).toMatchObject({ format: "CBZ", pageCount: 1, width: profile.width, height: profile.height });
+        const archive = unzipSync(Buffer.from(result.archiveBase64, "base64"));
+        const image = Object.entries(archive).find(([name]) => /p00001\.(png|jpg)$/i.test(name));
+        expect(image).toBeDefined();
+        const imageType = image![0].endsWith(".jpg") ? "JPEG" : "PNG";
+        const quality = await measureAndroidCompressionQuality(page, image![1], androidLevels, imageType, compressionMode);
+        expect(quality.width).toBe(profile.width);
+        expect(quality.height).toBe(profile.height);
+        expect(quality.quality.alphaMatches).toBe(true);
+        expect(quality.accepted).toBe(true);
+        if (compressionMode === "ORIGINAL") expect(quality.quality.exact).toBe(true);
+      }
+    }
+  }
+});
