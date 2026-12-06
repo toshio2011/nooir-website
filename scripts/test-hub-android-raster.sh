@@ -85,6 +85,8 @@ test_jar="$work/hub-android-raster-tests.jar"
 "$compiler" \
   "$bridge/GrayscaleConverter.kt" \
   "$bridge/XtcCodec.kt" \
+  "$bridge/ExportFormats.kt" \
+  "$bridge/NooirDeviceProfiles.kt" \
   "$bridge/PanelDetectionCore.kt" \
   "$bridge/PageSlicePlanner.kt" \
   "$bridge/PanelAutoFit.kt" \
@@ -103,7 +105,6 @@ test_jar="$work/hub-android-raster-tests.jar"
   "$manga/PanelDiagnosticArchive.kt" \
   "$manga/AndroidPageSource.kt" \
   "$manga/AndroidArchiveCompression.kt" \
-  "$website_root/tests/parity/HubArchiveWriterMetadataShim.kt" \
   "$website_root/tests/parity/HubAndroidRasterGolden.kt" \
   "$website_root/tests/parity/HubAndroidCompressionGolden.kt" \
   -cp "$dependency_cp" \

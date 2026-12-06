@@ -8,6 +8,8 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.net.Uri
 import dev.nooir.bridge.BookMetadata
+import dev.nooir.bridge.ExportFormat
+import dev.nooir.bridge.NooirDeviceProfiles
 import dev.nooir.bridge.PageRegion
 import dev.nooir.bridge.PanelDetectionCore
 import dev.nooir.bridge.QuantizedPage
@@ -178,6 +180,44 @@ class HubAndroidRasterGolden {
                     page.levels,
                 )
             }
+        }
+    }
+
+    @Test fun additionalAndroidProfilesUseHubDimensionsAndFormatAllowLists() {
+        val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
+        data class ProfileCase(
+            val hubId: String,
+            val token: String,
+            val width: Int,
+            val height: Int,
+            val allowed: Set<ExportFormat>,
+            val rejected: Set<ExportFormat>,
+        )
+        val cases = listOf(
+            ProfileCase("X4_PRO", "x4-pro", 480, 800,
+                setOf(ExportFormat.XTC, ExportFormat.XTCH, ExportFormat.EPUB, ExportFormat.EPUB2, ExportFormat.CBZ),
+                emptySet()),
+            ProfileCase("X4_CLASSIC", "x4-classic", 480, 800,
+                setOf(ExportFormat.EPUB, ExportFormat.EPUB2),
+                setOf(ExportFormat.XTC, ExportFormat.XTCH, ExportFormat.CBZ)),
+            ProfileCase("BOOX_PICCO", "picco", 480, 800,
+                setOf(ExportFormat.EPUB, ExportFormat.EPUB2),
+                setOf(ExportFormat.XTC, ExportFormat.XTCH, ExportFormat.CBZ)),
+        )
+        val pageSource = AndroidPageSource(RuntimeEnvironment.getApplication())
+        for (case in cases) {
+            val profile = NooirDeviceProfiles.forId(case.hubId)
+            assertEquals(case.width, profile.width)
+            assertEquals(case.height, profile.height)
+            case.allowed.forEach { format -> assertTrue("$case.hubId accepts $format", profile.accepts(format)) }
+            case.rejected.forEach { format -> assertTrue("$case.hubId rejects $format", !profile.accepts(format)) }
+            val uri = Uri.parse("content://nooir.test/profile-${case.token}.png")
+            Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+                .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+            val page = pageSource.pages(listOf(uri), profile.width, profile.height, 2, MangaConversionOptions()).single()
+            assertEquals(case.width, page.width)
+            assertEquals(case.height, page.height)
+            saveOrCompare("hub-android-page-levels-${case.token}-v1.bin", page.levels)
         }
     }
 
