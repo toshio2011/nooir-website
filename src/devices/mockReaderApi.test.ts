@@ -47,7 +47,9 @@ describe("local mock reader API", () => {
     expect(performance.now() - started).toBeLessThan(2000);
     expect(api.listBooks({ query: "Synthetic volume 4992" }).books).toHaveLength(1);
     const firstHundred = api.listBooks({ page: 0, pageSize: 100 }).books.map((book) => book.path);
-    expect(api.bulkUpdateBooks(firstHundred, { favorite: true })).toBe(100);
+    const firstBook = api.getBook(firstHundred[0]!)!;
+    expect(api.bulkUpdateBooks(firstHundred, { favorite: true, synopsis: "Batch-edited synthetic metadata." })).toBe(100);
+    expect(api.getBook(firstHundred[0]!)).toMatchObject({ favorite: true, synopsis: "Batch-edited synthetic metadata.", currentPage: firstBook.currentPage });
     expect(() => api.bulkUpdateBooks([...firstHundred, "/Books/another book.epub"], { favorite: false })).toThrow("one and 100");
   });
 
