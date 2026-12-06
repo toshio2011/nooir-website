@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 00:18 UTC
+- **Updated:** 2026-12-06 00:20 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Hub compression worker parity remains experimental
 
@@ -9,7 +9,7 @@
 - **Task:** Continue Nooir Hub converter parity and the approved mobile/PWA/device-companion roadmap while preserving production and device safety gates.
 - **Completed locally:** The internal worker path now runs Hub compression selection for CBZ, EPUB 2 and EPUB 3. Synthetic Android X3/X4 raster goldens cover all four modes across all three formats (24 cases). The product UI remains on `ORIGINAL`; no smart-compression control is exposed.
 - **Validation:** Focused Chromium worker E2E **1/1** across the 24 cases; strict Android/Robolectric parity **13/13** without golden updates; Vitest **135/135 across 22 files**; production build passed. Listed outputs preserve Android page pixels and non-image metadata; optimized modes reduce browser PNG size on these fixtures. Browser and Android PNG bytes and whole-archive bytes remain different.
-- **Unpublished changes:** Worker, test, golden and doc changes are local and uncommitted on top of local checkpoint `acf172a`; remote publication is blocked by unavailable valid GitHub write credentials.
+- **Unpublished changes:** Implementation/test/golden checkpoint `cfc2714` is committed locally and unpushed. Remote publication is blocked by unavailable valid GitHub write credentials.
 - **Evidence:** Synthetic fixtures and results are documented in [TESTING.md](TESTING.md). This checkpoint is non-visual; no new screenshot was needed.
 
 ## Next implementation steps
