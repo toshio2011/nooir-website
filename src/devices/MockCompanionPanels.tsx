@@ -416,6 +416,7 @@ function MockTransferRow({ api, job }: { api: MockReaderApi; job: ReturnType<Moc
   return <li>
     <div className="mock-transfer-summary"><strong>{job.name}</strong><span>{job.state}</span></div>
     <progress max="1" value={job.progress} aria-label={`${job.name} simulated transfer progress`} />
+    {job.integrity && <small>SHA-256 hashes computed for {job.integrity.chunkHashes.length} bounded chunks · integrity snapshot only</small>}
     <small>{job.message} · {job.destination} · {job.sizeBytes.toLocaleString()} simulated bytes</small>
     <div className="mock-transfer-actions">{job.state === "Queued" && <button className="button button-secondary" type="button" onClick={() => api.startTransfer(job.id)}>Start</button>}{job.state === "Transferring" && <button className="button button-secondary" type="button" onClick={() => api.cancelTransfer(job.id)}>Cancel</button>}{(job.state === "Cancelled" || job.state === "Error") && <button className="button button-secondary" type="button" onClick={() => api.retryTransfer(job.id)}>Retry</button>}</div>
   </li>;

@@ -55,6 +55,6 @@ No C3 firmware patch is included in this website checkpoint. Until the owner acc
 ## Next implementation gates
 
 1. Add mocked transfer progress/cancel/retry events, stale listings, connection loss and capability mismatch; preserve fail-closed behavior.
-2. Reuse the profile adapter for the website's local Nooir Tools → simulated destination workflow; direct upload is gated on C3 acceptance.
+2. Reuse the profile adapter for the website's local Nooir Tools → simulated destination workflow. The converter now computes bounded 256 KiB SHA-256 chunk hashes over the output Blob before adding the metadata-only demo queue item; this is an integrity snapshot only, keeps no payload copy, and sends no bytes. Direct upload remains gated on C3 acceptance.
 3. When the API contract is approved, add a bounded paginated file client, read-only Bookshelf/Journal views, then partial metadata updates that preserve all non-edited device state.
 4. Add live file writes, transfer retry/overwrite and settings only against an approved firmware API emulator. Require verified device/firmware identity and per-operation confirmation for destructive actions.

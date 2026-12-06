@@ -5,6 +5,7 @@ import {
   type FirmwareProfileId,
 } from "./deviceConnection";
 import { MockFileSystem } from "./mockFileSystem";
+import { calculateTransferIntegrity, type TransferIntegrity } from "./transferIntegrity";
 
 export type ReadingStatus = "New" | "Reading" | "On Hold" | "Finished";
 export type DeviceDateKey = number;
@@ -72,6 +73,7 @@ export type MockTransfer = {
   progress: number;
   attempts: number;
   message: string;
+  integrity: TransferIntegrity | null;
 };
 
 export type BookPage = { books: readonly MockBook[]; total: number; page: number; pageSize: number };
@@ -583,15 +585,27 @@ export class MockReaderApi {
     return { ...next };
   }
 
-  enqueueTransfer(name: string, sizeBytes: number, destination = "/Books"): MockTransfer {
+  async enqueueTransfer(
+    name: string,
+    sizeBytes: number,
+    destination = "/Books",
+    source?: Blob,
+    options: { signal?: AbortSignal; onIntegrityProgress?: (complete: number, total: number) => void } = {},
+  ): Promise<MockTransfer> {
     this.require("files.write");
     const safeName = this.text(name, 180, "Filename");
     if (safeName.includes("/") || safeName.includes("\\")) throw new Error("Use a filename without a folder path.");
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || sizeBytes > 512 * 1024 * 1024) throw new Error("The simulated transfer is outside the 512 MiB session limit.");
     if (!this.files.get(destination)?.directory) throw new Error("Choose an available destination folder.");
+    if (source && source.size !== sizeBytes) throw new Error("Converted file size changed before transfer verification.");
+    const integrity = source ? await calculateTransferIntegrity(source, { signal: options.signal, onProgress: options.onIntegrityProgress }) : null;
+    if (options.signal?.aborted) throw new Error("Transfer file verification canceled.");
     const job: MockTransfer = {
       id: crypto.randomUUID(), name: safeName, sizeBytes, destination, state: "Queued", progress: 0, attempts: 0,
-      message: "Waiting in the local simulation; no file bytes have been sent.",
+      message: integrity
+        ? `Computed ${integrity.chunkHashes.length} SHA-256 chunk hashes locally; waiting in the metadata-only simulation.`
+        : "Waiting in the local simulation; no file bytes have been sent.",
+      integrity,
     };
     this.transferJobs = [...this.transferJobs, job].slice(-30);
     this.notify();
@@ -619,6 +633,9 @@ export class MockReaderApi {
         this.files.addFile(job.destination, job.name, job.sizeBytes);
         job.state = "Complete"; job.message = "Added a simulated file entry. No file bytes were transmitted.";
       } catch (error) { job.state = "Error"; job.message = error instanceof Error ? error.message : "Simulated transfer failed."; }
+      if (job.state === "Complete" && job.integrity) {
+        job.message = `Computed ${job.integrity.chunkHashes.length} SHA-256 chunk hashes locally; simulated file entry created. No file bytes were transmitted.`;
+      }
       this.activeTransferId = null;
     }
     this.notify();

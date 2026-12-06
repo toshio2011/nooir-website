@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 04:36 UTC
+- **Updated:** 2026-12-06 04:50 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -31,13 +31,14 @@
 - **Latest WebKit CI integration:** Run [47608145602](https://github.com/toshio2011/nooir-website/actions/runs/47608145602) completed. Mobile WebKit and offline PWA checks passed, the row raster parity check failed at the known 86,990/384,000 level-pixel delta, the Android candidate matrix ran and reported 13 failed / 3 passed / 2 skipped, and Playwright diagnostics archived successfully. There are no pending runs for this branch.
 - **WebKit raster evidence:** The annotated Android candidate suite reports **13 failed, 3 passed, 2 skipped**. On X4's 480×800 synthetic line-art source, WebKit's direct Canvas pre-quantization frame differs from Android in **73,751 pixels** (max channel delta **27**); baseline XTC/XTCH page bytes and Android quality gates also fail. No WebKit-specific output path is enabled; Android page-byte parity remains an acceptance gate.
 - **Android sampler investigation:** Audited Android 15 Skia's pinned BSD source mirror `LineageOS/android_external_skia@62ba81ac`. Its clamp bilinear sampler uses 4-bit fixed-point weights and an integer 4-tap blend. In WebKit run 47608145602, the test-only sampler replica matched all **480×800 RGBA pixels** in the pinned Android rendered-frame diagnostic. This is one opaque synthetic source/frame, not end-to-end conversion parity. A local broad worker integration attempt changed the existing Chromium row-grid page-byte goldens and was reverted; the shipped worker remains unchanged. Page-byte and multi-source/device parity are still required before integration.
+- **New local converter handoff work:** The local metadata-only transfer queue now calculates SHA-256 hashes in bounded 256 KiB chunks before queuing a converted output, reports progress, and aborts verification when conversion is canceled. Only size/hash metadata are retained; the Blob is not cached or uploaded. Focused Vitest passed **22/22** and Chromium conversion → queue → cancel → retry passed **1/1**; production build passed. These are integrity snapshots, not authenticity or a real transfer. Payload resume remains blocked on the accepted secure transport contract.
 
 ## Next implementation steps
 
 1. Isolate why the Android 15 Skia sampler matches the single rendered-frame fixture but the broad Chromium worker integration changes row-grid page goldens; require exact exported page-byte parity before reconsidering integration.
-2. Continue synthetic companion persistence and large-library edge coverage; live device actions stay disabled pending the master transport contract.
-3. Continue read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
-4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
+2. Continue companion cancellation and large-library edge coverage; live device actions stay disabled pending the master transport contract.
+3. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
+4. Continue Hub writer, EPUB/CBZ and compression parity with focused synthetic cases; reuse accepted X3/X4 evidence unless source changes justify rerunning it.
 5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.
 
 ## Blockers and dependencies
@@ -45,7 +46,7 @@
 - Latest completed GitHub Actions run [47608145602](https://github.com/toshio2011/nooir-website/actions/runs/47608145602) passes mobile WebKit and offline PWA, fails row raster parity at 86,990/384,000 quantized pixels, and annotates 13 Android candidate failures. WebKit's pre-quantized canvas differs from Android by 73,751/384,000 pixels on the synthetic line-art frame, while the test-only Skia sampler matches that frame's raw RGBA exactly. Exact worker output-page parity remains unresolved. Reporter annotations and diagnostics archiving succeeded; signed log/artifact downloads still return HTTP 403.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
-- Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
+- Master has reviewed the secure transport proposal and confirmed the read-only safety boundary; the versioned transport/identity contract, resource trust/compatibility package contract and device-specific firmware install/recovery plans remain pending.
 - No physical device, firmware write, recovery, production resource delivery or public deployment occurred.
 
 **Approval decisions:** none for local synthetic work. The owner must publish the saved environment draft for WebKit downloads and add an HTTP portal if a private phone preview is still required. Repository Git writes work through the environment proxy; no website token was needed for prior published checkpoints.

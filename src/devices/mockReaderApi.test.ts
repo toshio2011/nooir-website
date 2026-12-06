@@ -221,9 +221,11 @@ describe("local mock reader API", () => {
     expect(() => api.updateSettings({ fontSize: 8 })).toThrow("available reader setting");
   });
 
-  it("models queued transfer progress, cancellation, retry and filename collisions without transmitting bytes", () => {
+  it("models queued transfer progress, cancellation, retry and filename collisions without transmitting bytes", async () => {
     const api = new MockReaderApi(undefined, 8);
-    const job = api.enqueueTransfer("Synthetic conversion.xtch", 4096, "/Downloads");
+    const payload = new Blob([new Uint8Array(4096).fill(0x5a)]);
+    const job = await api.enqueueTransfer("Synthetic conversion.xtch", 4096, "/Downloads", payload);
+    expect(job.integrity?.chunkHashes).toHaveLength(1);
     api.startTransfer(job.id);
     api.advanceTransfer(job.id, 0.25);
     expect(api.transfers()[0]).toMatchObject({ state: "Transferring", progress: 0.25, attempts: 1 });
@@ -235,19 +237,35 @@ describe("local mock reader API", () => {
     expect(api.transfers()[0]).toMatchObject({ state: "Complete", attempts: 2, progress: 1 });
     expect(api.files.get("/Downloads/Synthetic conversion.xtch")).toMatchObject({ directory: false, sizeBytes: 4096 });
 
-    const collision = api.enqueueTransfer("Synthetic Sample.epub", 1, "/Books");
+    const collision = await api.enqueueTransfer("Synthetic Sample.epub", 1, "/Books");
     api.startTransfer(collision.id);
     expect(api.advanceTransfer(collision.id, 1).state).toBe("Error");
     expect(api.transfers().find((item) => item.id === collision.id)?.message).toContain("already exists");
   });
 
-  it("marks an active transfer interrupted when its view is closed and permits a metadata-only retry", () => {
+  it("marks an active transfer interrupted when its view is closed and permits a metadata-only retry", async () => {
     const api = new MockReaderApi(undefined, 8);
-    const job = api.enqueueTransfer("Interrupted sample.xtch", 2048, "/Downloads");
+    const job = await api.enqueueTransfer("Interrupted sample.xtch", 2048, "/Downloads");
     api.startTransfer(job.id);
     expect(api.interruptTransfer(job.id)).toMatchObject({ state: "Interrupted", progress: 0 });
     expect(api.retryTransfer(job.id)).toMatchObject({ state: "Queued", progress: 0 });
     expect(api.files.get("/Downloads/Interrupted sample.xtch")).toBeUndefined();
+  });
+
+  it("verifies converted output before the metadata-only simulation queue accepts it", async () => {
+    const api = new MockReaderApi(undefined, 8);
+    const payload = new Blob(["synthetic XTC output"]);
+    const progress: number[] = [];
+    const job = await api.enqueueTransfer("verified.xtch", payload.size, "/Downloads", payload, {
+      onIntegrityProgress: (complete) => progress.push(complete),
+    });
+    expect(job).toMatchObject({ state: "Queued", sizeBytes: payload.size, integrity: { algorithm: "SHA-256", scope: "each-local-payload-chunk" } });
+    expect(progress).toEqual([payload.size]);
+    expect(job.message).toContain("metadata-only simulation");
+    await expect(api.enqueueTransfer("wrong-size.xtch", payload.size + 1, "/Downloads", payload)).rejects.toThrow(/size changed/);
+    const controller = new AbortController(); controller.abort();
+    await expect(api.enqueueTransfer("cancelled.xtch", payload.size, "/Downloads", payload, { signal: controller.signal }))
+      .rejects.toThrow(/verification canceled/);
   });
 
   it("shares one local demo API across the website without making a network connection", async () => {

@@ -1526,6 +1526,7 @@ test("Nooir Tools can enqueue converted output in the shared metadata-only trans
   await expect(page.locator(".activity-list li small")).toContainText("metadata-only reader simulation");
   const transfers = page.getByRole("region", { name: "Simulated transfer queue" });
   await expect(transfers).toContainText("synthetic-page.xtch");
+  await expect(transfers).toContainText("SHA-256 hashes computed for 1 bounded chunks");
   await transfers.getByRole("button", { name: "Start" }).click();
   await transfers.getByRole("button", { name: "Cancel" }).click();
   await expect(transfers).toContainText("Cancelled");

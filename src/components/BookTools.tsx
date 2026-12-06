@@ -235,15 +235,17 @@ export default function BookTools() {
     let finishThisWorker: (() => void) | null = null;
     await new Promise<void>((resolve) => {
       let settled = false;
+      const transferVerification = new AbortController();
       const finish = () => {
         if (settled) return;
         settled = true;
+        transferVerification.abort();
         worker.terminate();
         resolve();
       };
       finishThisWorker = finish;
       settleWorkerRef.current = finish;
-      worker.addEventListener("message", (event: MessageEvent<WorkerResult & { id: string }>) => {
+      worker.addEventListener("message", async (event: MessageEvent<WorkerResult & { id: string }>) => {
         const result = event.data;
         if (result.type === "progress") {
           setQueue((old) => old.map((entry) => entry.id === item.id ? { ...entry, progress: result.value, message: result.message } : entry));
@@ -263,10 +265,17 @@ export default function BookTools() {
           let transferNote = "";
           if (queueToDemoReader) {
             try {
-              getDemoReaderApi().enqueueTransfer(result.name, result.bytes.byteLength, "/Books");
+              const transfer = await getDemoReaderApi().enqueueTransfer(result.name, result.bytes.byteLength, "/Books", blob, {
+                signal: transferVerification.signal,
+                onIntegrityProgress: (complete, total) => setQueue((old) => old.map((entry) => entry.id === item.id
+                  ? { ...entry, progress: total ? complete / total : 1, message: "Computing local output's bounded SHA-256 chunk hashes…" }
+                  : entry)),
+              });
+              if (settled) return;
               setShowDemoTransferQueue(true);
-              transferNote = " · also queued in local metadata-only reader simulation";
+              transferNote = ` · computed ${transfer.integrity?.chunkHashes.length ?? 0} SHA-256 chunk hashes; metadata-only reader simulation`;
             } catch (error) {
+              if (settled) return;
               transferNote = ` · simulation queue: ${error instanceof Error ? error.message : "could not add item"}`;
             }
           }
