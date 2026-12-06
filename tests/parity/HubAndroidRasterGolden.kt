@@ -192,6 +192,8 @@ class HubAndroidRasterGolden {
         val algorithms = listOf("FLOYD_STEINBERG", "ATKINSON", "BAYER_8X8", "THRESHOLD")
         for (algorithm in algorithms) {
             val options = MangaConversionOptions(
+                layout = "PAGED",
+                splitSpreads = false,
                 renderAlgorithm = algorithm,
                 dither = algorithm != "THRESHOLD",
             )
@@ -214,6 +216,8 @@ class HubAndroidRasterGolden {
             for (algorithm in algorithms) {
                 val depth = if (format == XtcFormat.XTC) 1 else 2
                 val options = MangaConversionOptions(
+                    layout = "PAGED",
+                    splitSpreads = false,
                     renderAlgorithm = algorithm,
                     dither = algorithm != "THRESHOLD",
                 )
@@ -224,6 +228,20 @@ class HubAndroidRasterGolden {
                 )
             }
         }
+    }
+
+    @Test fun x4LineArtSourceHasAndroidPreQuantizationCanvasReference() {
+        val sourceBytes = File(fixtures, "hub-smart-compression-line-art-v1/original.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/hub-smart-compression-line-art-x4-canvas-reference.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(layout = "PAGED", splitSpreads = false, epubColor = true)
+        val page = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 480, 800, 2, options).single()
+        saveOrCompare(
+            "hub-android-rendered-line-art-x4-v1.png",
+            page.colorPng ?: error("Android did not retain the synthetic pre-quantization render"),
+        )
     }
 
     @Test fun additionalAndroidProfilesUseHubDimensionsAndFormatAllowLists() {

@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 03:25 UTC
+- **Updated:** 2026-12-06 03:40 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Validating XTC/XTCH worker page bytes and tracking WebKit CBZ navigation
+- **Phase:** Isolating alternate worker raster differences and verifying WebKit dependency optimization
 
 ## Current checkpoint
 
@@ -20,15 +20,15 @@
 - **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
 - **WebKit serial experiment:** Run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** tests; only CBZ still loses its page context, while EPUB passes. The 45-second budget did not delay the failure. Sanitized events show two successful `GET /` responses and main-frame navigations before context loss, without crash/console/page errors. Logs/artifacts remain inaccessible.
 - **X3/X4 landscape parity:** Pinned Android landscape page levels now cover X3 **528×792** and X4-family **480×800**. The Chromium worker matrix passes ORIGINAL/HIGH across X3/CBZ, X4 Pro/CBZ, X4 Classic/EPUB3 and Picco/EPUB3 (**8 cases**). Strict Android/Robolectric parity passed **19/19**. The mobile settings flow now exports both X3 CBZ and X4 XTCH against Android at **0 differing pixels**; build passed. Screenshot: [mobile landscape settings](screenshots/nooir-tools-mobile-landscape-settings.png).
-- **Current published checkpoint:** [`0e0f6d5`](https://github.com/toshio2011/nooir-website/commit/0e0f6d5) adds pinned Android XTC/XTCH page-byte fixtures and worker comparisons. CI run [47601332103](https://github.com/toshio2011/nooir-website/actions/runs/47601332103) still fails the WebKit CBZ worker with context destruction after a second non-user-initiated `/` navigation (`referer=/`, no `Sec-Fetch-User`). The annotation shows two 200 root responses and no recorded request failure, page error or console error; signed logs/artifacts return HTTP 403.
+- **Current published checkpoint:** [`58573a0`](https://github.com/toshio2011/nooir-website/commit/58573a0) adds pinned Android XTC/XTCH page-byte fixtures and worker comparisons. CI run [47603320816](https://github.com/toshio2011/nooir-website/actions/runs/47603320816) shows Vite `pako.js` and `fast-xml-parser.js` requests canceled before context destruction at a second non-user-initiated `/` navigation (`referer=/`, no `Sec-Fetch-User`).
 - **Compression-only evidence:** Chromium 156.0.8078.79 at 390×844 preserved exact members for 32/64/128/192 MiB synthetic CBZs; process-tree RSS increased **55.8/84.9/149.2/222.3 MiB**. The 32 MiB cancel E2E emitted no download; the 192 MiB local harness canceled at repacking in **2.2 s**. Immediate RSS stayed elevated after worker termination, so OS reclamation is not claimed. Measurements are recorded in `docs/TESTING.md`.
-- **Current checkpoint:** Pinned Android XTC/XTCH encoded page-byte goldens cover X4 Pro's 480×800 Hub profile across `LEGACY`, Floyd–Steinberg, Atkinson, Bayer 8×8 and Threshold. Worker book pages match Android byte-for-byte for `LEGACY` and Floyd–Steinberg in both formats (**4/4 cases**); focused Chromium passed **1/1**, with the alternate styles explicitly skipped pending raster investigation. The exploratory matrix found output byte mismatches for Atkinson, Bayer 8×8 and Threshold in both formats on the synthetic line-art fixture. Strict Android/Robolectric parity passed **21/21**. No production conversion behavior changed.
-- **WebKit blocker remains:** The local Playwright WebKit browser download is denied by the environment's 403 domain restriction. CI run [47601332103](https://github.com/toshio2011/nooir-website/actions/runs/47601332103) fails at the same navigation/context issue; no speculative layout change is supported by the captured evidence.
+- **Current unpublished checkpoint:** The XTC/XTCH worker matches Android page bytes for `LEGACY` and Floyd–Steinberg in both formats (**4/4 cases**). Alternate styles differ in both formats. Chromium separately reproduces the Android pre-quantization canvas at **0 differing pixels** and the isolated browser quantizer/writer matches Android from exact gray input (**6/6 cases**), leaving the full worker frame handoff as the unresolved gap. Strict Android/Robolectric parity passed **22/22**; focused Chromium tests passed **3/3**; production build passed.
+- **WebKit dependency follow-up:** The CI annotation for [47603320816](https://github.com/toshio2011/nooir-website/actions/runs/47603320816) names canceled Vite requests for `pako.js` and `fast-xml-parser.js`. An unpublished `optimizeDeps.include` change prebundles those worker dependencies; the matching CBZ check passed **1/1** under local Chromium and the production build passed. WebKit CI validation is pending. Local Playwright WebKit download remains denied by the environment's 403 restriction.
 
 ## Next implementation steps
 
-1. Investigate the browser-to-Android raster delta for alternate XTC/XTCH render styles; keep the affected controls unverified until exact page-byte parity passes.
-2. Continue smart-compression and complete output validation only where pinned Hub references exist; keep smart compression disabled until broader codec and reader gates pass.
+1. Use the next CI result to verify Vite pre-optimization resolves canceled worker dependency requests in WebKit; avoid speculative layout changes.
+2. Trace the worker's alternate-style frame handoff against Android first-page behavior and require exact XTC/XTCH page-byte parity before enabling those controls.
 3. Continue companion reliability and Bookshelf/Journal coverage with synthetic fixtures; live device actions stay disabled pending the master transport contract.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
 5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.

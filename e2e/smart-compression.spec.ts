@@ -982,7 +982,7 @@ test("X4 Pro XTC and XTCH exports preserve Android page bytes for verified basel
   const mismatches: string[] = [];
   for (const rendering of renderings.filter(({ algorithm }) => algorithm === "LEGACY" || algorithm === "FLOYD_STEINBERG")) {
     for (const format of ["XTC", "XTCH"] as const) {
-      const result = await runWorkerXtcPage(page, { source, format, title, ...rendering });
+      const result = await runWorkerXtcPage(page, { source, format, title, renderAlgorithm: rendering.algorithm, dither: rendering.dither });
       expect(result.inspection).toMatchObject({ format, pageCount: 1, title, width: profile.width, height: profile.height });
       const pixels = result.inspection.thumbnails[0]!;
       expect(pixels).toMatchObject({ width: profile.width, height: profile.height });
@@ -1002,6 +1002,97 @@ test("X4 Pro XTC and XTCH exports preserve Android page bytes for verified basel
 });
 
 test.skip("X4 Pro XTC/XTCH alternate rendering exports await Android raster investigation", async () => {});
+
+test("X4 Pro line-art source sampling matches the pre-quantization Android Canvas frame", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url)).toString("base64");
+  const androidFrame = readFileSync(new URL("../tests/fixtures/hub-android-rendered-line-art-x4-v1.png", import.meta.url)).toString("base64");
+  const result = await page.evaluate(async ({ sourceBase64, androidBase64 }) => {
+    const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const sourceBitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
+    const androidBitmap = await createImageBitmap(new Blob([decode(androidBase64)], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(480, 800);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Parity canvas unavailable.");
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 480, 800);
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "low";
+      const scale = Math.fround(Math.min(Math.fround(480 / sourceBitmap.width), Math.fround(800 / sourceBitmap.height)));
+      const width = Math.max(1, Math.min(480, Math.trunc(Math.fround(sourceBitmap.width * scale))));
+      const height = Math.max(1, Math.min(800, Math.trunc(Math.fround(sourceBitmap.height * scale))));
+      const left = Math.floor((480 - width) / 2), top = Math.floor((800 - height) / 2);
+      context.drawImage(sourceBitmap, 0, 0, sourceBitmap.width, sourceBitmap.height, left, top, width, height);
+      const browser = context.getImageData(0, 0, 480, 800).data;
+      const referenceCanvas = new OffscreenCanvas(480, 800);
+      const referenceContext = referenceCanvas.getContext("2d", { willReadFrequently: true });
+      if (!referenceContext) throw new Error("Android reference canvas unavailable.");
+      referenceContext.drawImage(androidBitmap, 0, 0);
+      const android = referenceContext.getImageData(0, 0, 480, 800).data;
+      let differingPixels = 0, maxChannelDelta = 0;
+      for (let pixel = 0; pixel < 480 * 800; pixel++) {
+        const offset = pixel * 4;
+        let differs = false;
+        for (let channel = 0; channel < 4; channel++) {
+          const delta = Math.abs(browser[offset + channel]! - android[offset + channel]!);
+          maxChannelDelta = Math.max(maxChannelDelta, delta);
+          if (delta) differs = true;
+        }
+        if (differs) differingPixels++;
+      }
+      return { differingPixels, maxChannelDelta };
+    } finally { sourceBitmap.close(); androidBitmap.close(); }
+  }, { sourceBase64: source, androidBase64: androidFrame });
+  expect(result.differingPixels, `max channel delta ${result.maxChannelDelta}`).toBe(0);
+});
+
+test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
+  await page.goto("/");
+  const frame = readFileSync(new URL("../tests/fixtures/hub-android-rendered-line-art-x4-v1.png", import.meta.url)).toString("base64");
+  for (const algorithm of ["ATKINSON", "BAYER_8X8", "THRESHOLD"] as const) {
+    for (const depth of [1, 2] as const) {
+      const expected = readFileSync(new URL(
+        `../tests/fixtures/hub-android-page-levels-line-art-x4${depth === 1 ? "-depth1" : ""}-${algorithm.toLowerCase()}-v1.bin`,
+        import.meta.url,
+      )).toString("base64");
+      const format = depth === 1 ? "XTC" : "XTCH";
+      const expectedPage = readFileSync(new URL(
+        `../tests/fixtures/hub-android-xtc-page-line-art-x4-${format.toLowerCase()}-${algorithm.toLowerCase()}-v1.bin`,
+        import.meta.url,
+      )).toString("base64");
+      const comparison = await page.evaluate(async ({ frameBase64, expectedBase64, expectedPageBase64, algorithm, depth, format }) => {
+        const load = new Function("path", "return import(path)") as (path: string) => Promise<typeof import("../src/tools/xtc")>;
+        const { quantizeGray, encodeXtcPage } = await load("/src/tools/xtc.ts");
+        const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([decode(frameBase64)], { type: "image/png" }));
+        try {
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Android gray reference canvas unavailable.");
+          context.drawImage(bitmap, 0, 0);
+          const rgba = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          const gray = new Uint8Array(bitmap.width * bitmap.height);
+          for (let i = 0; i < gray.length; i++) {
+            const p = i * 4;
+            gray[i] = Math.trunc((rgba[p]! * 299 + rgba[p + 1]! * 587 + rgba[p + 2]! * 114) / 1000);
+          }
+          const actual = quantizeGray(bitmap.width, bitmap.height, gray, depth, algorithm, algorithm !== "THRESHOLD").levels;
+          const expectedLevels = decode(expectedBase64);
+          let mismatches = 0;
+          for (let i = 0; i < actual.length; i++) if (actual[i] !== expectedLevels[i]) mismatches++;
+          const encoded = encodeXtcPage({ width: bitmap.width, height: bitmap.height, levels: actual }, format as "XTC" | "XTCH");
+          const expectedBytes = decode(expectedPageBase64);
+          let byteMismatches = 0;
+          for (let i = 0; i < encoded.length; i++) if (encoded[i] !== expectedBytes[i]) byteMismatches++;
+          return { levelMismatches: mismatches, byteMismatches };
+        } finally { bitmap.close(); }
+      }, { frameBase64: frame, expectedBase64: expected, expectedPageBase64: expectedPage, algorithm, depth, format });
+      expect(comparison.levelMismatches, `${algorithm} depth ${depth} level differences`).toBe(0);
+      expect(comparison.byteMismatches, `${algorithm} depth ${depth} encoded byte differences`).toBe(0);
+    }
+  }
+});
 
 test("worker compression modes preserve the textured Android raster across formats", async ({ page }) => {
   await page.goto("/");

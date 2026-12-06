@@ -6,6 +6,7 @@ export default defineConfig(({ mode }) => ({
   plugins: [react()],
   base: loadEnv(mode, process.cwd(), "VITE_").VITE_BASE_PATH ?? "/",
   worker: { format: "es" },
+  optimizeDeps: { include: ["pako", "fast-xml-parser"] },
   build: {
     target: "es2022",
     manifest: true,
