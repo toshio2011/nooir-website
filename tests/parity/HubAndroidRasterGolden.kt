@@ -722,6 +722,9 @@ class HubAndroidRasterGolden {
             if (case.id == "row-inner-recovery-x4-xtch") {
                 saveOrCompare("hub-android-row-inner-recovery-x4-xtch-book-v1.bin", book)
             }
+            if (case.id.startsWith("oversized-row-x4-xtch-landscape-")) {
+                saveOrCompare("hub-android-${case.id}-book-v1.bin", book)
+            }
             val canonical = book.copyOf().apply { if (size >= 300) fill(0, 296, 300) }
             val options = case.options
             var rowDetectionFallback: Boolean? = null

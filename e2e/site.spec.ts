@@ -706,6 +706,69 @@ test("mobile orientation setting exports the Android landscape X3 and X4 goldens
   expect(actual.levels).toEqual(expected);
 });
 
+test("CBZ and EPUB row exports preserve the Hub oversized-panel page raster", async ({ page }) => {
+  test.setTimeout(90_000);
+  const source = await readFile(new URL("../tests/fixtures/hub-android-oversized-row-v1.png", import.meta.url));
+  const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{ id: string; enlargeOversizedSplits: boolean; outputPages: Array<{ width: number; height: number }> }>;
+  };
+  await page.goto("/");
+  for (const golden of matrix.cases.filter((item) => item.id.startsWith("oversized-row-x4-xtch-landscape-"))) {
+    const androidBook = new Uint8Array(await readFile(new URL(`../tests/fixtures/hub-android-${golden.id}-book-v1.bin`, import.meta.url)));
+    for (const format of ["CBZ", "EPUB2", "EPUB3"] as const) {
+      const result = await page.evaluate(async ({ sourceBytes, format, enlarge }) => {
+        const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+        try {
+          return await new Promise<{ bytes: number[]; details: { pageCount: number } }>((resolve, reject) => {
+            const timeout = window.setTimeout(() => reject(new Error(`${format} oversized-row worker timed out.`)), 20_000);
+            worker.addEventListener("message", (event: MessageEvent) => {
+              if (event.data.id !== "oversized-row-archive-parity") return;
+              if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+              if (event.data.type === "result") {
+                clearTimeout(timeout);
+                resolve({ bytes: Array.from(new Uint8Array(event.data.bytes)), details: event.data.details });
+              }
+            });
+            worker.postMessage({
+              id: "oversized-row-archive-parity", action: "convert",
+              file: new File([Uint8Array.from(sourceBytes)], "oversized-row.png", { type: "image/png" }),
+              device: "x4", format, title: "oversized-row-parity", dither: true, renderAlgorithm: "LEGACY",
+              manga: {
+                layout: "PAGED", cropWhiteMargins: false, splitSpreads: false, rightToLeft: true,
+                orientation: "LANDSCAPE", overlapPercent: 0, panelMode: "ROW_BY_ROW",
+                showFullPageBeforeSplits: false, contextPeekPercent: 0,
+                enlargeOversizedSplits: enlarge, minimumScreenFillPercent: 50,
+                keepChapterFirstPageWhole: false,
+              },
+            });
+          });
+        } finally { worker.terminate(); }
+      }, { sourceBytes: Array.from(source), format, enlarge: golden.enlargeOversizedSplits });
+      expect(result.details.pageCount).toBe(golden.outputPages.length);
+      const zip = unzipSync(Uint8Array.from(result.bytes));
+      const pages = format === "CBZ"
+        ? Object.entries(zip).filter(([name]) => name.startsWith("pages/") && name.endsWith(".png")).map(([, bytes]) => bytes)
+        : readImagePagesFromEpub(zip).map(([, bytes]) => bytes);
+      expect(pages).toHaveLength(golden.outputPages.length);
+      const decoded = await page.evaluate(async (pngs) => Promise.all(pngs.map(async (base64) => {
+        const bytes = Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        try {
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), context = canvas.getContext("2d", { willReadFrequently: true })!;
+          context.drawImage(bitmap, 0, 0);
+          const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          return { width: bitmap.width, height: bitmap.height, levels: Array.from({ length: bitmap.width * bitmap.height }, (_, i) => Math.round(pixels[i * 4]! / 85)) };
+        } finally { bitmap.close(); }
+      })), pages.map((bytes) => Buffer.from(bytes).toString("base64")));
+      expect(decoded.map(({ width, height }) => ({ width, height }))).toEqual(golden.outputPages.map(({ width, height }) => ({ width, height })));
+      decoded.forEach((image, index) => {
+        expect(Uint8Array.from(image.levels), `${format} ${golden.id} page ${index} should equal Android QuantizedPage levels`)
+          .toEqual(decodeXtchPageLevels(androidBook, index).levels);
+      });
+    }
+  }
+});
+
 test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }) => {
   test.setTimeout(60_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
