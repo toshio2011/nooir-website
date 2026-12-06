@@ -164,13 +164,12 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     if (legacyCover?.mediaType.toLowerCase().startsWith("image/")) officialCoverPath = legacyCover.path;
   }
   const pages: EpubImagePage[] = [];
-  let officialCover: Uint8Array | undefined;
   if (officialCoverPath) {
     const cover = files[officialCoverPath];
     if (!cover) throw new Error("EPUB cover points to a missing image.");
     const extension = officialCoverPath.split(".").pop()?.toLowerCase() ?? "";
     if (!imageExtensions.has(extension)) throw new Error("EPUB cover image format is unsupported.");
-    officialCover = cover;
+    pages.push({ path: officialCoverPath, bytes: cover, chapter: "Section 1", cover: true });
   }
   const spineItems = asList(spine.itemref);
   if (!spineItems.length || spineItems.length > 1200) throw new Error("EPUB reading order is empty or exceeds 1,200 sections.");
@@ -188,10 +187,6 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     pages.push(...collectChapterImages(chapter, item.path, files).map(([path, bytes]) => ({ path, bytes, chapter: section })));
     if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   }
-  if (officialCoverPath && officialCover) {
-    if (pages[0]?.path === officialCoverPath) pages[0].cover = true;
-    else pages.unshift({ path: officialCoverPath, bytes: officialCover, chapter: "Section 1", cover: true });
-  }
   if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   if (!pages.length) throw new Error("No local page images were found in the EPUB reading order.");
   return { pages, metadata };
@@ -201,7 +196,7 @@ export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
   return readImagePackageFromEpub(files).pages;
 }
 
-/** Compatibility tuple view for callers that only need image paths and bytes. */
+/** Compatibility view of linear spine images, excluding the separate OPF cover entry. */
 export function readImagePagesFromEpub(files: ZipFiles): Array<[string, Uint8Array]> {
-  return readImagePageEntriesFromEpub(files).map(({ path, bytes }) => [path, bytes]);
+  return readImagePackageFromEpub(files).pages.filter(({ cover }) => !cover).map(({ path, bytes }) => [path, bytes]);
 }

@@ -2255,7 +2255,8 @@ test("preserves a manifest-designated EPUB cover as the first CBZ cover page", a
   const output = unzipSync(new Uint8Array(await readFile((await download.path())!)));
   const comicInfo = new TextDecoder().decode(output["ComicInfo.xml"]);
   expect(comicInfo).toContain('<Page Image="0" Type="FrontCover" Bookmark="Section 1"/>');
-  expect(comicInfo).toContain("<PageCount>1</PageCount>");
+  expect(comicInfo).toContain('<Page Image="1"/>');
+  expect(comicInfo).toContain("<PageCount>2</PageCount>");
 });
 
 test("compression-only preserves archive members byte-for-byte", async ({ page }) => {

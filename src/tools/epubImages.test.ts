@@ -75,6 +75,7 @@ describe("image-led EPUB import", () => {
       const pages = readImagePackageFromEpub(archive).pages;
       expect(pages[0]).toMatchObject({ path: "OPS/images/cover.png", chapter: "Section 1", cover: true });
       expect(pages[1]).toMatchObject({ path: "OPS/images/two.png", chapter: "Section 1" });
+      expect(readImagePagesFromEpub(archive).map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
     }
   });
 
