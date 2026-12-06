@@ -591,6 +591,7 @@ class HubAndroidRasterGolden {
 
     @Test fun recoveryAndPanelWriterSettingsMatrixMatchesAndroidAcrossProfilesAndFormats() {
         ensureLargePanelGridFixture()
+        ensureOversizedRowFixture()
         val recovery = MangaConversionOptions(
             preset = "Custom", layout = "PAGED", cropWhiteMargins = false,
             splitSpreads = false, rightToLeft = true, dither = false,
@@ -675,6 +676,18 @@ class HubAndroidRasterGolden {
                     overlapPercent = 8, contextPeekPercent = 0,
                     showFullPageBeforeSplits = false, enlargeOversizedSplits = false,
                     dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("oversized-row-x4-xtch-landscape-enlarge", "hub-android-oversized-row-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    panelMode = "ROW_BY_ROW", orientation = "LANDSCAPE", overlapPercent = 0,
+                    contextPeekPercent = 0, showFullPageBeforeSplits = false,
+                    enlargeOversizedSplits = true, dither = true, renderAlgorithm = "LEGACY",
+                ), panelMode = "ROW_BY_ROW"),
+            WriterParityCase("oversized-row-x4-xtch-landscape-no-enlarge", "hub-android-oversized-row-v1.png",
+                "x4", "XTCH", 480, 800, recovery.copy(
+                    panelMode = "ROW_BY_ROW", orientation = "LANDSCAPE", overlapPercent = 0,
+                    contextPeekPercent = 0, showFullPageBeforeSplits = false,
+                    enlargeOversizedSplits = false, dither = true, renderAlgorithm = "LEGACY",
                 ), panelMode = "ROW_BY_ROW"),
             WriterParityCase("row-textured-x4-xtch-rtl-autofit", "hub-render-source-v1.png",
                 "x4", "XTCH", 480, 800, recovery.copy(
@@ -816,6 +829,30 @@ class HubAndroidRasterGolden {
                 else assertArrayEquals("scaled synthetic grid fixture drifted", file.readBytes(), bytes)
             } finally { scaled.recycle() }
         } finally { base.recycle() }
+    }
+
+    private fun ensureOversizedRowFixture() {
+        val expected = Bitmap.createBitmap(600, 1400, Bitmap.Config.ARGB_8888)
+        try {
+            val pixels = IntArray(expected.width * expected.height)
+            for (y in 0 until expected.height) for (x in 0 until expected.width) {
+                val onArt = x in 45..554 && (y in 20..1010 || y in 1080..1380)
+                val shade = if (onArt && (x * 13 + y * 31) % 97 < 45) 65 else 255
+                pixels[y * expected.width + x] = Color.rgb(shade, shade, shade)
+            }
+            expected.setPixels(pixels, 0, expected.width, 0, 0, expected.width, expected.height)
+            val bytes = ByteArrayOutputStream().use { stream ->
+                check(expected.compress(Bitmap.CompressFormat.PNG, 100, stream))
+                stream.toByteArray()
+            }
+            val file = File(fixtures, "hub-android-oversized-row-v1.png")
+            if (updateGoldens) file.writeBytes(bytes)
+            val decoded = BitmapFactory.decodeByteArray(file.readBytes(), 0, file.length().toInt())
+                ?: error("Could not decode the synthetic oversized row source")
+            try {
+                assertArrayEquals("synthetic oversized row source pixels drifted", bitmapRgba(expected), bitmapRgba(decoded))
+            } finally { decoded.recycle() }
+        } finally { expected.recycle() }
     }
 
     private fun sha256(bytes: ByteArray): String = MessageDigest.getInstance("SHA-256")

@@ -22,6 +22,7 @@ type PanelPrefs = {
   showFullPageBeforeSplits: boolean;
   keepChapterFirstPageWhole: boolean;
   enlargeOversizedSplits: boolean;
+  rowOverlapPercent: 0 | 8;
 };
 type WorkflowStep = "input" | "device" | "output" | "settings" | "preview" | "convert" | "queue";
 
@@ -45,6 +46,7 @@ function readPanelPrefs(): PanelPrefs {
     panelMode: "OFF", rightToLeft: true, contextPeekPercent: 0,
     orientation: "AUTO_FIT",
     showFullPageBeforeSplits: false, keepChapterFirstPageWhole: true, enlargeOversizedSplits: true,
+    rowOverlapPercent: 8,
   };
   try {
     const value = JSON.parse(localStorage.getItem("nooir-panel-settings-v1") || "null") as Partial<PanelPrefs> | null;
@@ -56,6 +58,7 @@ function readPanelPrefs(): PanelPrefs {
       showFullPageBeforeSplits: value?.showFullPageBeforeSplits === true,
       keepChapterFirstPageWhole: value?.keepChapterFirstPageWhole !== false,
       enlargeOversizedSplits: value?.enlargeOversizedSplits !== false,
+      rowOverlapPercent: value?.rowOverlapPercent === 0 ? 0 : 8,
     };
   } catch { return defaults; }
 }
@@ -316,7 +319,7 @@ export default function BookTools() {
           splitSpreads: panelPrefs.panelMode === "OFF",
           rightToLeft: panelPrefs.rightToLeft,
           orientation: panelPrefs.orientation,
-          overlapPercent: panelPrefs.panelMode === "PANEL_BY_PANEL" ? 0 : 8,
+          overlapPercent: panelPrefs.panelMode === "PANEL_BY_PANEL" ? 0 : panelPrefs.rowOverlapPercent,
           panelMode: panelPrefs.panelMode,
           showFullPageBeforeSplits: panelPrefs.showFullPageBeforeSplits,
           contextPeekPercent: panelPrefs.contextPeekPercent,
@@ -538,11 +541,12 @@ export default function BookTools() {
               <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
               <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE">Landscape · Android X3/X4 raster verified</option></select></label>
               <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+              <label>Row overlap<select aria-label="Row overlap" value={panelPrefs.rowOverlapPercent} disabled={panelPrefs.panelMode !== "ROW_BY_ROW"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rowOverlapPercent: Number(event.target.value) as PanelPrefs["rowOverlapPercent"] }))}><option value="8">8% · Hub default</option><option value="0">0%</option></select></label>
               <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
               <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
-              <label className="reference-check"><input type="checkbox" aria-label="Enlarge oversized panels" checked={panelPrefs.enlargeOversizedSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, enlargeOversizedSplits: event.target.checked }))} /> Enlarge oversized panels · Hub default · 50% minimum fill · writer parity prototype</label>
+              <label className="reference-check"><input type="checkbox" aria-label="Enlarge oversized panels" checked={panelPrefs.enlargeOversizedSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, enlargeOversizedSplits: event.target.checked }))} /> Enlarge oversized panels · Hub default · 50% minimum fill</label>
             </div>
-            <p className="quiet">Verified panel profile: Paged layout, Auto Fit, 0% overlap and margin crop off. Verified row mode uses Hub’s 8% overlap and preserves whole tiers. Landscape matches the synthetic Android 480 × 800 raster; reader compatibility is not implied. Webtoon, spread splitting and other settings remain prototypes.</p>
+            <p className="quiet">Verified panel profile: Paged layout, Auto Fit, 0% overlap and margin crop off. Row mode defaults to Hub’s 8% overlap; 0% and 8% are verified. Landscape matches the synthetic Android 480 × 800 raster; reader compatibility is not implied. Webtoon, spread splitting and other settings remain prototypes.</p>
           </details>
           </div>
           <button className="button button-primary full-width sheet-done" type="button" onClick={() => setSettingsOpen(false)}>Done</button>
@@ -556,12 +560,12 @@ export default function BookTools() {
             <label>Reading order<select aria-label="Reading order" value={panelPrefs.rightToLeft ? "RTL" : "LTR"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rightToLeft: event.target.value === "RTL" }))}><option value="RTL">Right to left · Hub default</option><option value="LTR">Left to right</option></select></label>
             <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE">Landscape · Android X3/X4 raster verified</option></select></label>
             <label>Context Peek<select aria-label="Context Peek" value={panelPrefs.contextPeekPercent} disabled={panelPrefs.panelMode !== "PANEL_BY_PANEL"} onChange={(event) => setPanelPrefs((old) => ({ ...old, contextPeekPercent: Number(event.target.value) as PanelPrefs["contextPeekPercent"] }))}><option value="0">Off · Hub default</option><option value="4">4% · verified</option></select></label>
+            <label>Row overlap<select aria-label="Row overlap" value={panelPrefs.rowOverlapPercent} disabled={panelPrefs.panelMode !== "ROW_BY_ROW"} onChange={(event) => setPanelPrefs((old) => ({ ...old, rowOverlapPercent: Number(event.target.value) as PanelPrefs["rowOverlapPercent"] }))}><option value="8">8% · Hub default</option><option value="0">0%</option></select></label>
             <label className="reference-check"><input type="checkbox" aria-label="Show full page before panel frames" checked={panelPrefs.showFullPageBeforeSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, showFullPageBeforeSplits: event.target.checked }))} /> Show full page before panel frames</label>
             <label className="reference-check"><input type="checkbox" aria-label="Keep chapter opening page whole" checked={panelPrefs.keepChapterFirstPageWhole} onChange={(event) => setPanelPrefs((old) => ({ ...old, keepChapterFirstPageWhole: event.target.checked }))} /> Keep chapter opening page whole · Hub default</label>
-            <label className="reference-check"><input type="checkbox" aria-label="Enlarge oversized panels" checked={panelPrefs.enlargeOversizedSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, enlargeOversizedSplits: event.target.checked }))} /> Enlarge oversized panels · Hub default · 50% minimum fill · writer parity prototype</label>
+            <label className="reference-check"><input type="checkbox" aria-label="Enlarge oversized panels" checked={panelPrefs.enlargeOversizedSplits} disabled={panelPrefs.panelMode === "OFF"} onChange={(event) => setPanelPrefs((old) => ({ ...old, enlargeOversizedSplits: event.target.checked }))} /> Enlarge oversized panels · Hub default · 50% minimum fill</label>
             <label>Page layout<select disabled defaultValue="auto"><option value="auto">Auto</option><option>Paged · prototype</option><option>Webtoon · prototype</option></select></label>
             <label>Page orientation<select aria-label="Page orientation" value={panelPrefs.orientation} onChange={(event) => setPanelPrefs((old) => ({ ...old, orientation: event.target.value as HubOrientation }))}><option value="AUTO_FIT">Auto Fit · verified panel workflow</option><option value="PORTRAIT">Portrait · Hub default</option><option value="LANDSCAPE">Landscape · Android X3/X4 raster verified</option></select></label>
-            <label>Overlap<select disabled defaultValue="0"><option value="0">0% · verified workflow</option><option value="8">8% · prototype</option></select></label>
             <label>Contrast<select disabled defaultValue="50"><option value="50">50 · neutral</option><option>55</option><option>60</option></select></label>
             <label>EPUB pages per XHTML<select disabled defaultValue="1"><option value="1">1 · Hub default</option><option value="0">Whole chapter</option></select></label>
             <label>Landscape rotation<select disabled defaultValue="clockwise"><option value="clockwise">Clockwise</option><option>Counterclockwise</option></select></label>

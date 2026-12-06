@@ -711,14 +711,15 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
     cases: Array<{
       id: string; source: string; device: string; format: "XTC" | "XTCH"; width: number; height: number;
-      dither: boolean; renderAlgorithm: string;
+      dither: boolean; renderAlgorithm: string; orientation: string;
       sourceFrames: number[][];
       enlargeOversizedSplits: boolean;
+      overlapPercent: number;
       outputPages: Array<{ index: number; width: number; height: number; sha256: string }>;
       normalizedBookSha256: string;
     }>;
   };
-  const goldens = ["row-grid-x4-xtch-rtl-autofit", "row-grid-x4-xtch-rtl-autofit-no-enlarge", "row-inner-recovery-x4-xtch", "row-textured-x4-xtch-rtl-autofit"]
+  const goldens = ["row-grid-x4-xtch-rtl-autofit", "row-grid-x4-xtch-rtl-autofit-no-enlarge", "oversized-row-x4-xtch-landscape-enlarge", "oversized-row-x4-xtch-landscape-no-enlarge", "row-inner-recovery-x4-xtch", "row-textured-x4-xtch-rtl-autofit"]
     .map((id) => matrix.cases.find((item) => item.id === id)!);
   const screenshotDirectory = new URL("../docs/screenshots/", import.meta.url);
   await mkdir(screenshotDirectory, { recursive: true });
@@ -734,6 +735,11 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
       await advanced.locator("summary").click();
     }
     await settings.getByLabel("Panel mode").selectOption("ROW_BY_ROW");
+    await settings.getByLabel("Page orientation").selectOption(golden.orientation);
+    const rowOverlap = settings.getByLabel("Row overlap");
+    if (index > 0) await expect(rowOverlap).toHaveValue(String(goldens[index - 1]!.overlapPercent));
+    await rowOverlap.selectOption(String(golden.overlapPercent));
+    await settings.getByLabel("Row overlap").selectOption(String(golden.overlapPercent));
     await expect(settings.getByLabel("Context Peek")).toBeDisabled();
     const enlargeOversized = settings.getByLabel("Enlarge oversized panels");
     if (index > 0) await expect(enlargeOversized).toBeChecked({ checked: goldens[index - 1]!.enlargeOversizedSplits });
