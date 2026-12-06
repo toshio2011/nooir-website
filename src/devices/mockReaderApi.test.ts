@@ -263,6 +263,7 @@ describe("local mock reader API", () => {
     expect(progress).toEqual([payload.size]);
     expect(job.message).toContain("metadata-only simulation");
     await expect(api.enqueueTransfer("wrong-size.xtch", payload.size + 1, "/Downloads", payload)).rejects.toThrow(/size changed/);
+    await expect(api.enqueueTransfer("empty.xtch", 0, "/Downloads", new Blob())).rejects.toThrow(/empty conversion output/);
     const controller = new AbortController(); controller.abort();
     await expect(api.enqueueTransfer("cancelled.xtch", payload.size, "/Downloads", payload, { signal: controller.signal }))
       .rejects.toThrow(/verification canceled/);

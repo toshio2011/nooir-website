@@ -597,6 +597,7 @@ export class MockReaderApi {
     if (safeName.includes("/") || safeName.includes("\\")) throw new Error("Use a filename without a folder path.");
     if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0 || sizeBytes > 512 * 1024 * 1024) throw new Error("The simulated transfer is outside the 512 MiB session limit.");
     if (!this.files.get(destination)?.directory) throw new Error("Choose an available destination folder.");
+    if (source && sizeBytes === 0) throw new Error("An empty conversion output cannot be queued.");
     if (source && source.size !== sizeBytes) throw new Error("Converted file size changed before transfer verification.");
     const integrity = source ? await calculateTransferIntegrity(source, { signal: options.signal, onProgress: options.onIntegrityProgress }) : null;
     if (options.signal?.aborted) throw new Error("Transfer file verification canceled.");
