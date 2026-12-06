@@ -596,6 +596,9 @@ test("mobile panel controls produce the Android X4 XTCH golden file", async ({ p
   await expect(page.getByRole("tab", { name: "Universal Book Converter" })).toBeVisible();
   await page.locator("button.mobile-settings-launch").click();
   const settings = page.getByRole("dialog", { name: "Conversion settings" });
+  await settings.getByLabel("Rendering style").selectOption("ATKINSON");
+  await expect(settings.getByRole("status")).toContainText("full Hub parity is not established");
+  await settings.getByLabel("Rendering style").selectOption("LEGACY");
   await settings.locator("summary").click();
   await settings.getByLabel("Panel mode").selectOption("PANEL_BY_PANEL");
   await settings.getByLabel("Context Peek").selectOption("4");
