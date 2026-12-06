@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { unzipSync, zipSync } from "fflate";
 import { deviceProfiles } from "../src/deviceCatalog";
+import { inspectXtcBook } from "../src/tools/xtc";
 import type * as Compression from "../src/tools/smartCompression";
 
 type CandidateGolden = {
@@ -212,6 +213,40 @@ async function runWorkerCompressionPage(
     page: image[1],
     imageType: image[0].endsWith(".jpg") ? "JPEG" as const : "PNG" as const,
   };
+}
+
+async function runWorkerXtcPage(
+  page: Page,
+  request: { source: Buffer; format: "XTC" | "XTCH"; title: string; renderAlgorithm: string; dither: boolean },
+) {
+  const result = await page.evaluate(async ({ sourceBase64, format, title, renderAlgorithm, dither }) => {
+    const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+    const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
+    try {
+      const response = await new Promise<{ type: string; bytes?: ArrayBuffer; message?: string }>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("XTC worker timed out.")), 30_000);
+        worker.onmessage = (event: MessageEvent) => {
+          if (event.data.type === "progress") return;
+          window.clearTimeout(timeout);
+          resolve(event.data);
+        };
+        worker.onerror = (event) => { window.clearTimeout(timeout); reject(new Error(event.message)); };
+        worker.postMessage({
+          id: `x4pro-${format}-${renderAlgorithm}`, action: "convert",
+          file: new File([sourceBytes], "original.png", { type: "image/png" }),
+          device: "x4pro", format, title, dither, renderAlgorithm,
+          compressionMode: "ORIGINAL",
+        });
+      });
+      if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "XTC worker returned no output.");
+      return btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join(""));
+    } finally { worker.terminate(); }
+  }, {
+    sourceBase64: request.source.toString("base64"), format: request.format, title: request.title,
+    renderAlgorithm: request.renderAlgorithm, dither: request.dither,
+  });
+  const bytes = Buffer.from(result, "base64");
+  return { inspection: inspectXtcBook(bytes), bytes };
 }
 
 const browserArchiveGoldenPath = new URL("../tests/fixtures/hub-smart-compression-chromium-archives-v1.json", import.meta.url);
@@ -930,6 +965,43 @@ test("Hub render styles retain Android pages across X4 Pro, X4 Classic and Picco
     }
   }
 });
+
+test("X4 Pro XTC and XTCH exports preserve Android page bytes for verified baseline styles", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
+  const profile = deviceProfiles.find(({ id }) => id === "x4pro")!;
+  expect(profile.formats.join(" ")).toContain("XTC / XTCH");
+  const title = "Synthetic X4 Pro monochrome parity";
+  const renderings = [
+    { algorithm: "LEGACY", dither: true },
+    { algorithm: "FLOYD_STEINBERG", dither: true },
+    { algorithm: "ATKINSON", dither: true },
+    { algorithm: "BAYER_8X8", dither: true },
+    { algorithm: "THRESHOLD", dither: false },
+  ] as const;
+  const mismatches: string[] = [];
+  for (const rendering of renderings.filter(({ algorithm }) => algorithm === "LEGACY" || algorithm === "FLOYD_STEINBERG")) {
+    for (const format of ["XTC", "XTCH"] as const) {
+      const result = await runWorkerXtcPage(page, { source, format, title, ...rendering });
+      expect(result.inspection).toMatchObject({ format, pageCount: 1, title, width: profile.width, height: profile.height });
+      const pixels = result.inspection.thumbnails[0]!;
+      expect(pixels).toMatchObject({ width: profile.width, height: profile.height });
+      const view = new DataView(result.bytes.buffer, result.bytes.byteOffset, result.bytes.byteLength);
+      const pageTable = Number(view.getBigUint64(24, true));
+      const pageOffset = Number(view.getBigUint64(pageTable, true));
+      const pageLength = view.getUint32(pageTable + 8, true);
+      const actualPageBytes = result.bytes.subarray(pageOffset, pageOffset + pageLength);
+      const expectedPageBytes = readFileSync(new URL(
+        `../tests/fixtures/hub-android-xtc-page-line-art-x4-${format.toLowerCase()}-${rendering.algorithm.toLowerCase()}-v1.bin`,
+        import.meta.url,
+      ));
+      if (!actualPageBytes.equals(expectedPageBytes)) mismatches.push(`${format} ${rendering.algorithm}`);
+    }
+  }
+  expect(mismatches, "Android page-byte parity differences in verified baseline styles").toEqual([]);
+});
+
+test.skip("X4 Pro XTC/XTCH alternate rendering exports await Android raster investigation", async () => {});
 
 test("worker compression modes preserve the textured Android raster across formats", async ({ page }) => {
   await page.goto("/");

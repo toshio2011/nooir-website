@@ -183,6 +183,49 @@ class HubAndroidRasterGolden {
         }
     }
 
+    @Test fun x4LineArtSourceHasDepthOneGoldensForEveryExplicitRenderAlgorithm() {
+        val sourceBytes = File(fixtures, "hub-smart-compression-line-art-v1/original.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/hub-smart-compression-line-art-x4-depth-one.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val pageSource = AndroidPageSource(RuntimeEnvironment.getApplication())
+        val algorithms = listOf("FLOYD_STEINBERG", "ATKINSON", "BAYER_8X8", "THRESHOLD")
+        for (algorithm in algorithms) {
+            val options = MangaConversionOptions(
+                renderAlgorithm = algorithm,
+                dither = algorithm != "THRESHOLD",
+            )
+            val page = pageSource.pages(listOf(uri), 480, 800, 1, options).single()
+            saveOrCompare(
+                "hub-android-page-levels-line-art-x4-depth1-${algorithm.lowercase()}-v1.bin",
+                page.levels,
+            )
+        }
+    }
+
+    @Test fun x4LineArtSourceHasAndroidEncodedPageGoldensForXtcFormats() {
+        val sourceBytes = File(fixtures, "hub-smart-compression-line-art-v1/original.png").readBytes()
+        val uri = Uri.parse("content://nooir.test/hub-smart-compression-line-art-x4-encoded-pages.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val algorithms = listOf("LEGACY", "FLOYD_STEINBERG", "ATKINSON", "BAYER_8X8", "THRESHOLD")
+        val pageSource = AndroidPageSource(RuntimeEnvironment.getApplication())
+        for (format in listOf(XtcFormat.XTC, XtcFormat.XTCH)) {
+            for (algorithm in algorithms) {
+                val depth = if (format == XtcFormat.XTC) 1 else 2
+                val options = MangaConversionOptions(
+                    renderAlgorithm = algorithm,
+                    dither = algorithm != "THRESHOLD",
+                )
+                val page = pageSource.pages(listOf(uri), 480, 800, depth, options).single()
+                saveOrCompare(
+                    "hub-android-xtc-page-line-art-x4-${format.name.lowercase()}-${algorithm.lowercase()}-v1.bin",
+                    XtcCodec.encodePage(page),
+                )
+            }
+        }
+    }
+
     @Test fun additionalAndroidProfilesUseHubDimensionsAndFormatAllowLists() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         data class ProfileCase(
