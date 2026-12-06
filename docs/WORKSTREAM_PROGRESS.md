@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 01:20 UTC
+- **Updated:** 2026-12-06 01:22 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Expanding experimental worker compression parity across source classes
 
@@ -14,7 +14,7 @@
 - **Prior implementation validation:** Alpha-derived pages passed Hub PSNR, dark-recall and tile-MSE gates; default alpha CBZ/EPUB 2/3 output matched Android pixels without loading compression modules. Vitest **135/135 across 22 files** and production build passed on the worker implementation checkpoint.
 - **Measured difference:** In Chromium 156.0.8078.79, original browser PNGs were **90,571–90,765 bytes larger** than Android. HIGH/BALANCED/SMALL reduced the gap to **1,611 bytes (X3)** and **2,028 bytes (X4)**; CBZ/EPUB 2 archive deltas were **1,591/2,024 bytes**. EPUB 3 total size is excluded because its random UUID changes DEFLATE length. Smart compression remains experimental and has no UI control.
 - **New device-profile matrix:** Published at [`d981077`](https://github.com/toshio2011/nooir-website/commit/d981077). It uses the actual Hub X4 Pro, X4 Classic and Picco profile definitions and format allowlists. Android/Robolectric strict parity passed **17/17**; Chromium checked **28** model/format/compression combinations and the full compression E2E passed **11/11**. X4 Classic and Picco results are generic EPUB conversion checks, not stock-reader acceptance.
-- **Unpublished changes:** None. Latest published source commit is `d981077`.
+- **Unpublished changes:** None. Latest published source commit is `b69e051`.
 
 ## Next implementation steps
 
@@ -26,7 +26,7 @@
 ## Blockers and dependencies
 
 - GitHub Actions run [47591475682](https://github.com/toshio2011/nooir-website/actions/runs/47591475682) completed with `Run mobile WebKit checks` failed; later row, PWA and Android candidate-parity steps were skipped. The job API confirms the failed step; GitHub's log endpoint returns HTTP 403, leaving the failing assertion unknown.
-- Local WebKit is unavailable. Playwright's dry run identified `cdn.playwright.dev` and `playwright.download.prss.microsoft.com`; a restricted-network draft adding these domains was saved and requires publication. WebKit parity is not claimed.
+- Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
 - No physical device, firmware write, recovery, production resource delivery or public deployment occurred.
