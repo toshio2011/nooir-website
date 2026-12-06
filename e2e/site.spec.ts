@@ -780,14 +780,16 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
             const drawHeight = Math.trunc(Math.fround((bottom - top) * scale));
             const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
             const results = [];
-            for (const quality of ["low", "medium", "high"] as const) {
+            for (const quality of ["none", "low", "medium", "high"] as const) {
               const canvas = new OffscreenCanvas(viewWidth, viewHeight);
               const context = canvas.getContext("2d", { willReadFrequently: true })!;
               context.fillStyle = "white"; context.fillRect(0, 0, viewWidth, viewHeight);
-              context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
+              context.imageSmoothingEnabled = quality !== "none";
+              if (quality !== "none") context.imageSmoothingQuality = quality;
               context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
               const actualPixels = context.getImageData(0, 0, viewWidth, viewHeight).data;
               let rgbPixelsDiffer = 0, grayPixelsDiffer = 0, maxGrayDelta = 0, sumGrayDelta = 0;
+              const firstMismatches: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
               for (let pixel = 0; pixel < viewWidth * viewHeight; pixel++) {
                 const at = pixel * 4;
                 const expectedGray = Math.trunc((expectedPixels[at]! * 299 + expectedPixels[at + 1]! * 587 + expectedPixels[at + 2]! * 114) / 1000);
@@ -795,9 +797,14 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
                 const delta = Math.abs(expectedGray - actualGray);
                 if (expectedPixels[at] !== actualPixels[at] || expectedPixels[at + 1] !== actualPixels[at + 1] || expectedPixels[at + 2] !== actualPixels[at + 2]) rgbPixelsDiffer++;
                 if (delta) grayPixelsDiffer++;
+                if (delta && firstMismatches.length < 5) firstMismatches.push({
+                  x: pixel % viewWidth, y: Math.floor(pixel / viewWidth),
+                  expected: Array.from(expectedPixels.subarray(at, at + 3)),
+                  actual: Array.from(actualPixels.subarray(at, at + 3)),
+                });
                 maxGrayDelta = Math.max(maxGrayDelta, delta); sumGrayDelta += delta;
               }
-              results.push({ quality, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta, meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)) });
+              results.push({ quality, rgbPixelsDiffer, grayPixelsDiffer, maxGrayDelta, meanGrayDelta: Number((sumGrayDelta / (viewWidth * viewHeight)).toFixed(3)), firstMismatches });
             }
             sourceBitmap.close(); referenceBitmap.close();
             return results;

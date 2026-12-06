@@ -223,7 +223,9 @@ async function runWorkerXtcPage(
     const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
     const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
     try {
-      const response = await new Promise<{ type: string; bytes?: ArrayBuffer; message?: string }>((resolve, reject) => {
+      const response = await new Promise<{
+        type: string; bytes?: ArrayBuffer; details?: { originalPreview?: ArrayBuffer }; message?: string;
+      }>((resolve, reject) => {
         const timeout = window.setTimeout(() => reject(new Error("XTC worker timed out.")), 30_000);
         worker.onmessage = (event: MessageEvent) => {
           if (event.data.type === "progress") return;
@@ -239,14 +241,22 @@ async function runWorkerXtcPage(
         });
       });
       if (response.type !== "result" || !response.bytes) throw new Error(response.message ?? "XTC worker returned no output.");
-      return btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join(""));
+      return {
+        bytesBase64: btoa(Array.from(new Uint8Array(response.bytes), (byte) => String.fromCharCode(byte)).join("")),
+        originalPreviewBase64: response.details?.originalPreview
+          ? btoa(Array.from(new Uint8Array(response.details.originalPreview), (byte) => String.fromCharCode(byte)).join(""))
+          : null,
+      };
     } finally { worker.terminate(); }
   }, {
     sourceBase64: request.source.toString("base64"), format: request.format, title: request.title,
     renderAlgorithm: request.renderAlgorithm, dither: request.dither,
   });
-  const bytes = Buffer.from(result, "base64");
-  return { inspection: inspectXtcBook(bytes), bytes };
+  const bytes = Buffer.from(result.bytesBase64, "base64");
+  return {
+    inspection: inspectXtcBook(bytes), bytes,
+    originalPreview: result.originalPreviewBase64 ? Buffer.from(result.originalPreviewBase64, "base64") : null,
+  };
 }
 
 const browserArchiveGoldenPath = new URL("../tests/fixtures/hub-smart-compression-chromium-archives-v1.json", import.meta.url);
@@ -1045,6 +1055,37 @@ test("X4 Pro line-art source sampling matches the pre-quantization Android Canva
     } finally { sourceBitmap.close(); androidBitmap.close(); }
   }, { sourceBase64: source, androidBase64: androidFrame });
   expect(result.differingPixels, `max channel delta ${result.maxChannelDelta}`).toBe(0);
+});
+
+test("worker original-page preview matches the Android canvas frame", async ({ page }) => {
+  await page.goto("/");
+  const result = await runWorkerXtcPage(page, {
+    source: readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url)),
+    format: "XTCH", title: "Synthetic frame parity", renderAlgorithm: "LEGACY", dither: true,
+  });
+  expect(result.originalPreview).not.toBeNull();
+  const frame = readFileSync(new URL("../tests/fixtures/hub-android-rendered-line-art-x4-v1.png", import.meta.url));
+  const differences = await page.evaluate(async ({ workerBase64, androidBase64 }) => {
+    const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const workerBitmap = await createImageBitmap(new Blob([decode(workerBase64)], { type: "image/png" }));
+    const androidBitmap = await createImageBitmap(new Blob([decode(androidBase64)], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Frame comparison canvas unavailable.");
+      context.drawImage(workerBitmap, 0, 0);
+      const workerPixels = context.getImageData(0, 0, 480, 800).data;
+      context.clearRect(0, 0, 480, 800);
+      context.drawImage(androidBitmap, 0, 0);
+      const androidPixels = context.getImageData(0, 0, 480, 800).data;
+      let different = 0;
+      for (let i = 0; i < workerPixels.length; i++) if (workerPixels[i] !== androidPixels[i]) different++;
+      return different;
+    } finally { workerBitmap.close(); androidBitmap.close(); }
+  }, {
+    workerBase64: result.originalPreview!.toString("base64"),
+    androidBase64: frame.toString("base64"),
+  });
+  expect(differences).toBe(0);
 });
 
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
