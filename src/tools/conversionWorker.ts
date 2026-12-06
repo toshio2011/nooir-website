@@ -6,11 +6,12 @@ import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PA
 import { readImagePagesFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
+import type { SmartCompressionMode } from "./smartCompression";
 import { runHubPanelDetection, runHubSourceRegions } from "./hubPanel";
 import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel";
 import { recoverHubInnerPanels } from "./hubRecovery";
 
-type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions> };
+type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; compressionMode?: SmartCompressionMode };
 type InspectRequest = { id: string; action: "inspect"; file: File };
 type Request = ConvertRequest | InspectRequest;
 type Reply =
@@ -56,7 +57,7 @@ function mimeFor(name: string): string {
   return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "webp" ? "image/webp" : ext === "gif" ? "image/gif" : ext === "bmp" ? "image/bmp" : "image/png";
 }
 function safeName(name: string): string { return name.replace(/[^a-zA-Z0-9_. -]/g, "_"); }
-type RasterPage = { page: QuantizedPage; png?: Uint8Array; originalPreview?: Uint8Array; frameIndex: number; frameCount: number };
+type RasterPage = { page: QuantizedPage; png?: Uint8Array; imageType?: "PNG" | "JPEG"; originalPreview?: Uint8Array; frameIndex: number; frameCount: number };
 type RasterFrameOptions = HubMangaOptions & { landscapeClockwise: boolean; contrast: number };
 const defaultMangaOptions: RasterFrameOptions = {
   layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true,
@@ -115,6 +116,95 @@ function releaseCanvas(canvas: OffscreenCanvas | undefined): void {
   canvas.height = 0;
 }
 
+type ArchiveImageCandidate = { bytes: Uint8Array; imageType: "PNG" | "JPEG" };
+function rgbaRowReader(rgba: Uint8ClampedArray, width: number): (y: number, row: Uint32Array) => void {
+  return (y, row) => {
+    const start = y * width * 4;
+    for (let x = 0; x < width; x++) {
+      const p = start + x * 4;
+      row[x] = ((rgba[p + 3]! << 24) | (rgba[p]! << 16) | (rgba[p + 1]! << 8) | rgba[p + 2]!) >>> 0;
+    }
+  };
+}
+
+/** Internal Hub adapter. The UI does not expose these experimental modes; default exports stay original. */
+async function chooseArchiveImage(
+  originalBytes: Uint8Array,
+  width: number,
+  height: number,
+  mode: SmartCompressionMode,
+): Promise<ArchiveImageCandidate> {
+  const original: ArchiveImageCandidate = { bytes: originalBytes, imageType: "PNG" };
+  if (mode === "ORIGINAL") return original;
+  const [{ chooseSmartCompression, compareSmartCompressionRows }, { repackPngLosslessly }] = await Promise.all([
+    import("./smartCompression"),
+    import("./pngLosslessRepack"),
+  ]);
+  let bitmap: ImageBitmap;
+  try { bitmap = await createImageBitmap(new Blob([copyArrayBuffer(originalBytes)], { type: "image/png" })); }
+  catch { return original; }
+  const sourceCanvas = new OffscreenCanvas(width, height);
+  const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+  if (!sourceContext) { bitmap.close(); releaseCanvas(sourceCanvas); return original; }
+  try {
+    if (bitmap.width !== width || bitmap.height !== height) return original;
+    sourceContext.drawImage(bitmap, 0, 0);
+    const sourcePixels = sourceContext.getImageData(0, 0, width, height).data;
+    const sourceRows = rgbaRowReader(sourcePixels, width);
+    const baselineQuality = { exact: true, psnr: Number.POSITIVE_INFINITY, darkRecall: 1, worstTileMse: 0, alphaMatches: true };
+    const baseline = { value: "original", bytes: originalBytes, width, height, quality: baselineQuality };
+    const alternatives: Array<{
+      value: string;
+      bytes: Uint8Array;
+      width: number;
+      height: number;
+      quality: { exact: boolean; psnr: number; darkRecall: number; worstTileMse: number; alphaMatches: boolean };
+      imageType: "PNG" | "JPEG";
+    }> = [];
+    const candidate = async (value: string, bytes: Uint8Array, imageType: "PNG" | "JPEG") => {
+      let candidateBitmap: ImageBitmap | undefined;
+      let candidateCanvas: OffscreenCanvas | undefined;
+      try {
+        candidateBitmap = await createImageBitmap(new Blob([copyArrayBuffer(bytes)], { type: imageType === "PNG" ? "image/png" : "image/jpeg" }));
+        if (candidateBitmap.width !== width || candidateBitmap.height !== height) return;
+        candidateCanvas = new OffscreenCanvas(width, height);
+        const context = candidateCanvas.getContext("2d", { willReadFrequently: true });
+        if (!context) return;
+        context.drawImage(candidateBitmap, 0, 0);
+        const candidatePixels = context.getImageData(0, 0, width, height).data;
+        alternatives.push({
+          value, bytes, width, height,
+          quality: compareSmartCompressionRows(width, height, sourceRows, rgbaRowReader(candidatePixels, width)),
+          imageType,
+        });
+      } catch {
+        // Hub treats an individual codec failure as an unavailable candidate and keeps trying.
+      } finally {
+        candidateBitmap?.close();
+        releaseCanvas(candidateCanvas);
+      }
+    };
+
+    try {
+      const png = repackPngLosslessly(originalBytes);
+      if (png) await candidate("png-lossless", png, "PNG");
+    } catch { /* Keep Hub's original if optional PNG repacking fails. */ }
+    const qualities = mode === "HIGH" ? [95] : mode === "BALANCED" ? [95, 88] : [95, 88, 78];
+    for (const quality of qualities) {
+      try {
+        const blob = await sourceCanvas.convertToBlob({ type: "image/jpeg", quality: quality / 100 });
+        await candidate("jpeg-" + quality, new Uint8Array(await blob.arrayBuffer()), "JPEG");
+      } catch { /* Keep Hub's original if an optional JPEG codec fails. */ }
+    }
+    const selected = chooseSmartCompression(baseline, alternatives, mode);
+    const picked = alternatives.find(({ value }) => value === selected.value);
+    return picked ? { bytes: picked.bytes, imageType: picked.imageType as "PNG" | "JPEG" } : original;
+  } finally {
+    bitmap.close();
+    releaseCanvas(sourceCanvas);
+  }
+}
+
 function drawFrame(
   bitmap: ImageBitmap,
   size: { width: number; height: number },
@@ -171,6 +261,7 @@ async function* rasterFrames(
   options: RasterFrameOptions,
   includeOriginalPreview = false,
   includeArchivePage = false,
+  compressionMode: SmartCompressionMode = "ORIGINAL",
 ): AsyncGenerator<RasterPage> {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a browser with image decoding and canvas rendering in workers.");
   const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
@@ -228,6 +319,7 @@ async function* rasterFrames(
         // Rebuild the PNG from the actual quantized result consumed by the XTC writer.
         const depth = format === "XTC" ? 1 : 2, max = depth === 1 ? 1 : 3;
         let png: Uint8Array | undefined;
+        let imageType: "PNG" | "JPEG" = "PNG";
         if (includeArchivePage) {
           const pngCanvas = new OffscreenCanvas(size.width, size.height), pngContext = pngCanvas.getContext("2d");
           try {
@@ -240,6 +332,11 @@ async function* rasterFrames(
             pngContext.putImageData(new ImageData(output, size.width, size.height), 0, 0);
             png = new Uint8Array(await (await pngCanvas.convertToBlob({ type: "image/png" })).arrayBuffer());
           } finally { releaseCanvas(pngCanvas); }
+          if (png && compressionMode !== "ORIGINAL") {
+            const optimized = await chooseArchiveImage(png, size.width, size.height, compressionMode);
+            png = optimized.bytes;
+            imageType = optimized.imageType;
+          }
         }
         let originalPreview: Uint8Array | undefined;
         if (includeOriginalPreview && frameIndex === 0) {
@@ -247,7 +344,7 @@ async function* rasterFrames(
           try { originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer()); }
           finally { releaseCanvas(original.canvas); }
         }
-        rasterPage = { page, png, originalPreview, frameIndex, frameCount: frames.length };
+        rasterPage = { page, png, imageType, originalPreview, frameIndex, frameCount: frames.length };
       } finally { releaseCanvas(rendered.canvas); }
       yield rasterPage;
     }
@@ -265,6 +362,8 @@ async function convert(req: ConvertRequest): Promise<void> {
   assertInputSize(req.file.size);
   if (!profiles[req.device]) throw new Error("Choose a Nooir Hub device profile.");
   if (!["XTC", "XTCH", "CBZ", "EPUB2", "EPUB3", "COMPRESS"].includes(req.format)) throw new Error("This output format is not available.");
+  const compressionMode: SmartCompressionMode = req.compressionMode ?? "ORIGINAL";
+  if (!["ORIGINAL", "HIGH", "BALANCED", "SMALL"].includes(compressionMode)) throw new Error("Unsupported experimental compression mode.");
   if (req.format === "COMPRESS" && !/\.(epub|cbz|zip)$/i.test(req.file.name)) {
     throw new Error("Compression only accepts ZIP, CBZ or EPUB archives; loose images and PDFs cannot be repacked.");
   }
@@ -312,6 +411,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   const pages: QuantizedPage[] = [], archivePages: HubCompatibleCbzPage[] = [], previews: { width: number; height: number; pixels: ArrayBuffer }[] = [];
   const writesXtc = req.format === "XTC" || req.format === "XTCH";
   const writesImageArchive = req.format === "EPUB" || req.format === "EPUB2" || req.format === "EPUB3" || req.format === "CBZ";
+  if (compressionMode !== "ORIGINAL" && !writesImageArchive) throw new Error("Experimental smart compression is only valid for CBZ and EPUB output.");
   let originalPreview: Uint8Array | undefined;
   let pixels = 0, outputPageCount = 0;
   const sourceEntries: AsyncGenerator<SourceEntry> = pdfPageStream
@@ -338,7 +438,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     }
     let framesRendered = 0;
     for await (const result of rasterFrames(bytes, target, req.format, req.dither,
-      req.renderAlgorithm, sourceOptions, i === 0, writesImageArchive)) {
+      req.renderAlgorithm, sourceOptions, i === 0, writesImageArchive, compressionMode)) {
       framesRendered++;
       if (i === 0 && result.frameIndex === 0) originalPreview = result.originalPreview;
       pixels += target.width * target.height;
@@ -348,7 +448,7 @@ async function convert(req: ConvertRequest): Promise<void> {
       if (writesXtc) pages.push(result.page);
       if (writesImageArchive) {
         if (!result.png) throw new Error("Archive page image could not be encoded.");
-        archivePages.push({ chapter, bytes: result.png, width: target.width, height: target.height, imageType: "PNG", isCover: cover && result.frameIndex === 0 });
+        archivePages.push({ chapter, bytes: result.png, width: target.width, height: target.height, imageType: result.imageType ?? "PNG", isCover: cover && result.frameIndex === 0 });
       }
       if (previews.length < 5) previews.push(pagePreview(result.page, req.format === "XTC" ? 1 : 2));
       send({ id: req.id, type: "progress", value: (i + (result.frameIndex + 1) / result.frameCount) / inputPageCount,
@@ -359,7 +459,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
-  const archiveMetadata = { title, series: title, direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const };
+  const archiveMetadata = { title, series: title, language: "en", direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const };
   if (req.format === "XTC" || req.format === "XTCH") {
     output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
   } else if (req.format === "CBZ") {

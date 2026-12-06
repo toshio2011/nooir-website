@@ -117,7 +117,7 @@ class HubAndroidCompressionGolden {
         return cases.joinToString(",")
     }
 
-    private fun multiPageArchiveSizesJson(sourceBytes: ByteArray, width: Int, height: Int): String {
+    private fun multiPageArchiveSizesJson(sourceBytes: ByteArray, secondaryBytes: ByteArray, width: Int, height: Int): String {
         val metadata = ExtendedMetadata(
             title = "Synthetic compression parity",
             identifier = "urn:uuid:11111111-2222-3333-4444-555555555555",
@@ -126,9 +126,11 @@ class HubAndroidCompressionGolden {
         val source = ArchivePage("Synthetic chapter", sourceBytes, width, height)
         return SmartArchiveCompression.Mode.values().flatMap { mode ->
             val encoded = AndroidArchiveCompression.encode(source, mode)
+            val secondary = AndroidArchiveCompression.encode(
+                ArchivePage("Synthetic chapter", secondaryBytes, width, height), mode)
             val pages = sequenceOf(
                 encoded.copy(chapter = "Synthetic chapter 1"),
-                encoded.copy(chapter = "Synthetic chapter 2"),
+                secondary.copy(chapter = "Synthetic chapter 2"),
             )
             ExportFormat.values().filter { it == ExportFormat.CBZ || it == ExportFormat.EPUB || it == ExportFormat.EPUB2 }.map { format ->
                 val output = ByteArrayOutputStream()
@@ -152,11 +154,102 @@ class HubAndroidCompressionGolden {
     private fun persistMultiPageArchiveGolden(directoryName: String, width: Int, height: Int) {
         val directory = File(websiteRoot, "tests/fixtures/%s".format(directoryName))
         val sourceBytes = File(directory, "original.png").readBytes()
-        val cases = multiPageArchiveSizesJson(sourceBytes, width, height)
+        val secondaryBytes = secondarySource(sourceBytes)
+        val secondaryFile = File(directory, "original-secondary.png")
+        if (updateGoldens) secondaryFile.writeBytes(secondaryBytes)
+        else assertArrayEquals(secondaryFile.name, secondaryFile.readBytes(), secondaryBytes)
+        val cases = multiPageArchiveSizesJson(sourceBytes, secondaryBytes, width, height)
         val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"width\":%d,\"height\":%d,\"cases\":[%s]}\n"
             .format(width, height, cases)
         val target = File(directory, "hub-android-multipage-archives-v1.json")
         if (updateGoldens) target.writeText(json) else assertEquals(target.readText(), json)
+    }
+
+    private fun workerRasterArchiveGolden(width: Int, height: Int, levelsFile: String): String {
+        val levels = File(websiteRoot, "tests/fixtures/%s".format(levelsFile)).readBytes()
+        assertEquals(width * height, levels.size)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val pixels = IntArray(levels.size) { index ->
+                val gray = (levels[index].toInt() and 255) * 85
+                (0xff shl 24) or (gray shl 16) or (gray shl 8) or gray
+            }
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+            val sourceBytes = png(bitmap)
+            val source = ArchivePage("hub-render-source-v1", sourceBytes, width, height)
+            val metadata = ExtendedMetadata(
+                title = "Synthetic compression parity",
+                direction = ReadingDirection.RIGHT_TO_LEFT,
+            )
+            val formats = listOf(
+                ExportFormat.CBZ to "CBZ",
+                ExportFormat.EPUB2 to "EPUB2",
+                ExportFormat.EPUB to "EPUB3",
+            )
+            return SmartArchiveCompression.Mode.values().flatMap { mode ->
+                val encoded = AndroidArchiveCompression.encode(source, mode)
+                formats.map { (format, formatName) ->
+                    val output = ByteArrayOutputStream()
+                    BookArchiveWriter.write(format, sequenceOf(encoded), output, metadata)
+                    val archiveBytes = output.toByteArray()
+                    val entries = ZipInputStream(ByteArrayInputStream(archiveBytes)).use { zip ->
+                        val values = mutableListOf<String>()
+                        while (true) {
+                            val entry = zip.nextEntry ?: break
+                            val bytes = zip.readBytes()
+                            val hashBytes = if (entry.name == "OEBPS/package.opf") {
+                                String(bytes).replace(
+                                    Regex("urn:uuid:[0-9a-fA-F-]{36}"),
+                                    "urn:uuid:00000000-0000-0000-0000-000000000000",
+                                ).toByteArray()
+                            } else bytes
+                            values += "{\"name\":\"%s\",\"byteLength\":%d,\"sha256\":\"%s\"}".format(entry.name, bytes.size, sha256(hashBytes))
+                            zip.closeEntry()
+                        }
+                        values.joinToString(",")
+                    }
+                    val imageSha = sha256(encoded.imagePng)
+                    // EPUB 3 intentionally generates a random UUID; its DEFLATE
+                    // size can vary slightly, so don't make archive length a golden.
+                    val totalBytes = if (format == ExportFormat.EPUB) "null" else archiveBytes.size.toString()
+                    "{\"mode\":\"%s\",\"format\":\"%s\",\"imageType\":\"%s\",\"imageSha256\":\"%s\",\"totalBytes\":%s,\"entries\":[%s]}"
+                        .format(mode, formatName, encoded.imageType, imageSha, totalBytes, entries)
+                }
+            }.joinToString(",")
+        } finally { bitmap.recycle() }
+    }
+
+    private fun persistWorkerRasterCompressionGolden(device: String, width: Int, height: Int, levelsFile: String) {
+        val json = "{\"hubCommit\":\"b5edb30235bdf7bb431b03434e708ee856158dbb\",\"androidApi\":35,\"device\":\"%s\",\"width\":%d,\"height\":%d,\"cases\":[%s]}\n"
+            .format(device, width, height, workerRasterArchiveGolden(width, height, levelsFile))
+        val target = File(websiteRoot, "tests/fixtures/hub-render-%s-smart-compression-v1.json".format(device))
+        if (updateGoldens) target.writeText(json) else assertEquals(target.readText(), json)
+    }
+
+    @Test fun workerX4RasterCompressionMatchesAndroidBookWriter() =
+        persistWorkerRasterCompressionGolden("x4", 480, 800, "hub-android-page-levels-xtch-x4-v1.bin")
+
+    @Test fun workerX3RasterCompressionMatchesAndroidBookWriter() =
+        persistWorkerRasterCompressionGolden("x3", 528, 792, "hub-android-page-levels-xtch-x3-v1.bin")
+
+    private fun secondarySource(sourceBytes: ByteArray): ByteArray {
+        val decoded = decode(sourceBytes)
+        val bitmap = decoded.copy(Bitmap.Config.ARGB_8888, true)
+        decoded.recycle()
+        try {
+            val pixels = IntArray(bitmap.width * bitmap.height)
+            bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            for (i in pixels.indices) {
+                val color = pixels[i]
+                val alpha = color and -0x1000000
+                val red = 255 - ((color ushr 16) and 255)
+                val green = 255 - ((color ushr 8) and 255)
+                val blue = 255 - (color and 255)
+                pixels[i] = alpha or (red shl 16) or (green shl 8) or blue
+            }
+            bitmap.setPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+            return png(bitmap)
+        } finally { bitmap.recycle() }
     }
 
     private fun persistFixtureSet(directory: File, candidates: List<Candidate>, json: String) {

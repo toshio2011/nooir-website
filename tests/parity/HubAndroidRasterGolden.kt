@@ -91,6 +91,12 @@ class HubAndroidRasterGolden {
         assertEquals(2, page.depth)
         saveOrCompare("hub-android-page-levels-xtch-x4-v1.bin", page.levels)
 
+        val x3Page = pageSource.pages(listOf(uri), 528, 792, 2, MangaConversionOptions()).single()
+        assertEquals(528, x3Page.width)
+        assertEquals(792, x3Page.height)
+        assertEquals(2, x3Page.depth)
+        saveOrCompare("hub-android-page-levels-xtch-x3-v1.bin", x3Page.levels)
+
         val encodedPage = XtcCodec.encodePage(page)
         saveOrCompare("hub-android-page-bytes-xtch-x4-v1.bin", encodedPage)
         val book = writeBook(listOf(page), "hub-render-source-v1")
