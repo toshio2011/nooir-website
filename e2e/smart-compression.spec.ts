@@ -1118,7 +1118,8 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
       if (!sourceContext) throw new Error("Android sampler source canvas is unavailable.");
       sourceContext.drawImage(bitmap, 0, 0);
       const sourcePixels = sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
-      const { encodeXtcPage, quantizeGray } = await import("/src/tools/xtc.ts");
+      const xtcModulePath = "/src/tools/xtc.ts";
+      const { encodeXtcPage, quantizeGray } = await import(xtcModulePath);
       for (const [index, frame] of frames.entries()) {
         const [left, top, right, bottom] = frame.region;
         const viewWidth = frame.landscape ? 800 : 480, viewHeight = frame.landscape ? 480 : 800;
@@ -1170,7 +1171,10 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             gray[pixel] = Math.trunc((sampled[at]! * 299 + sampled[at + 1]! * 587 + sampled[at + 2]! * 114) / 1000);
             canvasGray[pixel] = Math.trunc((native[at]! * 299 + native[at + 1]! * 587 + native[at + 2]! * 114) / 1000);
           }
-          const hex = async (bytes: Uint8Array) => Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+          const hex = async (bytes: Uint8Array) => {
+            const owned = new Uint8Array(bytes.byteLength); owned.set(bytes);
+            return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", owned.buffer as ArrayBuffer)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+          };
           const depth = androidFormat === "XTC" ? 1 : 2;
           const algorithm = androidRenderAlgorithm as "LEGACY" | "FLOYD_STEINBERG" | "ATKINSON" | "BAYER_8X8" | "THRESHOLD";
           const skiaPage = encodeXtcPage(quantizeGray(480, 800, gray, depth, algorithm, androidDither), androidFormat);
