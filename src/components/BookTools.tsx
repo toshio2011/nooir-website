@@ -312,7 +312,7 @@ export default function BookTools() {
       });
       worker.postMessage({
         id: item.id, action: "convert", file: item.file, device, format,
-        title: title || item.file.name.replace(/\.[^.]+$/, ""), dither, renderAlgorithm,
+        title, dither, renderAlgorithm,
         manga: {
           layout: panelPrefs.panelMode === "OFF" ? "AUTO" : "PAGED",
           cropWhiteMargins: false,

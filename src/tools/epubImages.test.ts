@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { unzipSync, zipSync } from "fflate";
-import { readImagePageEntriesFromEpub, readImagePagesFromEpub, resolveEpubPath } from "./epubImages";
+import { readImagePackageFromEpub, readImagePageEntriesFromEpub, readImagePagesFromEpub, resolveEpubPath } from "./epubImages";
 
 const text = (value: string) => new TextEncoder().encode(value);
 const fixture = (chapterA: string, chapterB = "<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/two.png' alt=''/></body></html>") => zipSync({
@@ -31,6 +31,13 @@ describe("image-led EPUB import", () => {
     archive["OPS/book.opf"] = text(opf.replace("<itemref idref='two'/>", "<itemref idref='two' linear='no'/>") );
     expect(readImagePageEntriesFromEpub(archive).map(({ path, chapter }) => [path, chapter]))
       .toEqual([["OPS/images/one.png", "Section 1"]]);
+  });
+
+  it("reads bounded Dublin Core book metadata locally from the OPF", () => {
+    const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
+    const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
+    archive["OPS/book.opf"] = text(opf.replace("<manifest>", "<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>  A local title </dc:title><dc:creator>Writer</dc:creator><dc:description>  A   short note </dc:description><dc:language>fi</dc:language></metadata><manifest>"));
+    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A short note", language: "fi" });
   });
 
   it("keeps image pages when XHTML has alternative text but no visible body prose", () => {

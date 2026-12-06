@@ -3,7 +3,7 @@ import { repackArchive } from "./archiveCompression";
 import { writeHubCompatibleCbz, type HubCompatibleCbzPage } from "./cbzWriter";
 import { writeHubCompatibleEpub } from "./epubWriter";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
-import { readImagePageEntriesFromEpub } from "./epubImages";
+import { readImagePackageFromEpub } from "./epubImages";
 import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
 import type { SmartCompressionMode } from "./smartCompression";
@@ -376,6 +376,7 @@ async function convert(req: ConvertRequest): Promise<void> {
   if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");
   let files: Record<string, Uint8Array> = {};
   let entries: SourceEntry[] | undefined;
+  let sourceMetadata: ReturnType<typeof readImagePackageFromEpub>["metadata"] = {};
   let pdfPageStream: Awaited<ReturnType<typeof openPdfStream>> | undefined;
   const inputTitle = req.file.name.replace(/\.[^.]+$/, "");
   if (imageInput) {
@@ -391,9 +392,11 @@ async function convert(req: ConvertRequest): Promise<void> {
       await yieldToUi();
     }
     files = unzipSync(input);
-    if (req.format !== "COMPRESS") entries = readImagePageEntriesFromEpub(files).map(({ bytes, chapter }) => ({
-      bytes, chapter, cover: false, namedCover: false,
-    }));
+    if (req.format !== "COMPRESS") {
+      const book = readImagePackageFromEpub(files);
+      sourceMetadata = book.metadata;
+      entries = book.pages.map(({ bytes, chapter }) => ({ bytes, chapter, cover: false, namedCover: false }));
+    }
   }
   else if (pdfInput) {
     pdfPageStream = await openPdfStream(input, target, req.id);
@@ -409,7 +412,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     }
     files = unzipSync(input); entries = archiveSourceEntries(files, inputTitle);
   }
-  const title = req.title.trim() || inputTitle;
+  const title = req.title.trim() || sourceMetadata.title || inputTitle;
   if (req.format === "COMPRESS") {
     send({ id: req.id, type: "progress", value: 0.75, message: "Repacking archive members locally" });
     await yieldToUi();
@@ -475,7 +478,11 @@ async function convert(req: ConvertRequest): Promise<void> {
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
-  const archiveMetadata = { title, series: title, language: "en", direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const };
+  const archiveMetadata = {
+    title, author: sourceMetadata.author, description: sourceMetadata.description,
+    series: title, language: sourceMetadata.language ?? "en",
+    direction: baseMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
+  };
   if (req.format === "XTC" || req.format === "XTCH") {
     output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
   } else if (req.format === "CBZ") {

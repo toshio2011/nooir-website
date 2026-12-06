@@ -108,9 +108,11 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
 }
 
 export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string };
+export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string };
+export type ImageEpubPackage = { pages: EpubImagePage[]; metadata: EpubPackageMetadata };
 
 /** Read only image-led EPUB pages in OPF spine order; never fetch remote assets. */
-export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
+export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
   const mime = files.mimetype;
   if (!mime || new TextDecoder().decode(mime) !== "application/epub+zip") throw new Error("The ZIP is not a valid EPUB package.");
   const containerBytes = files["META-INF/container.xml"];
@@ -125,6 +127,18 @@ export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
   const pkg = asObject(opf.package);
   const manifest = asObject(pkg?.manifest), spine = asObject(pkg?.spine);
   if (!manifest || !spine) throw new Error("EPUB content document has no manifest or reading order.");
+  const meta = asObject(pkg?.metadata);
+  const metadataField = (name: string, limit: number): string | undefined => {
+    const raw = asList(meta?.[name])[0];
+    const object = asObject(raw);
+    const value = typeof raw === "string" ? raw : String(object?.["#text"] ?? "");
+    const normalized = value.replace(/\s+/g, " ").trim().slice(0, limit);
+    return normalized || undefined;
+  };
+  const metadata: EpubPackageMetadata = {
+    title: metadataField("title", 150), author: metadataField("creator", 90),
+    description: metadataField("description", 2000), language: metadataField("language", 35),
+  };
   const byId = new Map<string, { path: string; mediaType: string; properties: string }>();
   for (const raw of asList(manifest.item)) {
     const item = asObject(raw);
@@ -152,7 +166,11 @@ export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
     if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   }
   if (!pages.length) throw new Error("No local page images were found in the EPUB reading order.");
-  return pages;
+  return { pages, metadata };
+}
+
+export function readImagePageEntriesFromEpub(files: ZipFiles): EpubImagePage[] {
+  return readImagePackageFromEpub(files).pages;
 }
 
 /** Compatibility tuple view for callers that only need image paths and bytes. */
