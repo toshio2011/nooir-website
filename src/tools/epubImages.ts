@@ -132,7 +132,7 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     const raw = asList(meta?.[name])[0];
     const object = asObject(raw);
     const value = typeof raw === "string" ? raw : String(object?.["#text"] ?? "");
-    const normalized = value.replace(/\s+/g, " ").trim().slice(0, limit);
+    const normalized = value.trim().slice(0, limit);
     return normalized || undefined;
   };
   const metadata: EpubPackageMetadata = {

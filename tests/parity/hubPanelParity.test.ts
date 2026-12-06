@@ -47,7 +47,7 @@ describe("Hub panel geometry compiled from pinned Kotlin source", () => {
       .cases.filter((item) => item.panelMode === "ROW_BY_ROW");
     const gridCases = rowCases.filter((item) => item.source === "hub-panel-grid-v1.png");
     expect(gridCases.map((item) => item.id)).toEqual([
-      "row-grid-x3-xtc-ltr", "row-grid-x4-xtch-rtl-autofit",
+      "row-grid-x3-xtc-ltr", "row-grid-x4-xtch-rtl-autofit", "row-grid-x4-xtch-rtl-autofit-no-enlarge",
     ]);
     for (const item of gridCases) {
       const expected = item.showFullPageBeforeSplits ? [[0, 0, grid.width, grid.height], ...sourceFrames] : sourceFrames;

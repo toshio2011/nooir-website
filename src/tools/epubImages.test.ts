@@ -37,7 +37,16 @@ describe("image-led EPUB import", () => {
     const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
     const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
     archive["OPS/book.opf"] = text(opf.replace("<manifest>", "<metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>  A local title </dc:title><dc:creator>Writer</dc:creator><dc:description>  A   short note </dc:description><dc:language>fi</dc:language></metadata><manifest>"));
-    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A short note", language: "fi" });
+    expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A   short note", language: "fi" });
+  });
+
+  it("keeps Hub's source title and creator length bounds", () => {
+    const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
+    const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
+    archive["OPS/book.opf"] = text(opf.replace("<manifest>", `<metadata><title>${"T".repeat(151)}</title><creator>${"A".repeat(91)}</creator></metadata><manifest>`));
+    const metadata = readImagePackageFromEpub(archive).metadata;
+    expect(metadata.title).toHaveLength(150);
+    expect(metadata.author).toHaveLength(90);
   });
 
   it("promotes OPF cover-image and legacy cover metadata ahead of spine pages", () => {
