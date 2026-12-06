@@ -112,8 +112,13 @@ export function MockBookshelf({ api }: { api: MockReaderApi }) {
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
   const [selectedPaths, setSelectedPaths] = useState<Set<string>>(() => new Set());
   const [bulkAuthor, setBulkAuthor] = useState("");
+  const [bulkTitle, setBulkTitle] = useState("");
+  const [bulkSynopsis, setBulkSynopsis] = useState({ mode: "keep" as "keep" | "set" | "clear", value: "" });
+  const [bulkReview, setBulkReview] = useState({ mode: "keep" as "keep" | "set" | "clear", value: "" });
   const [bulkStatus, setBulkStatus] = useState<ReadingStatus | "">("");
   const [bulkProgress, setBulkProgress] = useState("");
+  const [bulkStartDate, setBulkStartDate] = useState({ mode: "keep" as "keep" | "set" | "clear", value: "" });
+  const [bulkFinishDate, setBulkFinishDate] = useState({ mode: "keep" as "keep" | "set" | "clear", value: "" });
   const [bulkRating, setBulkRating] = useState("");
   const [bulkFavorite, setBulkFavorite] = useState("");
   const [bulkTags, setBulkTags] = useState("");
@@ -187,9 +192,18 @@ export function MockBookshelf({ api }: { api: MockReaderApi }) {
   function saveBulk(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const patch: BulkBookPatch = {};
+    if (bulkTitle.trim()) patch.title = bulkTitle;
     if (bulkAuthor.trim()) patch.author = bulkAuthor;
+    if (bulkSynopsis.mode === "set") patch.synopsis = bulkSynopsis.value;
+    else if (bulkSynopsis.mode === "clear") patch.synopsis = "";
+    if (bulkReview.mode === "set") patch.review = bulkReview.value;
+    else if (bulkReview.mode === "clear") patch.review = "";
     if (bulkStatus) patch.status = bulkStatus;
     if (bulkProgress) patch.progress = Number(bulkProgress);
+    if (bulkStartDate.mode === "set") patch.startDate = deviceDateKeyFromInput(bulkStartDate.value);
+    else if (bulkStartDate.mode === "clear") patch.startDate = 0;
+    if (bulkFinishDate.mode === "set") patch.finishDate = deviceDateKeyFromInput(bulkFinishDate.value);
+    else if (bulkFinishDate.mode === "clear") patch.finishDate = 0;
     if (bulkRating) patch.rating = Number(bulkRating);
     if (bulkFavorite) patch.favorite = bulkFavorite === "yes";
     if (bulkTags.trim()) patch.tags = bulkTags.split(",").map((value) => value.trim()).filter(Boolean);
@@ -197,7 +211,7 @@ export function MockBookshelf({ api }: { api: MockReaderApi }) {
     try {
       const count = api.bulkUpdateBooks([...selectedPaths], patch);
       setNotice(`Updated ${count} selected books in browser-local mock data.`);
-      setSelectedPaths(new Set()); setBulkAuthor(""); setBulkStatus(""); setBulkProgress(""); setBulkRating(""); setBulkFavorite(""); setBulkTags(""); setBulkCollections("");
+      setSelectedPaths(new Set()); setBulkTitle(""); setBulkAuthor(""); setBulkSynopsis({ mode: "keep", value: "" }); setBulkReview({ mode: "keep", value: "" }); setBulkStatus(""); setBulkProgress(""); setBulkStartDate({ mode: "keep", value: "" }); setBulkFinishDate({ mode: "keep", value: "" }); setBulkRating(""); setBulkFavorite(""); setBulkTags(""); setBulkCollections("");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Bulk edit could not be saved."); }
   }
 
@@ -215,14 +229,19 @@ export function MockBookshelf({ api }: { api: MockReaderApi }) {
     <div className="bookshelf-selection-tools"><span>{selectedPaths.size} selected · browser-local bulk edit</span><button className="button button-secondary" type="button" onClick={selectVisibleBooks}>Select this page</button><button className="text-link" type="button" onClick={() => setSelectedPaths(new Set())} disabled={!selectedPaths.size}>Clear selection</button></div>
     {selectedPaths.size > 0 && <form className="bookshelf-bulk-form" onSubmit={saveBulk}>
       <strong>Bulk edit {selectedPaths.size} books</strong>
+      <label>Set title<input value={bulkTitle} onChange={(event) => setBulkTitle(event.target.value)} placeholder="Blank keeps current" maxLength={160} /></label>
       <label>Set author<input value={bulkAuthor} onChange={(event) => setBulkAuthor(event.target.value)} placeholder="Blank keeps current" maxLength={120} /></label>
+      <label>Synopsis action<select aria-label="Bulk synopsis action" value={bulkSynopsis.mode} onChange={(event) => setBulkSynopsis({ ...bulkSynopsis, mode: event.target.value as typeof bulkSynopsis.mode })}><option value="keep">Keep current</option><option value="set">Set text</option><option value="clear">Clear text</option></select>{bulkSynopsis.mode === "set" && <textarea aria-label="Bulk synopsis" value={bulkSynopsis.value} maxLength={2000} rows={2} onChange={(event) => setBulkSynopsis({ ...bulkSynopsis, value: event.target.value })} />}</label>
+      <label>Review action<select aria-label="Bulk review action" value={bulkReview.mode} onChange={(event) => setBulkReview({ ...bulkReview, mode: event.target.value as typeof bulkReview.mode })}><option value="keep">Keep current</option><option value="set">Set text</option><option value="clear">Clear text</option></select>{bulkReview.mode === "set" && <textarea aria-label="Bulk review" value={bulkReview.value} maxLength={2000} rows={2} onChange={(event) => setBulkReview({ ...bulkReview, value: event.target.value })} />}</label>
       <label>Status<select value={bulkStatus} onChange={(event) => setBulkStatus(event.target.value as ReadingStatus | "")}><option value="">Keep current</option><option>New</option><option>Reading</option><option>On Hold</option><option>Finished</option></select></label>
       <label>Progress (%)<input type="number" min="0" max="100" value={bulkProgress} onChange={(event) => setBulkProgress(event.target.value)} placeholder="Keep current" /></label>
+      <label>Start date action<select aria-label="Bulk start date action" value={bulkStartDate.mode} onChange={(event) => setBulkStartDate({ ...bulkStartDate, mode: event.target.value as typeof bulkStartDate.mode })}><option value="keep">Keep current</option><option value="set">Set date</option><option value="clear">Clear date</option></select>{bulkStartDate.mode === "set" && <input aria-label="Bulk start date" type="date" required value={bulkStartDate.value} onChange={(event) => setBulkStartDate({ ...bulkStartDate, value: event.target.value })} />}</label>
+      <label>Finish date action<select aria-label="Bulk finish date action" value={bulkFinishDate.mode} onChange={(event) => setBulkFinishDate({ ...bulkFinishDate, mode: event.target.value as typeof bulkFinishDate.mode })}><option value="keep">Keep current</option><option value="set">Set date</option><option value="clear">Clear date</option></select>{bulkFinishDate.mode === "set" && <input aria-label="Bulk finish date" type="date" required value={bulkFinishDate.value} onChange={(event) => setBulkFinishDate({ ...bulkFinishDate, value: event.target.value })} />}</label>
       <label>Rating<select value={bulkRating} onChange={(event) => setBulkRating(event.target.value)}><option value="">Keep current</option>{[1, 2, 3, 4, 5].map((value) => <option key={value} value={value}>{value} stars</option>)}</select></label>
       <label>Favorite<select value={bulkFavorite} onChange={(event) => setBulkFavorite(event.target.value)}><option value="">Keep current</option><option value="yes">Set favorite</option><option value="no">Remove favorite</option></select></label>
       <label>Set tags<input value={bulkTags} onChange={(event) => setBulkTags(event.target.value)} placeholder="Comma separated; blank keeps current" /></label>
       <label>Set collections<input value={bulkCollections} onChange={(event) => setBulkCollections(event.target.value)} placeholder="Comma separated; blank keeps current" /></label>
-      <p className="quiet">Choose at least one field. Dates, page positions, counters, reviews and book files are preserved. Progress at 100% stays Finished until explicitly lowered.</p>
+      <p className="quiet">Choose at least one field. Dates stay unchanged unless their action is set or cleared. Page positions, counters, reviews and book files are preserved. Progress at 100% stays Finished until explicitly lowered.</p>
       <button className="button button-primary" type="submit">Apply bulk edit</button>
     </form>}
     <div className={`bookshelf-results bookshelf-${view}`}>

@@ -1363,20 +1363,37 @@ test("mock bookshelf, journal and settings preserve device-shaped state locally"
   await shelf.getByLabel("Select A Field Note for bulk editing").check();
   await shelf.getByLabel(/Select .* for bulk editing/).nth(1).check();
   const bulk = shelf.locator(".bookshelf-bulk-form");
+  await bulk.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: new URL("../docs/screenshots/nooir-bookshelf-bulk-mobile.png", import.meta.url).pathname, animations: "disabled" });
+  await bulk.getByLabel("Set title").fill("Bulk Updated Title");
   await bulk.getByLabel("Status").selectOption("On Hold");
   await bulk.getByLabel("Favorite").selectOption("yes");
   await bulk.getByLabel("Set tags").fill("batch, reviewed");
+  await bulk.getByLabel("Bulk synopsis action").selectOption("set");
+  await bulk.getByRole("textbox", { name: "Bulk synopsis" }).fill("Updated in a synthetic bulk edit.");
+  await bulk.getByLabel("Bulk review action").selectOption("set");
+  await bulk.getByRole("textbox", { name: "Bulk review" }).fill("Synthetic bulk review.");
+  await bulk.getByLabel("Bulk start date action").selectOption("set");
+  await bulk.getByRole("textbox", { name: "Bulk start date" }).fill("2026-11-20");
+  await bulk.getByLabel("Bulk finish date action").selectOption("clear");
   await bulk.getByRole("button", { name: "Apply bulk edit" }).click();
   await expect(shelf.getByRole("status")).toContainText("Updated 2 selected books");
   await shelf.getByRole("button", { name: "Next", exact: true }).click();
   await expect(shelf.getByText("Page 2 of 5 · 40 loaded")).toBeVisible();
   await shelf.getByRole("button", { name: "Previous" }).click();
-  await shelf.getByRole("button", { name: /A Field Note/ }).click();
-  await shelf.getByLabel("Title").fill("Updated synthetic title");
-  await shelf.getByLabel("Author").fill("Local test author");
-  await shelf.getByRole("button", { name: "Save reader metadata" }).click();
+  await shelf.getByRole("button", { name: /Bulk Updated Title M\. Hart/ }).click();
+  let bookEditor = shelf.getByRole("region", { name: "Edit Bulk Updated Title" });
+  const bulkDateInputs = shelf.locator(".book-editor-form").nth(1).locator('input[type="date"]');
+  await expect(bulkDateInputs.nth(0)).toHaveValue("2026-11-20");
+  await expect(bulkDateInputs.nth(1)).toHaveValue("");
+  await expect(bookEditor.getByLabel("Synopsis")).toHaveValue("Updated in a synthetic bulk edit.");
+  await expect(bookEditor.getByRole("textbox", { name: "Review" })).toHaveValue("Synthetic bulk review.");
+  await bookEditor.getByLabel("Title").fill("Updated synthetic title");
+  await bookEditor.getByLabel("Author").fill("Local test author");
+  await bookEditor.getByRole("button", { name: "Save reader metadata" }).click();
   await expect(shelf.getByRole("status")).toContainText("The book file was not changed");
-  await shelf.getByLabel("Choose local cover image").setInputFiles({
+  bookEditor = shelf.getByRole("region", { name: "Edit Updated synthetic title" });
+  await bookEditor.getByLabel("Choose local cover image").setInputFiles({
     name: "synthetic-cover.png", mimeType: "image/png",
     buffer: await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)),
   });

@@ -153,6 +153,32 @@ describe("local mock reader API", () => {
     expect(storageApi.getBook(paths[0]!)?.favorite).toBe(true);
   });
 
+  it("bulk sets and clears validated reading dates without changing positions or journal totals", () => {
+    const api = new MockReaderApi();
+    const path = "/Books/Synthetic Sample.epub";
+    const book = api.getBook(path)!;
+    const days = api.listDays();
+    expect(api.bulkUpdateBooks([path], { startDate: 20261130, finishDate: 20261205 })).toBe(1);
+    expect(api.getBook(path)).toMatchObject({ startDate: 20261130, finishDate: 20261205, currentPage: book.currentPage, sessions: book.sessions, pagesTurned: book.pagesTurned });
+    expect(api.listDays()).toEqual(days);
+    expect(() => api.bulkUpdateBooks([path], { startDate: 20260230 })).toThrow("Start date is invalid");
+    expect(api.getBook(path)).toMatchObject({ startDate: 20261130, finishDate: 20261205 });
+    expect(api.bulkUpdateBooks([path], { startDate: 0, finishDate: 0 })).toBe(1);
+    expect(api.getBook(path)).toMatchObject({ startDate: 0, finishDate: 0, currentPage: book.currentPage, sessions: book.sessions });
+  });
+
+  it("bulk edits reader title, synopsis and review with explicit clear semantics", () => {
+    const api = new MockReaderApi();
+    const paths = ["/Books/Synthetic Sample.epub", "/Books/Large sample collection/Synthetic book 00001.epub"];
+    const before = paths.map((path) => api.getBook(path)!);
+    expect(api.bulkUpdateBooks(paths, { title: "Shared title", synopsis: "Shared synopsis", review: "Shared review" })).toBe(2);
+    for (let index = 0; index < paths.length; index++) {
+      expect(api.getBook(paths[index]!)).toMatchObject({ title: "Shared title", synopsis: "Shared synopsis", review: "Shared review", currentPage: before[index]!.currentPage });
+    }
+    expect(api.bulkUpdateBooks(paths, { synopsis: "", review: "" })).toBe(2);
+    expect(api.getBook(paths[0]!)).toMatchObject({ title: "Shared title", synopsis: "", review: "", currentPage: before[0]!.currentPage });
+  });
+
   it("resets one book only after explicit UI confirmation and leaves aggregate history intact", () => {
     const api = new MockReaderApi();
     const path = "/Books/Synthetic Sample.epub";

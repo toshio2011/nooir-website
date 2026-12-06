@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 03:52 UTC
+- **Updated:** 2026-12-06 04:01 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Isolating alternate worker raster differences and verifying WebKit dependency optimization
+- **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
 ## Current checkpoint
 
@@ -20,22 +20,23 @@
 - **Compression-only CBZ validation:** Published at [`1aae09d`](https://github.com/toshio2011/nooir-website/commit/1aae09d); a browser E2E repacks a synthetic CBZ and checks page-image, ComicInfo and Nooir metadata members remain byte-identical. The focused Chromium test passed **1/1**; archive compression and ZIP-bounds unit tests passed **10/10**. Input remains synthetic and local.
 - **WebKit serial experiment:** Run [47598121992](https://github.com/toshio2011/nooir-website/actions/runs/47598121992) passed **6/7** tests; only CBZ still loses its page context, while EPUB passes. The 45-second budget did not delay the failure. Sanitized events show two successful `GET /` responses and main-frame navigations before context loss, without crash/console/page errors. Logs/artifacts remain inaccessible.
 - **X3/X4 landscape parity:** Pinned Android landscape page levels now cover X3 **528×792** and X4-family **480×800**. The Chromium worker matrix passes ORIGINAL/HIGH across X3/CBZ, X4 Pro/CBZ, X4 Classic/EPUB3 and Picco/EPUB3 (**8 cases**). Strict Android/Robolectric parity passed **19/19**. The mobile settings flow now exports both X3 CBZ and X4 XTCH against Android at **0 differing pixels**; build passed. Screenshot: [mobile landscape settings](screenshots/nooir-tools-mobile-landscape-settings.png).
-- **Current published checkpoint:** [`a7f94cb`](https://github.com/toshio2011/nooir-website/commit/a7f94cb) compares WebKit canvas smoothing choices and captures raw mismatch coordinates. Run [47605198698](https://github.com/toshio2011/nooir-website/actions/runs/47605198698) passes the mobile WebKit step (including CBZ) but fails the separate row-conversion parity gate. Vite pre-optimization resolved the prior CBZ context loss.
+- **Current published checkpoint:** [`1d0fb0e`](https://github.com/toshio2011/nooir-website/commit/1d0fb0e) compares software bilinear pixel-center rounding. WebKit run [47605456921](https://github.com/toshio2011/nooir-website/actions/runs/47605456921) passes mobile layout/CBZ and fails only the separate row-conversion parity gate. Its annotated raster data shows software floor at **11,689** differing raw pixels, round at **12,005**, ceil at **14,907**; none produces Android page parity. Signed logs remain inaccessible via HTTP 403.
 - **Compression-only evidence:** Chromium 156.0.8078.79 at 390×844 preserved exact members for 32/64/128/192 MiB synthetic CBZs; process-tree RSS increased **55.8/84.9/149.2/222.3 MiB**. The 32 MiB cancel E2E emitted no download; the 192 MiB local harness canceled at repacking in **2.2 s**. Immediate RSS stayed elevated after worker termination, so OS reclamation is not claimed. Measurements are recorded in `docs/TESTING.md`.
 - **Current unpublished checkpoint:** The XTC/XTCH worker matches Android page bytes for `LEGACY` and Floyd–Steinberg in both formats (**4/4 cases**). Alternate styles differ in both formats. Chromium reproduces the Android pre-quantization canvas and the worker's original-page preview at **0 differing pixels**; the isolated browser quantizer/writer matches Android from exact gray input (**6/6 cases**). The full worker's planned-frame handoff remains unresolved. Strict Android/Robolectric parity passed **22/22**; focused Chromium checks passed **4/4**; production build passed.
 - **WebKit row raster blocker:** Run [47605198698](https://github.com/toshio2011/nooir-website/actions/runs/47605198698) shows X4 XTCH inner-recovery page 0 differs from Android in **86,990/384,000** quantized pixels. WebKit low/medium Canvas sampling differs at **12,007** raw gray pixels; disabled smoothing differs at **19,567**, software pixel-center at **12,005**, software pixel-edge at **31,844**, and high smoothing at **39,060**. First low-smoothing differences cluster on output row **y=99**, generally by one shade. No layout assertion failed. Chromium row flow passes **1/1** and the production build passes. Unpublished diagnostics compare pixel-center floor/round/ceil; local WebKit download returns HTTP 403.
+- **Current companion implementation:** Bookshelf bulk edits now cover title, author, synopsis, review, status, progress, start/finish dates, rating, favorites, tags and collections, with explicit keep/set/clear actions where blank can be meaningful. Unit coverage confirms validation is atomic, per-book positions/counters remain unchanged and aggregate journal totals are preserved. Focused Vitest passed **18/18**; the mobile synthetic Bookshelf/Journal/settings workflow passed **1/1**; build passed. Screenshot: [mobile bulk editor](screenshots/nooir-bookshelf-bulk-mobile.png). Browser-local mock only; this is not connected-device persistence.
 
 ## Next implementation steps
 
-1. Use the next CI result to compare pixel-center floor/round/ceil behavior against the Android sampler; avoid layout changes while no layout assertion fails.
-2. Continue isolating the full worker's alternate-style frame handoff; require exact XTC/XTCH page-byte parity before enabling those controls.
-3. Continue companion reliability and Bookshelf/Journal coverage with synthetic fixtures; live device actions stay disabled pending the master transport contract.
+1. Continue isolating the full worker's alternate-style frame handoff; require exact XTC/XTCH page-byte parity before enabling those controls.
+2. Continue synthetic companion persistence and large-library edge coverage; live device actions stay disabled pending the master transport contract.
+3. Resume WebKit sampler research only with a concrete mechanism to test beyond current Canvas and bilinear variants; retain the run as evidence and avoid speculative layout changes.
 4. Advance read-only Device Toolkit foundations only where owner-approved identity/layout data is not required; keep live operations disabled.
 5. Keep production resources, firmware writes, backup restore/recovery and public deployment behind existing acceptance gates.
 
 ## Blockers and dependencies
 
-- GitHub Actions run [47600823091](https://github.com/toshio2011/nooir-website/actions/runs/47600823091) failed the mobile WebKit step; the CBZ test again loses its evaluation context after a second non-user-initiated `/` navigation (`referer=/`). An earlier run reported two 403 responses, while this run had no response events. Signed logs return HTTP 403; the next CI attempt captures request failures and console source paths.
+- Current GitHub Actions run [47605456921](https://github.com/toshio2011/nooir-website/actions/runs/47605456921) passes the mobile WebKit and CBZ checks and fails the Android row raster parity assertion. Pixel-center floor is the best tested raw grayscale candidate, still differing at 11,689 pixels; page output remains non-parity. The annotation is accessible, while signed logs/artifacts return HTTP 403.
 - Local WebKit is unavailable. Installation of Playwright WebKit 27.2 / revision 2388 failed: all mirrors returned HTTP 403 `Domain forbidden`. The restricted-network draft adding Playwright domains still requires publication. Check annotations for run 47591475682 only report exit code 1; GitHub's log endpoint also returned HTTP 403, so the failing assertion remains unknown. WebKit parity is not claimed.
 - The Cloud environment exposes SSH only; no HTTP preview portal is configured, so a private phone preview is unavailable. Physical iPhone validation is also unavailable.
 - Master/C3 review of secure device transport and identity, resource trust/compatibility, and device-specific firmware install/recovery plans remains pending.
