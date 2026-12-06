@@ -10,11 +10,16 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
   page.on("close", () => diagnostics.push("page-closed"));
   page.on("request", (request) => {
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-      diagnostics.push(`nav-request:${request.method()}:${new URL(request.url()).pathname}`);
+      const headers = request.headers();
+      const refererPath = headers.referer ? new URL(headers.referer).pathname : "none";
+      diagnostics.push(`nav-request:${request.method()}:${new URL(request.url()).pathname}:mode=${headers["sec-fetch-mode"] ?? "unknown"}:user=${headers["sec-fetch-user"] ?? "none"}:referer=${refererPath}`);
     }
   });
   page.on("response", (response) => {
     const request = response.request();
+    if (response.status() >= 400) {
+      diagnostics.push(`http-error:${response.status()}:${request.method()}:${request.resourceType()}:${new URL(response.url()).pathname}`);
+    }
     if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
       diagnostics.push(`nav-response:${response.status()}:${new URL(response.url()).pathname}`);
     }
@@ -27,12 +32,20 @@ test("WebKit worker produces a profile-sized Hub-compatible CBZ", async ({ page 
   page.on("framenavigated", (frame) => {
     if (frame === page.mainFrame()) diagnostics.push(`main-frame:${new URL(frame.url()).pathname}`);
   });
+  page.on("domcontentloaded", () => diagnostics.push("domcontentloaded"));
+  page.on("load", () => diagnostics.push("window-load"));
   page.on("pageerror", (error) => diagnostics.push(`page-error:${error.name}:${error.message.slice(0, 160)}`));
   page.on("console", (message) => {
     if (message.type() === "error") diagnostics.push(`console-error:${message.text().replace(/https?:\/\/\S+/g, "[url]").slice(0, 160)}`);
   });
   const source = new Uint8Array(readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url)));
   await page.goto("/");
+  const documentState = await page.evaluate(() => ({
+    path: location.pathname,
+    readyState: document.readyState,
+    navigationType: performance.getEntriesByType("navigation")[0]?.type ?? "unknown",
+  }));
+  diagnostics.push(`worker-start:${documentState.path}:state=${documentState.readyState}:navigation=${documentState.navigationType}`);
   let result: { bytes: number[]; details: { format: string; pageCount: number; width: number; height: number } };
   try { result = await page.evaluate(async ({ sourceBytes }) => {
     const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
