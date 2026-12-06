@@ -540,6 +540,25 @@ test("X4 worker CBZ page pixels match the Android quantized raster golden", asyn
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
   const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-page-levels-xtch-x4-v1.bin", import.meta.url));
+  const androidSourceHash = readFileSync(new URL("../tests/fixtures/hub-android-decoded-source-rgba.sha256", import.meta.url), "utf8").trim();
+  const sourceDecode = await page.evaluate(async (sourceBase64) => {
+    const bytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Decoded-source parity canvas is unavailable.");
+      context.drawImage(bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const rgba = new Uint8Array(pixels.byteLength);
+      rgba.set(pixels);
+      const hashBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", rgba.buffer as ArrayBuffer));
+      const sha256 = Array.from(hashBytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      return { width: bitmap.width, height: bitmap.height, sha256 };
+    } finally { bitmap.close(); }
+  }, source.toString("base64"));
+  expect(sourceDecode).toEqual({ width: 613, height: 1017, sha256: androidSourceHash });
+
   const result = await page.evaluate(async ({ sourceBase64 }) => {
     const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
     const worker = new Worker("/src/tools/conversionWorker.ts", { type: "module" });
