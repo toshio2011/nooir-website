@@ -25,6 +25,11 @@
 - `npm run test:hub-pdf-reflow-parity` compiles pinned MihonNooir `PdfReflowLines.kt`, regenerates a four-case synthetic golden, and compares the TypeScript port. It passed **1/1**. Cases cover positioned fragments, paragraph-gap grouping, drop caps/soft hyphens, figure-band separation and printed page-number removal.
 - Production build passed. The helper is not integrated with browser PDF extraction or EPUB output; no PDF reflow capability is claimed.
 
+## Android/WebKit row-raster follow-up — 2026-12-06
+
+- Actions [47653373092](https://github.com/toshio2011/nooir-website/actions/runs/47653373092) passed mobile WebKit and offline PWA; row conversion and Android candidate parity remain failed. Check annotations report recovery frame 0: Android Skia sampler 0 raw RGBA channel differences vs Android, native Canvas 36,021; rotated frame 1: sampler 66,984, Canvas 480. The WebKit rotated smoothing variants differ by 81,612 (none), 480 (medium), 170,727 (high) channels.
+- A new test-only geometry-selected sampling candidate uses the Android-style sampler for unrotated frames and native Canvas for rotated frames. Chromium matches both recovery fixture Android page hashes exactly (**1/1**). WebKit and other source classes remain unverified; no production rendering change was made.
+
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 
 ```sh

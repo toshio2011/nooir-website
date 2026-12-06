@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 13:14 UTC
+- **Updated:** 2026-12-06 13:23 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -10,8 +10,10 @@
 - **Prototype setting honesty:** [`5b5d927`](https://github.com/toshio2011/nooir-website/commit/5b5d927) labels alternate grayscale styles as prototypes; [`97315f7`](https://github.com/toshio2011/nooir-website/commit/97315f7) verifies the notice in the mobile settings sheet and archives updated screenshots. Focused settings/mobile E2Es pass **1/1** each.
 - **PDF metadata:** [`d03b882`](https://github.com/toshio2011/nooir-website/commit/d03b882) preserves PDF Info title/author; XTC/XTCH use Hub LTR, first-page cover and whole-book `PDF` chapter metadata. Synthetic PDF→XTC and PDF→EPUB3 E2Es pass **2/2**.
 - **PDF reflow foundation:** [`a3a0582`](https://github.com/toshio2011/nooir-website/commit/a3a0582) ports Hub `PdfReflowLines.kt` with four Kotlin-generated cases. The helper is not connected to PDF.js or EPUB output; no browser PDF reflow support is claimed.
-- **Validation/CI:** Full Vitest **152/152** and production/PWA build pass. Actions [47653373092](https://github.com/toshio2011/nooir-website/actions/runs/47653373092) is running. The prior [47652463463](https://github.com/toshio2011/nooir-website/actions/runs/47652463463) run has only the known WebKit row-conversion and Android-candidate raster failures.
-- **Next:** Connect browser PDF text extraction to Hub reflow decisions while preserving image/vector content, then continue EPUB/PDF/CBZ and companion/Toolkit parity. Live-device, firmware-write/recovery, production-resource and deployment gates remain closed.
+- **WebKit/Android raster diagnostics:** Actions [47653373092](https://github.com/toshio2011/nooir-website/actions/runs/47653373092) passed mobile WebKit layout and offline PWA, but row conversion and the Android candidate matrix still fail. Check annotations confirmed recovery frame 0: Skia sampler 0 raw RGBA differences vs Android, native canvas 36,021; rotated frame 1: Skia 66,984, native canvas 480. Only 480 RGBA channel differences remain for the unrotated WebKit smoothing medium variant on frame 1; no production renderer change is justified from this two-frame fixture.
+- **Unpublished test-only resampling candidate:** A diagnostic page-hash assertion selects Android's 4-bit sampler for unrotated frames and native Canvas for rotated frames. Chromium reproduces both pinned Android XTC/XTCH page hashes on the recovery fixture. This is not production rendering, and WebKit/other source classes have not passed yet.
+- **Validation/CI:** Full Vitest **152/152**, production/PWA build, and focused PDF/mobile checks pass. The new diagnostic E2E passes **1/1** in Chromium. No live device was used.
+- **Next:** Check the geometry-selected candidate in WebKit and widen synthetic resampling fixtures before considering integration; meanwhile connect PDF text extraction to Hub reflow decisions while preserving image/vector content. Continue EPUB/PDF/CBZ and companion/Toolkit parity. Live-device, firmware-write/recovery, production-resource and deployment gates remain closed.
 
 ## Current checkpoint
 
