@@ -5,10 +5,16 @@
  */
 export type XtcFormat = "XTC" | "XTCH";
 export type QuantizedPage = { width: number; height: number; levels: Uint8Array };
+export type XtcBookChapter = { name: string; firstPage: number; lastPage: number };
+export type XtcBookMetadata = {
+  author?: string; publisher?: string; language?: string; coverPage?: number | null;
+  direction?: "LTR" | "RTL" | "TOP_TO_BOTTOM"; chapters?: readonly XtcBookChapter[];
+};
 export type GrayMode = "LEGACY" | "FLOYD_STEINBERG" | "ATKINSON" | "BAYER_8X8" | "THRESHOLD";
 const grayMap = [3, 1, 2, 0] as const;
 const MAX_DIMENSION = 8192;
 const MAX_PIXELS = 8_000_000;
+const UTF8_ENCODER = new TextEncoder();
 
 const set16 = (v: DataView, p: number, n: number) => v.setUint16(p, n, true);
 const set32 = (v: DataView, p: number, n: number) => v.setUint32(p, n, true);
@@ -130,26 +136,58 @@ export function encodeXtcPage(page: QuantizedPage, format: XtcFormat): Uint8Arra
   return out;
 }
 
-export function writeXtcBook(format: XtcFormat, pages: readonly QuantizedPage[], title: string, createdSeconds = Math.floor(Date.now() / 1000)): Uint8Array {
+function writeFixedUtf8(target: Uint8Array, offset: number, length: number, value: string): void {
+  let position = offset;
+  for (const codePoint of value) {
+    const bytes = UTF8_ENCODER.encode(codePoint);
+    if (position + bytes.length >= offset + length) break;
+    target.set(bytes, position);
+    position += bytes.length;
+  }
+}
+
+export function writeXtcBook(
+  format: XtcFormat, pages: readonly QuantizedPage[], title: string,
+  createdSeconds = Math.floor(Date.now() / 1000), metadata: XtcBookMetadata = {},
+): Uint8Array {
   if (!pages.length || pages.length > 65535) throw new Error("Choose between 1 and 65,535 pages.");
+  const chapters = metadata.chapters ?? [];
+  if (chapters.length > pages.length) throw new Error("XTC book has more chapters than pages.");
+  for (const chapter of chapters) if (!Number.isInteger(chapter.firstPage) || !Number.isInteger(chapter.lastPage) ||
+      chapter.firstPage < 0 || chapter.lastPage < chapter.firstPage || chapter.lastPage >= pages.length) {
+    throw new Error(`Chapter '${chapter.name}' refers to pages outside the exported book.`);
+  }
+  if (metadata.coverPage !== undefined && metadata.coverPage !== null &&
+      (!Number.isInteger(metadata.coverPage) || metadata.coverPage < 0 || metadata.coverPage >= pages.length)) {
+    throw new Error("XTC cover page is outside the exported book.");
+  }
   const encoded = pages.map((p) => encodeXtcPage(p, format));
-  const table = 312, pageData = table + pages.length * 16;
+  const chapterOffset = 312;
+  const table = chapterOffset + chapters.length * 96, pageData = table + pages.length * 16;
   const total = pageData + encoded.reduce((n, p) => n + p.length, 0);
   if (!Number.isSafeInteger(total) || total > 256 * 1024 * 1024) throw new Error("Output exceeds the 256 MiB browser limit.");
   const out = new Uint8Array(total), view = new DataView(out.buffer);
   out.set(format === "XTC" ? [0x58, 0x54, 0x43, 0] : [0x58, 0x54, 0x43, 0x48]);
-  out[4] = 1; set16(view, 6, pages.length); out[8] = 1; out[9] = 1;
+  out[4] = 1; set16(view, 6, pages.length);
+  out[8] = metadata.direction === "LTR" ? 0 : metadata.direction === "TOP_TO_BOTTOM" ? 2 : 1;
+  out[9] = 1; out[11] = chapters.length ? 1 : 0;
   set32(view, 12, 1); set64(view, 16, 56); set64(view, 24, table); set64(view, 32, pageData); set64(view, 40, 0);
-  const meta = out.subarray(56, 312), bytes = new TextEncoder().encode(title);
-  let n = 0;
-  while (n < bytes.length && n < 127) {
-    const b = bytes[n]!, size = b < 128 ? 1 : b < 224 ? 2 : b < 240 ? 3 : 4;
-    if (n + size > 127) break;
-    meta.set(bytes.subarray(n, n + size), n); n += size;
-  }
+  if (chapters.length) set32(view, 48, chapterOffset);
+  const meta = out.subarray(56, 312);
+  writeFixedUtf8(meta, 0, 128, title);
+  writeFixedUtf8(meta, 128, 64, metadata.author ?? "");
+  writeFixedUtf8(meta, 192, 32, metadata.publisher ?? "");
+  writeFixedUtf8(meta, 224, 16, metadata.language ?? "");
   set32(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 240, createdSeconds);
   // Hub's BookMetadata default has no selected cover and writes the sentinel.
-  set16(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 244, 0xffff);
+  set16(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 244, metadata.coverPage ?? 0xffff);
+  set16(new DataView(meta.buffer, meta.byteOffset, meta.byteLength), 246, chapters.length);
+  chapters.forEach((chapter, index) => {
+    const at = chapterOffset + index * 96;
+    writeFixedUtf8(out, at, 80, chapter.name);
+    set16(view, at + 80, chapter.firstPage + 1);
+    set16(view, at + 82, chapter.lastPage + 1);
+  });
   let pos = pageData;
   pages.forEach((page, i) => {
     const bytes = encoded[i]!, at = table + i * 16;
@@ -161,7 +199,11 @@ export function writeXtcBook(format: XtcFormat, pages: readonly QuantizedPage[],
 
 /** Decoded inspector pixels are already expanded to 8-bit grayscale values. */
 export type XtcThumbnail = { width: number; height: number; pixels: Uint8Array };
-export type XtcInspection = { format: XtcFormat; pageCount: number; title: string; width: number; height: number; thumbnails: XtcThumbnail[] };
+export type XtcInspection = {
+  format: XtcFormat; pageCount: number; title: string; author: string; publisher: string; language: string;
+  direction: "LTR" | "RTL" | "TOP_TO_BOTTOM"; coverPage: number | null; chapters: XtcBookChapter[];
+  width: number; height: number; thumbnails: XtcThumbnail[];
+};
 export function inspectXtcBook(data: Uint8Array, thumbnailLimit = 6): XtcInspection {
   if (data.length < 56) throw new Error("Truncated XTC/XTCH header.");
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -169,8 +211,40 @@ export function inspectXtcBook(data: Uint8Array, thumbnailLimit = 6): XtcInspect
   const format: XtcFormat = magic === "XTC\0" ? "XTC" : magic === "XTCH" ? "XTCH" : (() => { throw new Error("Not a supported XTC/XTCH book."); })();
   const count = get16(view, 6), table = get64(view, 24), start = get64(view, 32), meta = get64(view, 16);
   if (!count || table < 56 || table + count * 16 > data.length || start < table + count * 16 || start > data.length) throw new Error("Invalid XTC page index.");
-  let title = "";
-  if ((data[9]! & 1) && meta + 128 <= data.length) title = new TextDecoder().decode(data.subarray(meta, meta + 128)).split("\0", 1)[0]!.trim();
+  const directionCode = data[8]!;
+  if (directionCode > 2) throw new Error("Invalid XTC reading direction.");
+  const direction = directionCode === 0 ? "LTR" : directionCode === 2 ? "TOP_TO_BOTTOM" : "RTL";
+  let title = "", author = "", publisher = "", language = "", coverPage: number | null = null;
+  let chapters: XtcBookChapter[] = [];
+  const hasMetadata = (data[9]! & 1) !== 0;
+  const hasChapters = (data[11]! & 1) !== 0;
+  if (hasMetadata) {
+    if (meta < 56 || meta + 256 > table || meta + 256 > data.length) throw new Error("Invalid XTC metadata range.");
+    const field = (offset: number, length: number) => new TextDecoder("utf-8", { fatal: true })
+      .decode(data.subarray(meta + offset, meta + offset + length)).split("\0", 1)[0]!.trim();
+    title = field(0, 128); author = field(128, 64); publisher = field(192, 32); language = field(224, 16);
+    const savedCoverPage = get16(view, meta + 244);
+    if (savedCoverPage !== 0xffff) {
+      if (savedCoverPage >= count) throw new Error("XTC cover page is outside the book.");
+      coverPage = savedCoverPage;
+    }
+    const chapterCount = get16(view, meta + 246);
+    if (hasChapters !== (chapterCount > 0)) throw new Error("XTC chapter flag does not match its metadata.");
+    if (chapterCount) {
+      const chapterOffset = get32(view, 48);
+      if (chapterOffset !== meta + 256 || chapterOffset + chapterCount * 96 > table || chapterCount > count) {
+        throw new Error("Invalid XTC chapter table.");
+      }
+      chapters = Array.from({ length: chapterCount }, (_, index) => {
+        const at = chapterOffset + index * 96, firstPage = get16(view, at + 80), lastPage = get16(view, at + 82);
+        if (firstPage < 1 || lastPage < firstPage || lastPage > count) throw new Error("XTC chapter refers outside the book.");
+        return {
+          name: new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(at, at + 80)).split("\0", 1)[0]!.trim(),
+          firstPage: firstPage - 1, lastPage: lastPage - 1,
+        };
+      });
+    } else if (get32(view, 48) !== 0) throw new Error("XTC chapter offset is set without chapters.");
+  } else if (hasChapters || get32(view, 48) !== 0) throw new Error("XTC chapter table has no metadata block.");
   let width = 0, height = 0;
   const thumbnails: XtcThumbnail[] = [];
   let priorEnd = start;
@@ -205,5 +279,5 @@ export function inspectXtcBook(data: Uint8Array, thumbnailLimit = 6): XtcInspect
     }
     thumbnails.push({ width: previewWidth, height: previewHeight, pixels: out });
   }
-  return { format, pageCount: count, title, width, height, thumbnails };
+  return { format, pageCount: count, title, author, publisher, language, direction, coverPage, chapters, width, height, thumbnails };
 }

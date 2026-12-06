@@ -4,7 +4,7 @@ import { writeHubCompatibleCbz, type HubCompatibleCbzPage } from "./cbzWriter";
 import { writeHubCompatibleEpub } from "./epubWriter";
 import { assertInputSize, assertZipBounds, MAX_INPUT_IMAGE_PIXELS, MAX_OUTPUT_PAGES, MAX_OUTPUT_PIXELS } from "./conversionBounds";
 import { readImagePackageFromEpub } from "./epubImages";
-import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage } from "./xtc";
+import { inspectXtcBook, quantizeGray, writeXtcBook, type GrayMode, type QuantizedPage, type XtcBookChapter } from "./xtc";
 import { planHubOutputFrames, trimHubLegacyPageMargins, type HubMangaOptions, type HubOutputFrame } from "./hubGeometry";
 import type { SmartCompressionMode } from "./smartCompression";
 import { runHubPanelDetection, runHubSourceRegions } from "./hubPanel";
@@ -448,9 +448,12 @@ async function convert(req: ConvertRequest): Promise<void> {
     })();
   let sourceIndex = 0;
   let lastNonCoverChapter: string | null = null;
+  const xtcChapters: XtcBookChapter[] = [];
+  let xtcCoverPage: number | null = null;
   for await (const source of sourceEntries) {
     const { bytes, chapter, cover } = source;
     const i = sourceIndex++;
+    const sourceOutputStart = outputPageCount;
     const firstChapterPage = !cover && chapter !== lastNonCoverChapter;
     if (!cover) lastNonCoverChapter = chapter;
     let sourceOptions: RasterFrameOptions = source.namedCover
@@ -479,6 +482,15 @@ async function convert(req: ConvertRequest): Promise<void> {
           : `Rendered output page ${outputPageCount} from source page ${i + 1} of ${inputPageCount}` });
     }
     if (!framesRendered) throw new Error("Hub conversion produced no output frames for a source page.");
+    if (writesXtc && epubInput) {
+      if (cover && xtcCoverPage === null) xtcCoverPage = sourceOutputStart;
+      else if (!cover && outputPageCount > sourceOutputStart) {
+        const lastPage = outputPageCount - 1;
+        const previous = xtcChapters.at(-1);
+        if (previous?.name === chapter && previous.lastPage + 1 === sourceOutputStart) previous.lastPage = lastPage;
+        else xtcChapters.push({ name: chapter, firstPage: sourceOutputStart, lastPage });
+      }
+    }
   }
   let output: Uint8Array, name: string, mime: string;
   const safe = safeName(title);
@@ -489,7 +501,13 @@ async function convert(req: ConvertRequest): Promise<void> {
     direction: effectiveMangaOptions.rightToLeft ? "RIGHT_TO_LEFT" as const : "LEFT_TO_RIGHT" as const,
   };
   if (req.format === "XTC" || req.format === "XTCH") {
-    output = writeXtcBook(req.format, pages, title); name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
+    output = writeXtcBook(req.format, pages, title, epubInput ? 0 : undefined, {
+      author: epubInput ? sourceMetadata.author : undefined,
+      coverPage: epubInput ? xtcCoverPage : undefined,
+      direction: effectiveMangaOptions.rightToLeft ? "RTL" : "LTR",
+      chapters: epubInput ? xtcChapters : [],
+    });
+    name = safe + "." + req.format.toLowerCase(); mime = "application/octet-stream";
   } else if (req.format === "CBZ") {
     output = writeHubCompatibleCbz(archivePages, archiveMetadata);
     name = safe + ".cbz"; mime = "application/vnd.comicbook+zip";

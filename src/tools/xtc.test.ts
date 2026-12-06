@@ -42,6 +42,21 @@ describe("Nooir Hub XTC and XTCH compatibility", () => {
           expect([...inspected.thumbnails[index]!.pixels]).toEqual([...fromHex(hubPage.levelsHex)].map((level) => level * grayScale));
         }
       }
+      if (golden.metadataBookHex) {
+        const metadataBook = writeXtcBook(format, [page, {
+          width: page.width,
+          height: page.height,
+          levels: Uint8Array.from(page.levels, (level) => golden.depth === 1 ? 1 - level : 3 - level),
+        }], hubGolden.title, 0, {
+          author: "Fixture Author", publisher: "Fixture Press", language: "fi", coverPage: 0,
+          direction: "LTR", chapters: [{ name: "Section 1", firstPage: 0, lastPage: 1 }],
+        });
+        expect(toHex(metadataBook), golden.name + " metadata full file").toBe(golden.metadataBookHex);
+        expect(inspectXtcBook(metadataBook)).toMatchObject({
+          author: "Fixture Author", publisher: "Fixture Press", language: "fi", direction: "LTR", coverPage: 0,
+          chapters: [{ name: "Section 1", firstPage: 0, lastPage: 1 }],
+        });
+      }
     }
   });
 
@@ -108,6 +123,35 @@ describe("Nooir Hub XTC and XTCH compatibility", () => {
     const inspection = inspectXtcBook(bytes);
     expect(inspection).toMatchObject({ format: "XTC", pageCount: 1, title: "Golden", width: 8, height: 8 });
     expect([...inspection.thumbnails[0]!.pixels]).toEqual(new Array(64).fill(0));
+  });
+
+  it("round trips Hub book identity, direction, cover and chapter metadata in XTCH", () => {
+    const bytes = writeXtcBook("XTCH", [{ width: 8, height: 8, levels: new Uint8Array(64) }], "A book", 0, {
+      author: "Writer", publisher: "Press", language: "fi", coverPage: 0, direction: "LTR",
+      chapters: [{ name: "Section 1", firstPage: 0, lastPage: 0 }],
+    });
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    expect(bytes[8]).toBe(0);
+    expect(bytes[11]).toBe(1);
+    expect(view.getUint32(48, true)).toBe(312);
+    expect(view.getBigUint64(24, true)).toBe(408n);
+    expect(view.getBigUint64(32, true)).toBe(424n);
+    expect(view.getUint16(56 + 244, true)).toBe(0);
+    expect(view.getUint16(56 + 246, true)).toBe(1);
+    expect(new TextDecoder().decode(bytes.subarray(312, 321))).toBe("Section 1");
+    expect(view.getUint16(312 + 80, true)).toBe(1);
+    expect(view.getUint16(312 + 82, true)).toBe(1);
+    expect(inspectXtcBook(bytes)).toMatchObject({
+      title: "A book", author: "Writer", publisher: "Press", language: "fi", direction: "LTR", coverPage: 0,
+      chapters: [{ name: "Section 1", firstPage: 0, lastPage: 0 }],
+    });
+  });
+
+  it("rejects chapter ranges and covers outside the exported XTC pages", () => {
+    const pages = [{ width: 8, height: 8, levels: new Uint8Array(64) }];
+    expect(() => writeXtcBook("XTC", pages, "Bad", 0, { coverPage: 1 })).toThrow(/cover page is outside/);
+    expect(() => writeXtcBook("XTC", pages, "Bad", 0, { chapters: [{ name: "Bad", firstPage: 0, lastPage: 1 }] }))
+      .toThrow(/Chapter 'Bad' refers to pages outside/);
   });
 
   it("round trips gray levels through finished XTCH bytes", () => {

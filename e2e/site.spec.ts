@@ -2218,6 +2218,39 @@ test("converts multi-spine EPUB pages with irregular source dimensions in spine 
   }
 });
 
+test("exports image-led EPUB metadata and chapters into an inspectable Hub XTCH book", async ({ page }) => {
+  const epub = makeMultiSpineIrregularEpub();
+  await openTools(page);
+  const bytes = await page.evaluate(async ({ sourceBytes }) => {
+    const worker = new Worker(new URL("/src/tools/conversionWorker.ts", location.origin), { type: "module" });
+    try {
+      return await new Promise<number[]>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("XTCH EPUB conversion timed out.")), 20_000);
+        worker.addEventListener("message", (event: MessageEvent) => {
+          if (event.data.id !== "epub-xtch-metadata") return;
+          if (event.data.type === "error") { clearTimeout(timeout); reject(new Error(event.data.message)); }
+          if (event.data.type === "result") { clearTimeout(timeout); resolve(Array.from(new Uint8Array(event.data.bytes))); }
+        });
+        worker.postMessage({
+          id: "epub-xtch-metadata", action: "convert",
+          file: new File([Uint8Array.from(sourceBytes)], "multi-spine-irregular.epub", { type: "application/epub+zip" }),
+          device: "x4", format: "XTCH", title: "", dither: false, renderAlgorithm: "LEGACY", epubDirectionMode: "AUTO",
+          manga: { layout: "AUTO", cropWhiteMargins: false, splitSpreads: true, rightToLeft: true, orientation: "PORTRAIT", overlapPercent: 8, panelMode: "OFF", showFullPageBeforeSplits: false, contextPeekPercent: 0, enlargeOversizedSplits: true, minimumScreenFillPercent: 50, keepChapterFirstPageWhole: true },
+        });
+      });
+    } finally { worker.terminate(); }
+  }, { sourceBytes: Array.from(epub) });
+  const inspection = inspectXtcBook(Uint8Array.from(bytes));
+  expect(inspection).toMatchObject({
+    format: "XTCH", pageCount: 6, title: "Fixture Collection", author: "Fixture Author", direction: "LTR", coverPage: null,
+    chapters: [
+      { name: "Section 1", firstPage: 0, lastPage: 0 },
+      { name: "Section 2", firstPage: 1, lastPage: 4 },
+      { name: "Section 3", firstPage: 5, lastPage: 5 },
+    ],
+  });
+});
+
 test("converts an image-led EPUB into Hub CBZ with local images only", async ({ page }) => {
   const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
   const epub = zipSync({

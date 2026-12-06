@@ -1,4 +1,5 @@
 import dev.nooir.bridge.BookMetadata
+import dev.nooir.bridge.BookChapter
 import dev.nooir.bridge.GrayscaleConverter
 import dev.nooir.bridge.QuantizedPage
 import dev.nooir.bridge.XtcBookPreview
@@ -15,6 +16,7 @@ private data class GoldenCase(
     val page: QuantizedPage,
     val pageBytes: ByteArray,
     val bookBytes: ByteArray?,
+    val metadataBookBytes: ByteArray?,
     val readerInspection: ReaderInspection?,
 )
 private data class ReaderPage(val width: Int, val height: Int, val levels: ByteArray)
@@ -64,6 +66,17 @@ fun main() {
                     )
                     out.toByteArray()
                 } else null
+                val metadataBook = if (algorithm == "LEGACY" && dither) {
+                    val out = ByteArrayOutputStream()
+                    XtcCodec.write(
+                        if (depth == 1) XtcFormat.XTC else XtcFormat.XTCH,
+                        sequenceOf(page, secondPage), out, spool,
+                        metadata = BookMetadata(title = title, author = "Fixture Author", publisher = "Fixture Press", language = "fi", creationUnixSeconds = 0, coverPage = 0),
+                        chapters = listOf(BookChapter("Section 1", 0, 1)),
+                        direction = dev.nooir.bridge.ReadingDirection.LEFT_TO_RIGHT,
+                    )
+                    out.toByteArray()
+                } else null
                 val reader = book?.let { bytes ->
                     val file = File.createTempFile("nooir-hub-reader-", ".xtc")
                     try {
@@ -80,7 +93,7 @@ fun main() {
                 }
                 cases += GoldenCase(
                     "${if (depth == 1) "xtc" else "xtch"}-${algorithm.lowercase()}-${if (dither) "on" else "off"}",
-                    depth, algorithm, dither, page, bytes, book,
+                    depth, algorithm, dither, page, bytes, book, metadataBook,
                     reader,
                 )
             }
@@ -96,7 +109,7 @@ fun main() {
         cases.forEachIndexed { index, item ->
             val comma = if (index == cases.lastIndex) "" else ","
             val reader = item.readerInspection?.toJson() ?: "null"
-            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"readerInspection\":$reader}$comma")
+            println("    {\"name\":\"${item.name}\",\"depth\":${item.depth},\"algorithm\":\"${item.algorithm}\",\"legacyDither\":${item.legacyDither},\"levelsHex\":\"${item.page.levels.toHex()}\",\"pageHex\":\"${item.pageBytes.toHex()}\",\"bookHex\":${item.bookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"metadataBookHex\":${item.metadataBookBytes?.let { "\"${it.toHex()}\"" } ?: "null"},\"readerInspection\":$reader}$comma")
         }
         println("  ]")
         println("}")

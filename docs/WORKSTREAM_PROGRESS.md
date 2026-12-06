@@ -1,8 +1,15 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 12:47 UTC
+- **Updated:** 2026-12-06 12:56 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
+
+## Latest local checkpoint (unpublished)
+
+- **XTC/XTCH writer parity:** Pinned MihonNooir `b5edb30235bdf7bb431b03434e708ee856158dbb` now generates complete metadata-bearing XTC and XTCH golden files. The browser writer matches both complete byte streams, including UTF-8 identity fields, direction, cover index and chapter table. The golden harness regenerates reproducibly; focused XTC tests passed **12/12**.
+- **EPUB to XTCH integration:** The worker carries EPUB author, reading direction, cover page and spine chapter ranges into exported XTCH; the inspector exposes those values. A synthetic multi-spine EPUB worker E2E passed **1/1**, and the production/PWA build passed. Physical reader acceptance remains unverified.
+- **CI:** Actions [47651123069](https://github.com/toshio2011/nooir-website/actions/runs/47651123069) completed and retains the known mobile WebKit row-conversion failure. The successful metadata byte comparison and browser/build checks are local evidence for this unpublished change.
+- **Next:** Publish this Hub-byte-validated writer/worker checkpoint, then continue EPUB/PDF/CBZ output validation and remaining companion/Toolkit tasks. Existing live-device, firmware-write/recovery, resource-distribution and deployment gates remain closed.
 
 ## Current checkpoint
 

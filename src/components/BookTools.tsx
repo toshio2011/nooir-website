@@ -680,7 +680,7 @@ export default function BookTools() {
         {inspectError && <div className="notice notice-warn" role="alert">{inspectError}</div>}
         {inspection && <div className="inspection-card" aria-live="polite">
           <strong>{inspectName}</strong>
-          <p>{inspection.format} · {inspection.pageCount} pages · {inspection.width} × {inspection.height}px{inspection.title ? " · “" + inspection.title + "”" : ""}</p>
+          <p>{inspection.format} · {inspection.pageCount} pages · {inspection.width} × {inspection.height}px{inspection.title ? " · “" + inspection.title + "”" : ""}{inspection.author ? ` · ${inspection.author}` : ""} · {inspection.direction.replaceAll("_", " ")}{inspection.chapters.length ? ` · ${inspection.chapters.length} chapters` : ""}</p>
           <div className="preview-grid">{inspection.thumbnails.map((preview, index) => { const copy = new Uint8Array(preview.pixels.length); copy.set(preview.pixels); return <PixelPreview key={index} width={preview.width} height={preview.height} pixels={copy.buffer} format={inspection.format} title={"Page " + (index + 1)} pixelsAreGrayscale />; })}</div>
         </div>}
       </section>}

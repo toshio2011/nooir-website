@@ -1,5 +1,11 @@
 # Validation evidence
 
+## Latest unpublished XTC/XTCH writer checkpoint — 2026-12-06
+
+- `scripts/test-hub-xtc-inspector-parity.sh` regenerated the synthetic golden from pinned MihonNooir commit `b5edb30235bdf7bb431b03434e708ee856158dbb`; focused XTC tests passed **12/12**. Full metadata-bearing XTC and XTCH outputs match Hub bytes exactly, including author, publisher, language, cover, direction and chapter offsets.
+- Synthetic multi-spine EPUB → XTCH worker/inspection E2E passed **1/1**; production build and PWA asset generation passed. No physical reader was used.
+- Latest CI [47651123069](https://github.com/toshio2011/nooir-website/actions/runs/47651123069) completed with the known mobile WebKit row-conversion failure; no new CI was started for this local checkpoint.
+
 The reproducible website checks use Node.js 24, npm 11, Python 3.12, the versions pinned by `package-lock.json`, and system Chromium when available:
 
 ```sh
