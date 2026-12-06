@@ -2230,6 +2230,28 @@ test("converts an image-led EPUB into Hub CBZ with local images only", async ({ 
   expect(new TextDecoder().decode(archive["ComicInfo.xml"])).toContain('<Page Image="0" Bookmark="synthetic-images"/>');
 });
 
+test("preserves a manifest-designated EPUB cover as the first CBZ cover page", async ({ page }) => {
+  const png = new Uint8Array(await readFile(new URL("../tests/fixtures/synthetic-page.png", import.meta.url)));
+  const epub = zipSync({
+    mimetype: [Buffer.from("application/epub+zip"), { level: 0 }],
+    "META-INF/container.xml": Buffer.from("<container xmlns='urn:oasis:names:tc:opendocument:xmlns:container'><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"),
+    "OPS/book.opf": Buffer.from("<package xmlns='http://www.idpf.org/2007/opf'><metadata xmlns:dc='http://purl.org/dc/elements/1.1/'><dc:title>Cover Book</dc:title></metadata><manifest><item id='cover' href='images/cover.png' media-type='image/png' properties='cover-image'/><item id='chapter' href='text/chapter.xhtml' media-type='application/xhtml+xml'/></manifest><spine><itemref idref='chapter'/></spine></package>"),
+    "OPS/text/chapter.xhtml": Buffer.from("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/cover.png' alt=''/></body></html>"),
+    "OPS/images/cover.png": png,
+  });
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("CBZ");
+  await page.locator("#converter-files").setInputFiles({ name: "cover-source.epub", mimeType: "application/epub+zip", buffer: Buffer.from(epub) });
+  const downloadPromise = page.waitForEvent("download", { timeout: 20_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadPromise;
+  expect(download.suggestedFilename()).toBe("Cover Book.cbz");
+  const output = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const comicInfo = new TextDecoder().decode(output["ComicInfo.xml"]);
+  expect(comicInfo).toContain('<Page Image="0" Type="FrontCover" Bookmark="Section 1"/>');
+  expect(comicInfo).toContain("<PageCount>1</PageCount>");
+});
+
 test("compression-only preserves archive members byte-for-byte", async ({ page }) => {
   await openTools(page);
   await page.getByLabel("Output format").selectOption("COMPRESS");

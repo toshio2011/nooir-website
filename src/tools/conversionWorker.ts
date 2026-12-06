@@ -395,7 +395,7 @@ async function convert(req: ConvertRequest): Promise<void> {
     if (req.format !== "COMPRESS") {
       const book = readImagePackageFromEpub(files);
       sourceMetadata = book.metadata;
-      entries = book.pages.map(({ bytes, chapter }) => ({ bytes, chapter, cover: false, namedCover: false }));
+      entries = book.pages.map(({ bytes, chapter, cover }) => ({ bytes, chapter, cover: cover ?? false, namedCover: false }));
     }
   }
   else if (pdfInput) {

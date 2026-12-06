@@ -107,7 +107,7 @@ function collectChapterImages(root: XmlObject, chapterPath: string, files: ZipFi
   return images;
 }
 
-export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string };
+export type EpubImagePage = { path: string; bytes: Uint8Array; chapter: string; cover?: boolean };
 export type EpubPackageMetadata = { title?: string; author?: string; description?: string; language?: string };
 export type ImageEpubPackage = { pages: EpubImagePage[]; metadata: EpubPackageMetadata };
 
@@ -140,15 +140,33 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     description: metadataField("description", 2000), language: metadataField("language", 35),
   };
   const byId = new Map<string, { path: string; mediaType: string; properties: string }>();
+  let officialCoverPath: string | undefined;
   for (const raw of asList(manifest.item)) {
     const item = asObject(raw);
     if (!item) continue;
     const id = String(item["@_id"] ?? "");
     const path = resolveEpubPath(opfPath, String(item["@_href"] ?? ""));
     if (!id || !path) continue;
-    byId.set(id, { path, mediaType: String(item["@_media-type"] ?? ""), properties: String(item["@_properties"] ?? "") });
+    const mediaType = String(item["@_media-type"] ?? "");
+    const properties = String(item["@_properties"] ?? "");
+    byId.set(id, { path, mediaType, properties });
+    if (properties.split(/\s+/).includes("cover-image") && mediaType.startsWith("image/")) officialCoverPath = path;
+  }
+  if (!officialCoverPath) {
+    const legacyCoverId = asList(meta?.meta).map(asObject)
+      .find((item) => item?.["@_name"] === "cover")?.["@_content"];
+    const legacyCover = byId.get(String(legacyCoverId ?? ""));
+    if (legacyCover?.mediaType.startsWith("image/")) officialCoverPath = legacyCover.path;
   }
   const pages: EpubImagePage[] = [];
+  let officialCover: Uint8Array | undefined;
+  if (officialCoverPath) {
+    const cover = files[officialCoverPath];
+    if (!cover) throw new Error("EPUB cover points to a missing image.");
+    const extension = officialCoverPath.split(".").pop()?.toLowerCase() ?? "";
+    if (!imageExtensions.has(extension)) throw new Error("EPUB cover image format is unsupported.");
+    officialCover = cover;
+  }
   const spineItems = asList(spine.itemref);
   if (!spineItems.length || spineItems.length > 1200) throw new Error("EPUB reading order is empty or exceeds 1,200 sections.");
   let sectionNumber = 0;
@@ -165,6 +183,11 @@ export function readImagePackageFromEpub(files: ZipFiles): ImageEpubPackage {
     pages.push(...collectChapterImages(chapter, item.path, files).map(([path, bytes]) => ({ path, bytes, chapter: section })));
     if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   }
+  if (officialCoverPath && officialCover) {
+    if (pages[0]?.path === officialCoverPath) pages[0].cover = true;
+    else pages.unshift({ path: officialCoverPath, bytes: officialCover, chapter: "Section 1", cover: true });
+  }
+  if (pages.length > 300) throw new Error("EPUB contains more than 300 pages; split it into smaller books.");
   if (!pages.length) throw new Error("No local page images were found in the EPUB reading order.");
   return { pages, metadata };
 }

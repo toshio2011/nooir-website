@@ -40,6 +40,22 @@ describe("image-led EPUB import", () => {
     expect(readImagePackageFromEpub(archive).metadata).toEqual({ title: "A local title", author: "Writer", description: "A short note", language: "fi" });
   });
 
+  it("promotes OPF cover-image and legacy cover metadata ahead of spine pages", () => {
+    for (const marker of [
+      "<item id='cover' href='images/cover.png' media-type='image/png' properties='cover-image'/>",
+      "<item id='cover' href='images/cover.png' media-type='image/png'/>",
+    ]) {
+      const archive = unzipSync(fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt=''/></body></html>"));
+      const opf = new TextDecoder().decode(archive["OPS/book.opf"]!);
+      const withLegacyMeta = marker.includes("properties=") ? "" : "<meta name='cover' content='cover'/>";
+      archive["OPS/book.opf"] = text(opf.replace("<manifest>", `<metadata>${withLegacyMeta}</metadata><manifest>${marker}`));
+      archive["OPS/images/cover.png"] = new Uint8Array([9, 8, 7]);
+      const pages = readImagePackageFromEpub(archive).pages;
+      expect(pages[0]).toMatchObject({ path: "OPS/images/cover.png", chapter: "Section 1", cover: true });
+      expect(pages[1]).toMatchObject({ path: "OPS/images/two.png", chapter: "Section 1" });
+    }
+  });
+
   it("keeps image pages when XHTML has alternative text but no visible body prose", () => {
     const epub = fixture("<html xmlns='http://www.w3.org/1999/xhtml'><body><img src='../images/one.png' alt='Page 1'/></body></html>");
     expect(readImagePagesFromEpub(unzipSync(epub)).map(([path]) => path)).toEqual(["OPS/images/two.png", "OPS/images/one.png"]);
