@@ -9,6 +9,8 @@ export type PdfTextLayoutPage = {
   height: number;
   paragraphs: PdfReflowParagraph[];
   textCharacters: number;
+  /** Names of PDF.js paint operators. Non-text pages must not silently lose artwork. */
+  graphicsOperations: string[];
 };
 export type PdfTextLayoutStream = {
   pageCount: number;
@@ -45,6 +47,13 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
           const page = await document.getPage(pageNumber);
           try {
             const viewport = page.getViewport({ scale: 1 });
+            const operators = await page.getOperatorList();
+            const operationNames = new Map<number, string>(Object.entries(pdfjs.OPS)
+              .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+              .map(([name, value]) => [value, name]));
+            const graphicsOperations = [...new Set(operators.fnArray
+              .map((operator) => operationNames.get(operator) ?? "unknown")
+              .filter((name) => /^(?:paint.*(?:Image|XObject)|constructPath|stroke|closeStroke|fill|eoFill|fillStroke|eoFillStroke|clip|eoClip|shadingFill|beginGroup|endGroup)$/i.test(name)))];
             const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
             const items: Array<{ str: string; transform: readonly number[]; height?: number }> = [];
             let textCharacters = 0;
@@ -66,7 +75,7 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
             } finally { reader.releaseLock(); }
             const lines = pdfJsTextItemsToHubLines(items, viewport.height);
             const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
-            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters };
+            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations };
           } finally {
             page.cleanup();
           }

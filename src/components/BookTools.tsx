@@ -107,6 +107,7 @@ export default function BookTools() {
   const [tab, setTab] = useState<"convert" | "queue" | "inspect" | "web">("convert");
   const [device, setDevice] = useState<DeviceId>("x4");
   const [format, setFormat] = useState<string>("XTCH");
+  const [pdfTextReflow, setPdfTextReflow] = useState(false);
   const [title, setTitle] = useState("");
   const [queueToDemoReader, setQueueToDemoReader] = useState(false);
   const [showDemoTransferQueue, setShowDemoTransferQueue] = useState(false);
@@ -315,7 +316,7 @@ export default function BookTools() {
       });
       worker.postMessage({
         id: item.id, action: "convert", file: item.file, device, format,
-        title, dither, renderAlgorithm,
+        title, dither, renderAlgorithm, pdfTextReflow,
         epubDirectionMode: panelPrefs.epubDirectionMode,
         manga: {
           layout: panelPrefs.panelMode === "OFF" ? "AUTO" : "PAGED",
@@ -505,6 +506,10 @@ export default function BookTools() {
             <select id="converter-format" value={formatsFor(device).some(([value]) => value === format) ? format : "EPUB3"} onChange={(event) => setFormat(event.target.value)}>
               {formatsFor(device).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
+            {queue.some((item) => /\.pdf$/i.test(item.file.name)) && (format === "EPUB2" || format === "EPUB3") && <div className="pdf-reflow-choice">
+              <label className="tool-toggle"><input type="checkbox" checked={pdfTextReflow} onChange={(event) => setPdfTextReflow(event.target.checked)} /> Reflow extractable PDF text</label>
+              <p className="field-hint">Text-only pages are supported. Pages with images or vector artwork are rejected with a preserve-artwork message; use image-based PDF conversion for those pages. No OCR.</p>
+            </div>}
             <label className="tool-toggle simulated-device-handoff"><input type="checkbox" checked={queueToDemoReader} onChange={(event) => setQueueToDemoReader(event.target.checked)} /> Add output to simulated reader queue</label>
             <p className="field-hint simulated-handoff-hint">Metadata-only simulation for Activity Queue. It does not transfer file bytes or contact a device; the converted download remains available.</p>
           </div>

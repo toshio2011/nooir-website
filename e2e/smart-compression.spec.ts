@@ -1423,6 +1423,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const summary = JSON.stringify({ browserName, frames: comparisons });
   console.info(`Android row-recovery sampler diagnostic: ${summary}`);
   if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
+  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android sampling candidate metrics::${JSON.stringify(comparisons.map(({ index, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffs, scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs }) => ({ index, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffBytes: highPrecisionPageDiffs?.differingBytes ?? null, scaleThenRotateRgbaDifferences, scaleThenRotatePageBytes: scaleThenRotatePageDiffs?.differingBytes ?? null })))}`);
   await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
     body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
     contentType: "application/json",

@@ -62,6 +62,34 @@ function makeBlankPdf(pageCount: number, info?: { title?: string; author?: strin
   return Buffer.from(source, "ascii");
 }
 
+function makeTextOnlyPdf(): Buffer {
+  const streams = [
+    "BT /F1 18 Tf 30 440 Td (First reflow paragraph.) Tj ET",
+    "BT /F1 18 Tf 30 440 Td (Second reflow paragraph.) Tj ET",
+  ];
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(streams[0]!, "ascii")} >>\nstream\n${streams[0]}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    `<< /Length ${Buffer.byteLength(streams[1]!, "ascii")} >>\nstream\n${streams[1]}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Title (Synthetic text PDF) /Author (Nooir test fixture) >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R /Info 8 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
 test("homepage exposes all sections and a usable theme control", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/Nooir/);
@@ -1890,6 +1918,38 @@ test("renders a synthetic local PDF to the Hub EPUB 3 writer", async ({ page }) 
     expect(new TextDecoder().decode(archive[`OEBPS/text/p${String(number).padStart(5, "0")}.xhtml`]))
       .toContain(`../images/p${String(number).padStart(5, "0")}.png`);
   }
+});
+
+test("exports text-only PDFs as a true reflowable EPUB while preserving source text order", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({ name: "text-only.pdf", mimeType: "application/pdf", buffer: makeTextOnlyPdf() });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("Synthetic text PDF.epub");
+  const bytes = new Uint8Array(await readFile((await download.path())!));
+  const localHeader = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  expect(localHeader.getUint16(8, true)).toBe(0);
+  const archive = unzipSync(bytes);
+  expect(Object.keys(archive)).toEqual([
+    "mimetype", "META-INF/container.xml", "OEBPS/body.xhtml", "OEBPS/nav.xhtml", "OEBPS/package.opf",
+  ]);
+  const body = new TextDecoder().decode(archive["OEBPS/body.xhtml"]);
+  expect(body.indexOf("First reflow paragraph.")).toBeLessThan(body.indexOf("Second reflow paragraph."));
+  expect(body).toContain("First reflow paragraph.");
+  expect(body).toContain("Second reflow paragraph.");
+});
+
+test("PDF text reflow refuses page artwork instead of omitting it", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: readFileSync(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)) });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.getByText(/contains artwork.*Use image-based PDF conversion to preserve it/i)).toBeVisible({ timeout: 15_000 });
 });
 
 test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {
