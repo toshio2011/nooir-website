@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 04:06 UTC
+- **Updated:** 2026-12-07 04:15 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while tracing Android/WebKit source sampling
 
@@ -21,9 +21,9 @@
 
 ## Current checkpoint
 
-- **Published:** `893bef1` provides the bounded PDF text stream; `8b95cc0` adds the first strict text-only EPUB2/3 worker export. Local refinements are unpublished and have no mixed-content handling. Hub section-boundary and output package parity remain incomplete.
-- **Raster status:** Actions [47736170323](https://github.com/toshio2011/nooir-website/actions/runs/47736170323) completed with layout/PWA passing and row/Android parity failing. The readable comparison shows high-precision sampling is worse, while scale-then-rotate is marginally closer in raw channels but farther after quantization/dithering. Android-source decode hash is exact in local Chromium; WebKit check is pending. Exact quantizer evidence from [47733334256](https://github.com/toshio2011/nooir-website/actions/runs/47733334256) remains valid. No algorithm or gate changed.
-- **Companion:** Transfer cancellation, retry, interruption, chunk checksums, stale folder handling, paginated large-library mocks, and local bookshelf/journal/settings persistence are implemented and covered by existing tests. Live capability negotiation, device APIs and device writes remain disabled pending master/C3 trust and identity approval.
-- **Ongoing:** Trace and reproduce Android's rotated image sampling in WebKit; exact page parity remains the gate. Refine PDF reflow section boundaries and compare its EPUB package against the Hub writer; keep artwork-preservation safeguards intact. Continue remaining conversion, companion and PWA checks.
-- **Later roadmap:** Screenshot-based documentation and the Visual Settings Explorer are retained but lower priority than current parity.
+- **Published source:** `dbde9fe`, `eb05b87` and `68d730f` extend the worker PDF reflow path with bounded mixed-page raster preservation and mobile cancellation checks. Source is on the development branch only; the site is not deployed.
+- **Latest validation:** Focused Vitest **16/16**, PDF worker Chromium E2E **4/4**, production build passed. CI run [47746950269](https://github.com/toshio2011/nooir-website/actions/runs/47746950269) failed: Android raster/writer rows remain below unchanged parity gates (representative X4 Pro ORIGINAL/Floyd–Steinberg **19.38 dB PSNR**, worst-tile MSE **2521.22**), the 480×800 row output hashes differ, and a PWA lifecycle wait timed out at 5 seconds. Signed logs return HTTP 403; check annotations remain readable. The PWA test now waits longer and includes worker-state diagnostics; its Chromium run passed **1/1**, WebKit retest is pending. EPUBCheck and Android emulator/adb are unavailable locally; mixed PDF raster parity and physical reader acceptance remain unverified.
+- **Companion:** Bulk metadata, dates, covers, progress reset, journal/stats, To-Do, settings simulation, paginated 5,000-book fixtures, transfer cancellation/retry/integrity and Nooir Tools handoff are covered locally. The existing Master status keeps legacy HTTP/WebSocket access disabled pending an approved transport, pairing and identity contract; live device operations remain disabled.
+- **Next:** Compare PDF raster output with Android reference when a runner is available; extract embedded image blocks only with safe bounds and parity evidence. Continue remaining conversion writer/compression parity and local companion validation. WebKit raster acceptance remains open; do not repeat unsuccessful sampling experiments without new diagnostic evidence.
+- **Later roadmap:** Screenshot-based documentation and the Visual Settings Explorer remain lower priority than parity and PWA/companion reliability.
 - **Safety:** Firmware flashing, backup restoration/recovery operations, production resources, live device operations and public deployment remain gated. No physical device writes were performed.

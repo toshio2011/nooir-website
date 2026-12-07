@@ -92,15 +92,17 @@ function makeTextOnlyPdf(): Buffer {
 
 function makeMixedPdf(): Buffer {
   const text = "BT /F1 18 Tf 30 440 Td (A selectable text page with enough body content to reflow safely.) Tj ET";
-  const art = "0.2 0.2 0.8 rg 40 60 240 120 re f";
+  const placement = "q 200 0 0 200 100 100 cm /Im0 Do Q";
+  const imageData = Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]).toString("hex").toUpperCase() + ">";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(text, "ascii")} >>\nstream\n${text}\nendstream`,
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << >> /Contents 6 0 R >>",
-    `<< /Length ${Buffer.byteLength(art, "ascii")} >>\nstream\n${art}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /XObject << /Im0 8 0 R >> >> /Contents 6 0 R >>",
+    `<< /Length ${Buffer.byteLength(placement, "ascii")} >>\nstream\n${placement}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(imageData, "ascii")} >>\nstream\n${imageData}\nendstream`,
   ];
   let source = "%PDF-1.4\n";
   const offsets = [0];
