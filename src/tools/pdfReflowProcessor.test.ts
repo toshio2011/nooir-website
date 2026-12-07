@@ -18,4 +18,13 @@ describe("local PDF text-layout analysis", () => {
   it("rejects input outside the bounded local analysis size", async () => {
     await expect(openPdfTextLayoutStream(new Uint8Array())).rejects.toThrow(/128 MiB/);
   });
+
+  it("stops page extraction when the consumer cancels the stream", async () => {
+    const bytes = new Uint8Array(readFileSync(new URL("../../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
+    const stream = await openPdfTextLayoutStream(bytes);
+    const pages = stream.pages;
+    expect((await pages.next()).value?.pageNumber).toBe(1);
+    await pages.return(undefined);
+    expect(await pages.next()).toMatchObject({ done: true });
+  });
 });
