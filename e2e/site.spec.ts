@@ -124,11 +124,12 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
-function makeTextImageTextPdf(options: { clipImage?: boolean } = {}): Buffer {
+function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: boolean } = {}): Buffer {
   const firstText = "BT /F1 14 Tf 20 320 Td (First text block before a placed illustration with enough words to reflow.) Tj ET";
   const imagePlacement = options.clipImage
     ? "q 20 120 50 80 re W n 100 0 0 80 20 120 cm /Im0 Do Q"
     : "q 100 0 0 80 20 120 cm /Im0 Do Q";
+  const secondImagePlacement = options.secondImage ? "q 60 0 0 60 180 100 cm /Im1 Do Q" : "";
   const secondText = "BT /F1 14 Tf 20 80 Td (Second text block after the placed illustration remains selectable and ordered.) Tj ET";
   const rgb = Buffer.alloc(100 * 80 * 3);
   for (let offset = 0; offset < rgb.length; offset += 3) { rgb[offset] = 240; rgb[offset + 1] = 30; rgb[offset + 2] = 20; }
@@ -137,15 +138,21 @@ function makeTextImageTextPdf(options: { clipImage?: boolean } = {}): Buffer {
     rgb[offset] = 20; rgb[offset + 1] = 220; rgb[offset + 2] = 40;
   }
   const imageHex = rgb.toString("hex").toUpperCase() + ">";
-  const content = `${firstText}\n${imagePlacement}\n${secondText}`;
+  const content = `${firstText}\n${imagePlacement}\n${secondImagePlacement}\n${secondText}`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> >> /Contents 4 0 R >>",
+    `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R ${options.secondImage ? "/Im1 7 0 R" : ""} >> >> /Contents 4 0 R >>`,
     `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     `<< /Type /XObject /Subtype /Image /Width 100 /Height 80 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(imageHex, "ascii")} >>\nstream\n${imageHex}\nendstream`,
   ];
+  if (options.secondImage) {
+    const blue = Buffer.alloc(60 * 60 * 3);
+    for (let offset = 0; offset < blue.length; offset += 3) { blue[offset] = 25; blue[offset + 1] = 70; blue[offset + 2] = 235; }
+    const secondHex = blue.toString("hex").toUpperCase() + ">";
+    objects.push(`<< /Type /XObject /Subtype /Image /Width 60 /Height 60 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(secondHex, "ascii")} >>\nstream\n${secondHex}\nendstream`);
+  }
   let source = "%PDF-1.4\n";
   const offsets = [0];
   for (let index = 0; index < objects.length; index++) {
@@ -2228,6 +2235,40 @@ for (const format of ["EPUB2", "EPUB3"] as const) {
     expect(xhtml).not.toContain("PDF page 1 (image content)");
   });
 }
+
+test("PDF reflow preserves the position and member order of multiple embedded images", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "two-placed-images.pdf", mimeType: "application/pdf", buffer: makeTextImageTextPdf({ secondImage: true }),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  const firstText = xhtml.indexOf("First text block before a placed illustration");
+  const firstFigure = xhtml.indexOf("Illustration on PDF page 1");
+  const secondFigure = xhtml.indexOf("Illustration on PDF page 1", firstFigure + 1);
+  const lastText = xhtml.indexOf("Second text block after the placed illustration");
+  expect(firstText).toBeLessThan(firstFigure);
+  expect(firstFigure).toBeLessThan(secondFigure);
+  expect(secondFigure).toBeLessThan(lastText);
+  const imageNames = Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).sort();
+  expect(imageNames).toEqual(["OEBPS/images/img00001.jpg", "OEBPS/images/img00002.jpg"]);
+  const secondImage = Buffer.from(archive[imageNames[1]!]!).toString("base64");
+  const bluePixels = await page.evaluate(async (base64) => {
+    const image = new Image(); image.src = `data:image/jpeg;base64,${base64}`; await image.decode();
+    const canvas = document.createElement("canvas"); canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!; context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let blue = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) if (pixels[offset + 2]! > 140 && pixels[offset + 2]! > pixels[offset]! * 1.8) blue++;
+    return blue;
+  }, secondImage);
+  expect(bluePixels).toBeGreaterThan(100);
+});
 
 test("PDF reflow rasterizes embedded images with unsupported clipping context", async ({ page }) => {
   await openTools(page);
