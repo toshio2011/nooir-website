@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:10 UTC
+- **Updated:** 2026-12-07 05:14 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
 
@@ -9,9 +9,10 @@
 - Ported the pinned Hub `NooirPdfToEpub` mixed-page policy into the worker: eligible embedded images are re-encoded with Hub's 1600×2200 and JPEG quality 0.88 settings, interleaved with text by viewport position, and supplied as figure bands to Hub paragraph splitting. Hub's 30-image page cap, 6 MiB/image and 32 MiB aggregate bounds, cover-image fallback, and 12-vector-mark threshold are enforced. Browser-specific 8 MP source-image and 3.52 MP output bounds choose a safe whole-page fallback rather than unbounded image allocations.
 - **Validation:** focused PDF unit tests **26/26** passed; complete PDF-related Chromium E2Es **19/19** passed, covering mixed text/image EPUB2/3, vector threshold, annotation, rotation, raster writer paths, malformed input and mobile cancellation. Production build and `git diff --check` passed. Tests assert mixed image order/embedded pixels and fallback behavior, not Android raster parity.
 - **Safety follow-up:** Image XObjects on pages with clipping, transparency groups, graphics-state changes or shading now trigger full-page raster fallback because those compositing rules are not reproduced by the XHTML figures. A clipped-image synthetic E2E passed **1/1**; focused PDF unit tests remain **26/26** and the production build passed.
+- **Vector threshold follow-up:** Added a visible 11-vs-12 operator synthetic page covering `m/l/c/v/y/S/f` alongside the existing rectangle case; it passes the pinned Hub fallback threshold (**1/1**). A first fixture had dangling unpainted operations that PDF.js correctly removed; it was corrected without changing product logic.
 - **Open parity:** PDF.js may normalize authoring operators before the browser sees them, so exact Hub vector counting for every PDF path form is not yet proven. Android JPEG sampling/color/alpha parity, complex transforms and reader acceptance remain unvalidated. PDF reflow stays partial; WebKit raster, EPUBCheck, device, live-connection, firmware-write and deployment gates remain closed.
 - **Existing CI:** Actions [47753687541](https://github.com/toshio2011/nooir-website/actions/runs/47753687541) completed for the prior `f88fa09` checkpoint. The job failed only `Run mobile row conversion in WebKit` and `Run Android candidate parity in WebKit`, the already-open raster parity gates; no acceptance threshold was changed. The clipping safety follow-up below does not touch the raster renderer.
-- **Next:** publish the isolated source checkpoint, then resume remaining Hub conversion/writer and independent companion gaps without repeating accepted evidence.
+- **Next:** publish the expanded threshold regression, then resume remaining Hub conversion/writer and independent companion gaps without repeating accepted evidence.
 
 ## New checkpoint — rotated PDF reflow
 

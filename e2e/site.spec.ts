@@ -159,9 +159,13 @@ function makeTextImageTextPdf(options: { clipImage?: boolean } = {}): Buffer {
   return Buffer.from(source, "ascii");
 }
 
-function makeVectorThresholdPdf(rectangles: number): Buffer {
+function makeVectorThresholdPdf(rectangles: number, mixedPathOperators = false): Buffer {
   const text = "BT /F1 14 Tf 20 300 Td (Readable text remains selectable before the vector marks.) Tj ET";
-  const paths = Array.from({ length: rectangles }, (_, index) => `${20 + index * 24} 80 12 12 re S`).join("\n");
+  const mixedBelowThreshold = ["20 80 m", "30 80 l", "40 100 60 100 80 80 c", "90 80 100 90 110 80 v",
+    "120 80 130 90 140 80 y", "145 90 l", "150 100 170 100 180 80 c", "190 80 l", "200 80 l", "210 90 l", "S"];
+  const mixedAtThreshold = [...mixedBelowThreshold.slice(0, 9), "S", "220 80 m f"];
+  const paths = mixedPathOperators ? (rectangles === 11 ? mixedBelowThreshold : mixedAtThreshold).join("\n")
+    : Array.from({ length: rectangles }, (_, index) => `${20 + index * 24} 80 12 12 re S`).join("\n");
   const content = `${text}\n${paths}`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
@@ -2243,15 +2247,17 @@ test("PDF reflow rasterizes embedded images with unsupported clipping context", 
 });
 
 test("PDF vector-page fallback matches the Hub 12-mark threshold", async ({ page }) => {
-  const cases = [
+  const cases: Array<{ rectangles: number; mixedPathOperators?: boolean; expectImage: boolean }> = [
     { rectangles: 5, expectImage: false }, // 10 Hub marks: text remains reflowable.
     { rectangles: 6, expectImage: true },  // 12 Hub marks: preserve the original page.
+    { rectangles: 11, mixedPathOperators: true, expectImage: false }, // m/l/c/v/y/S/f are counted individually.
+    { rectangles: 12, mixedPathOperators: true, expectImage: true },
   ];
   for (const item of cases) {
     await openTools(page);
     await page.getByLabel("Output format").selectOption("EPUB3");
     await page.locator("#converter-files").setInputFiles({
-      name: `vector-${item.rectangles}.pdf`, mimeType: "application/pdf", buffer: makeVectorThresholdPdf(item.rectangles),
+      name: `vector-${item.rectangles}.pdf`, mimeType: "application/pdf", buffer: makeVectorThresholdPdf(item.rectangles, item.mixedPathOperators),
     });
     await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
     const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
