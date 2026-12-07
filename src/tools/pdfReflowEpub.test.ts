@@ -76,6 +76,27 @@ describe("PDF text reflow EPUB writer", () => {
     else expect(packageDocument).toContain('<meta name="cover" content="img1"/>');
   });
 
+  it("rejects malformed or oversized fallback page images before archive writing", () => {
+    const jpeg = (length: number) => {
+      const bytes = new Uint8Array(length);
+      bytes.set([0xff, 0xd8], 0);
+      bytes.set([0xff, 0xd9], length - 2);
+      return bytes;
+    };
+    const fallbackPage = (pageNumber: number, bytes: Uint8Array, width = 1, height = 1): PdfTextLayoutPage => ({
+      ...page(pageNumber, ""), paragraphs: [], textCharacters: 0, fallbackReason: "artwork",
+      fallbackImage: { bytes, width, height },
+    });
+    expect(() => createPdfTextReflowEpub([fallbackPage(1, jpeg(4), 2000, 2000)], {}, "EPUB3"))
+      .toThrow(/invalid or exceed 3.52 megapixels/i);
+    expect(() => createPdfTextReflowEpub([fallbackPage(1, jpeg(12 * 1024 * 1024 + 1))], {}, "EPUB3"))
+      .toThrow(/not a bounded JPEG/i);
+    expect(() => createPdfTextReflowEpub([
+      fallbackPage(1, jpeg(11 * 1024 * 1024)), fallbackPage(2, jpeg(11 * 1024 * 1024)),
+      fallbackPage(3, jpeg(11 * 1024 * 1024)),
+    ], {}, "EPUB3")).toThrow(/32 MiB reflow-image limit/i);
+  });
+
   it("matches Hub drop-cap page-range section boundaries", () => {
     const pages = [page(1, "A normal body paragraph that is safely above the Hub text threshold."),
       { ...page(2, "The opening paragraph continues the chapter with enough actual body text."), opensSection: true }];
