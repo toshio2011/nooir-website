@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:50 UTC
+- **Updated:** 2026-12-07 05:54 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Remaining EPUB/CBZ and Android image compatibility parity; PDF implementation is not being repeated
 
@@ -9,7 +9,7 @@
 - Android `BitmapFactory` uses the stored JPEG pixel matrix, while browser decode can apply EXIF orientation. The worker now clears only a valid EXIF orientation value before decode, leaving compressed pixels and unrelated JPEG segments unchanged. Added little-/big-endian and malformed-segment unit coverage plus worker page-hash comparisons for XTC, CBZ, EPUB 2 and EPUB 3 using a synthetic orientation-6 fixture.
 - Companion text now reflects Master’s 1.6.8 manual-handoff decision: reader HTTP/WebSocket calls, hosted transfers and remote installation remain disabled; saved-address links still open the reader-owned UI. Mock companion data remains explicitly simulated.
 - **Validation:** JPEG parser tests **9/9**; focused Chromium worker E2E **1/1** (rendered image-page hashes match with/without EXIF orientation in XTC, CBZ, EPUB 2 and EPUB 3); existing CBZ/EPUB chapter-order E2Es **3/3** passed; production build passed. The decoder normalizes its private byte copy in place to avoid an extra full-image allocation. Existing Android/WebKit raster evidence reused; full profile matrix not rerun. The WebKit row-conversion and Android raster acceptance failures remain open.
-- Actions [47758894329](https://github.com/toshio2011/nooir-website/actions/runs/47758894329) on `eecacb5` passed mobile layout and offline PWA checks; the known WebKit row-conversion and Android raster steps failed. A targeted WebKit EXIF conversion E2E has since been added and awaits that browser runner on the next CI checkpoint.
+- Actions [47759371478](https://github.com/toshio2011/nooir-website/actions/runs/47759371478) on `a81ec1f` passed the full WebKit suite (**9/9**, including the new EXIF XTC/CBZ/EPUB2/EPUB3 case) and offline PWA checks. The unchanged row-conversion and Android candidate raster parity steps failed; no parity gate was relaxed.
 - **Next:** use this source-decode correction in the remaining EPUB/CBZ raster matrix and writer checks; continue companion validation on mock/manual-handoff paths. No live device, firmware write, production resource or public deployment operation occurred.
 
 ## Mixed PDF image extraction — local checkpoint
