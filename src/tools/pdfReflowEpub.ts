@@ -12,21 +12,23 @@ function xml(value: string): string {
     .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "");
 }
 
-/**
- * Build an EPUB2/3 reflow book from text-only PDF pages. This intentionally
- * rejects artwork in the caller; it never drops images or vector diagrams.
- */
+/** Build an EPUB2/3 reflow book, preserving unsupported pages as bounded JPEGs. */
 export function createPdfTextReflowEpub(
   pages: readonly PdfTextLayoutPage[],
   metadata: { title?: string; author?: string },
   format: "EPUB2" | "EPUB3",
 ): Uint8Array {
   if (!pages.length || pages.length > MAX_PAGES) throw new Error("PDF reflow accepts 1–300 pages.");
-  const overallTextLength = pages.reduce((total, page) => total + page.paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0), 0);
-  if (overallTextLength === 0) throw new Error("PDF contains no extractable text. Choose image-based PDF conversion; OCR is not available.");
+  const hasText = pages.some((page) => page.paragraphs.some((paragraph) => paragraph.text.length > 0));
+  const hasFallback = pages.some((page) => page.fallbackImage !== undefined);
+  if (!hasText && !hasFallback) throw new Error("PDF contains no extractable text. OCR is not available.");
   let textCharacters = 0, previousPage = 0;
+  let imageBytes = 0, imageCount = 0;
+  let coverImageId: string | undefined;
   type Section = { first: number; last: number; body: string };
   const sections: Section[] = [];
+  const imageMembers: HubZipMember[] = [];
+  const imageManifest: string[] = [];
   const pendingBody: string[] = [];
   let pendingFirst = 0, pendingLast = 0, pendingLength = 0;
   const finishSection = () => {
@@ -38,11 +40,38 @@ export function createPdfTextReflowEpub(
   for (const page of pages) {
     if (!Number.isInteger(page.pageNumber) || page.pageNumber <= previousPage) throw new Error("PDF reflow pages must remain in source order.");
     previousPage = page.pageNumber;
-    if (page.graphicsOperations.length) {
-      throw new Error(`PDF page ${page.pageNumber} contains artwork (${page.graphicsOperations.slice(0, 3).join(", ")}). Use image-based PDF conversion to preserve it.`);
-    }
     const pageTextLength = page.paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
-    if (pageTextLength < 45) throw new Error(`PDF page ${page.pageNumber} has too little extractable text for safe reflow. Use image-based PDF conversion to preserve it.`);
+    const needsImage = Boolean(page.fallbackReason || page.fallbackImage || page.graphicsOperations.length || pageTextLength < 45);
+    if (needsImage) {
+      const fallback = page.fallbackImage;
+      if (!fallback) {
+        const reason = page.fallbackReason === "text-extraction"
+          ? "could not be extracted safely"
+          : page.graphicsOperations.length || page.fallbackReason === "artwork"
+            ? `contains artwork${page.graphicsOperations.length ? ` (${page.graphicsOperations.slice(0, 3).join(", ")})` : ""}`
+            : "has too little extractable text for safe reflow";
+        throw new Error(`PDF page ${page.pageNumber} ${reason}; render a safe page image to preserve it or choose image-based PDF conversion.`);
+      }
+      if (!Number.isInteger(fallback.width) || !Number.isInteger(fallback.height) || fallback.width < 1 || fallback.height < 1 || fallback.width * fallback.height > 3_520_000) {
+        throw new Error(`PDF page ${page.pageNumber} fallback image dimensions are invalid or exceed 3.52 megapixels.`);
+      }
+      if (fallback.bytes.byteLength < 4 || fallback.bytes.byteLength > 12 * 1024 * 1024 || fallback.bytes[0] !== 0xff || fallback.bytes[1] !== 0xd8 || fallback.bytes.at(-2) !== 0xff || fallback.bytes.at(-1) !== 0xd9) {
+        throw new Error(`PDF page ${page.pageNumber} fallback image is not a bounded JPEG.`);
+      }
+      imageBytes += fallback.bytes.byteLength;
+      if (imageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
+      finishSection();
+      imageCount++;
+      const id = `img${imageCount}`;
+      const path = `images/img${String(imageCount).padStart(5, "0")}.jpg`;
+      const cover = page.pageNumber === 1;
+      if (cover) coverImageId = id;
+      imageManifest.push(`<item id="${id}" href="${path}" media-type="image/jpeg"${cover && format === "EPUB3" ? ' properties="cover-image"' : ""}/>`);
+      imageMembers.push({ name: `OEBPS/${path}`, bytes: fallback.bytes });
+      const imageHtml = `<figure><img src="../${path}" alt="PDF page ${page.pageNumber} (image content)"/></figure>`;
+      sections.push({ first: page.pageNumber, last: page.pageNumber, body: `<!-- source PDF page ${page.pageNumber} -->\n${imageHtml}` });
+      continue;
+    }
     textCharacters += Math.max(page.textCharacters, pageTextLength);
     if (textCharacters > MAX_TEXT) throw new Error("PDF text exceeds the 1,000,000 character reflow limit.");
     if (page.opensSection && pendingBody.length) finishSection();
@@ -63,7 +92,8 @@ export function createPdfTextReflowEpub(
     const sequence = String(index + 1).padStart(5, "0");
     const title = section.first === section.last ? `PDF page ${section.first}` : `PDF pages ${section.first}–${section.last}`;
     const path = `text/s${sequence}.xhtml`;
-    const document = `<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${language}">\n<head><title>${xml(title)}</title><meta name="viewport" content="width=device-width"/>\n<style type="text/css">body{margin:4%;line-height:1.45;font-family:serif}p{margin:.7em 0}h1,h2,h3{break-after:avoid}img{display:block;max-width:100%;height:auto;margin:1em auto}figure{margin:1em 0;text-align:center}figcaption{font-size:.85em}pre{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:1em 4%}table{border-collapse:collapse;max-width:100%;width:100%;margin:1em 0}th,td{vertical-align:top;padding:.2em .3em}div.illustration{text-align:center;page-break-inside:avoid}.caption{font-size:.85em;text-align:center}</style>\n</head><body>${section.body}</body></html>`;
+    const body = format === "EPUB2" ? section.body.replace(/<figure>/g, '<div class="illustration">').replace(/<\/figure>/g, "</div>") : section.body;
+    const document = `<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="${language}">\n<head><title>${xml(title)}</title><meta name="viewport" content="width=device-width"/>\n<style type="text/css">body{margin:4%;line-height:1.45;font-family:serif}p{margin:.7em 0}h1,h2,h3{break-after:avoid}img{display:block;max-width:100%;height:auto;margin:1em auto}figure{margin:1em 0;text-align:center}figcaption{font-size:.85em}pre{white-space:pre-wrap;overflow-wrap:anywhere}blockquote{margin:1em 4%}table{border-collapse:collapse;max-width:100%;width:100%;margin:1em 0}th,td{vertical-align:top;padding:.2em .3em}div.illustration{text-align:center;page-break-inside:avoid}.caption{font-size:.85em;text-align:center}</style>\n</head><body>${body}</body></html>`;
     return { id: `s${index + 1}`, title, path, document };
   });
   const navItem = format === "EPUB3"
@@ -76,15 +106,17 @@ export function createPdfTextReflowEpub(
     ? `<?xml version="1.0" encoding="UTF-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>Contents</title></head>\n<body><nav epub:type="toc" id="toc"><h1>Contents</h1><ol>${navigationItems}</ol></nav></body></html>`
     : `<?xml version="1.0" encoding="UTF-8"?>\n<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">\n<head><meta name="dtb:uid" content="${xml(identifier)}"/><meta name="dtb:depth" content="1"/>\n<meta name="dtb:totalPageCount" content="0"/><meta name="dtb:maxPageNumber" content="0"/></head>\n<docTitle><text>${xml(title)}</text></docTitle><navMap>${sectionEntries.map(({ id, path, title }, index) => `<navPoint id="nav${index + 1}" playOrder="${index + 1}"><navLabel><text>${xml(title)}</text></navLabel><content src="${xml(path)}"/></navPoint>`).join("")}</navMap></ncx>`;
   const creator = author ? `<dc:creator>${xml(author)}</dc:creator>` : "";
-  const commonMetadata = `<dc:identifier id="bookid">${xml(identifier)}</dc:identifier><dc:title>${xml(title)}</dc:title>${creator}<dc:language>${xml(language)}</dc:language><dc:description>Converted locally from PDF, without OCR</dc:description>`;
+  const coverMetadata = format === "EPUB2" && coverImageId ? `<meta name="cover" content="${coverImageId}"/>` : "";
+  const commonMetadata = `<dc:identifier id="bookid">${xml(identifier)}</dc:identifier><dc:title>${xml(title)}</dc:title>${creator}<dc:language>${xml(language)}</dc:language><dc:description>Converted locally from PDF, without OCR</dc:description>${coverMetadata}`;
   const packageDocument = format === "EPUB3"
-    ? `<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n${commonMetadata}<meta property="dcterms:modified">${modified}</meta>\n</metadata><manifest>${navItem}\n${manifestSections}</manifest>${spine}</package>`
-    : `<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="bookid">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">${commonMetadata}</metadata>\n<manifest>${navItem}\n${manifestSections}</manifest>\n<spine toc="ncx">${sectionEntries.map(({ id }) => `<itemref idref="${id}"/>`).join("")}</spine></package>`;
+    ? `<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">\n${commonMetadata}<meta property="dcterms:modified">${modified}</meta>\n</metadata><manifest>${navItem}\n${manifestSections}${imageManifest.join("")}</manifest>${spine}</package>`
+    : `<?xml version="1.0" encoding="UTF-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="bookid">\n<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">${commonMetadata}</metadata>\n<manifest>${navItem}\n${manifestSections}${imageManifest.join("")}</manifest>\n<spine toc="ncx">${sectionEntries.map(({ id }) => `<itemref idref="${id}"/>`).join("")}</spine>${coverImageId ? `<guide><reference type="cover" title="Cover" href="${xml(sectionEntries[0]!.path)}"/></guide>` : ""}</package>`;
 
   const members: HubZipMember[] = [
     { name: "mimetype", bytes: encoder.encode("application/epub+zip"), method: "STORE" },
     { name: "META-INF/container.xml", bytes: encoder.encode('<?xml version="1.0" encoding="UTF-8"?>\n<container xmlns="urn:oasis:names:tc:opendocument:xmlns:container" version="1.0"><rootfiles>\n<rootfile full-path="OEBPS/package.opf" media-type="application/oebps-package+xml"/></rootfiles></container>') },
     ...sectionEntries.map(({ path, document }) => ({ name: `OEBPS/${path}`, bytes: encoder.encode(document) })),
+    ...imageMembers,
     { name: `OEBPS/${format === "EPUB3" ? "nav.xhtml" : "toc.ncx"}`, bytes: encoder.encode(nav) },
     { name: "OEBPS/package.opf", bytes: encoder.encode(packageDocument) },
   ];

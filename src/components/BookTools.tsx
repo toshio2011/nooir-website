@@ -508,7 +508,7 @@ export default function BookTools() {
             </select>
             {queue.some((item) => /\.pdf$/i.test(item.file.name)) && (format === "EPUB2" || format === "EPUB3") && <div className="pdf-reflow-choice">
               <label className="tool-toggle"><input type="checkbox" checked={pdfTextReflow} onChange={(event) => setPdfTextReflow(event.target.checked)} /> Reflow extractable PDF text</label>
-              <p className="field-hint">Text-only pages are supported. Pages with images or vector artwork are rejected with a preserve-artwork message; use image-based PDF conversion for those pages. No OCR.</p>
+              <p className="field-hint">Pages with safe selectable text reflow; scanned, illustrated or very short pages are preserved as bounded page images in the same order. No OCR; artwork pages may remain fixed-layout.</p>
             </div>}
             <label className="tool-toggle simulated-device-handoff"><input type="checkbox" checked={queueToDemoReader} onChange={(event) => setQueueToDemoReader(event.target.checked)} /> Add output to simulated reader queue</label>
             <p className="field-hint simulated-handoff-hint">Metadata-only simulation for Activity Queue. It does not transfer file bytes or contact a device; the converted download remains available.</p>

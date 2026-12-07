@@ -13,6 +13,9 @@ export type PdfTextLayoutPage = {
   graphicsOperations: string[];
   /** Hub starts a new reflow section when a decorative drop-cap opener appears. */
   opensSection: boolean;
+  /** Optional page image used when graphics/text must fall back to fixed-page preservation. */
+  fallbackImage?: { bytes: Uint8Array; width: number; height: number };
+  fallbackReason?: "artwork" | "short-or-scanned" | "text-extraction";
 };
 export type PdfTextLayoutStream = {
   pageCount: number;
@@ -34,7 +37,10 @@ const MAX_REFLOW_TEXT_CHARACTERS = 1_000_000;
  * Extract positioned PDF text through PDF.js, then apply Hub's exact paragraph
  * helper and expose safe section-boundary/paint information to the EPUB writer.
  */
-export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfTextLayoutStream> {
+export async function openPdfTextLayoutStream(
+  data: Uint8Array,
+  options: { renderFallbackPages?: boolean } = {},
+): Promise<PdfTextLayoutStream> {
   if (data.byteLength === 0 || data.byteLength > MAX_INPUT_BYTES) throw new Error("PDF text analysis input is outside the 128 MiB limit.");
   const pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
   // The production converter runs inside a browser Worker and needs Vite's
@@ -51,6 +57,7 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
 
     const pages = (async function* (): AsyncGenerator<PdfTextLayoutPage> {
       let totalCharacters = 0;
+      let totalFallbackImageBytes = 0;
       const operationNames = new Map<number, string>(Object.entries(pdfjs.OPS)
         .filter((entry): entry is [string, number] => typeof entry[1] === "number")
         .map(([name, value]) => [value, name]));
@@ -65,7 +72,7 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
               .filter((name) => /^(?:paint.*(?:Image|XObject)|constructPath|stroke|closeStroke|fill|eoFill|fillStroke|eoFillStroke|clip|eoClip|shadingFill|beginGroup|endGroup)$/i.test(name)))];
             const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
             const items: Array<{ str: string; transform: readonly number[]; height?: number }> = [];
-            let textCharacters = 0;
+            let textCharacters = 0, extractionFailed = false;
             try {
               while (true) {
                 const { done, value } = await reader.read();
@@ -73,19 +80,60 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
                 for (const item of value.items) {
                   if (!("str" in item) || typeof item.str !== "string" || !item.str) continue;
                   textCharacters += item.str.length;
-                  totalCharacters += item.str.length;
-                  if (totalCharacters > MAX_REFLOW_TEXT_CHARACTERS) throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
+                  if (totalCharacters + textCharacters > MAX_REFLOW_TEXT_CHARACTERS) {
+                    throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
+                  }
                   items.push({ str: item.str, transform: item.transform, height: item.height });
                 }
               }
             } catch (error) {
               await reader.cancel(error).catch(() => undefined);
-              throw error;
+              if (error instanceof Error && /1,000,000 character/.test(error.message)) throw error;
+              extractionFailed = true;
+              items.length = 0;
+              textCharacters = 0;
             } finally { reader.releaseLock(); }
+            totalCharacters += textCharacters;
+            if (totalCharacters > MAX_REFLOW_TEXT_CHARACTERS) throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
             const lines = pdfJsTextItemsToHubLines(items, viewport.height);
             const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
             const opensSection = pdfPageOpensSection(lines);
-            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations, opensSection };
+            const paragraphCharacters = paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
+            const fallbackReason = extractionFailed ? "text-extraction"
+              : graphicsOperations.length ? "artwork"
+                : paragraphCharacters < 45 ? "short-or-scanned" : undefined;
+            let fallbackImage: PdfTextLayoutPage["fallbackImage"];
+            if (options.renderFallbackPages && fallbackReason) {
+              if (typeof OffscreenCanvas === "undefined") throw new Error("Mixed PDF reflow requires worker canvas support to preserve scanned or illustrated pages.");
+              const scale = Math.min(2, 1600 / viewport.width, 2200 / viewport.height);
+              const imageViewport = page.getViewport({ scale });
+              const imageWidth = Math.max(1, Math.trunc(imageViewport.width));
+              const imageHeight = Math.max(1, Math.trunc(imageViewport.height));
+              if (imageWidth * imageHeight > 3_520_000) throw new Error(`PDF page ${pageNumber} exceeds the 3.52 megapixel mixed-page preservation limit.`);
+              const canvas = new OffscreenCanvas(imageWidth, imageHeight);
+              try {
+                const context = canvas.getContext("2d", { alpha: false });
+                if (!context) throw new Error("Browser PDF fallback canvas could not be created.");
+                context.fillStyle = "white";
+                context.fillRect(0, 0, imageWidth, imageHeight);
+                await page.render({
+                  canvas: null,
+                  canvasContext: context as unknown as CanvasRenderingContext2D,
+                  viewport: imageViewport,
+                  background: "#ffffff",
+                  annotationMode: pdfjs.AnnotationMode.DISABLE,
+                }).promise;
+                const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.88 })).arrayBuffer());
+                if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw new Error(`PDF page ${pageNumber} fallback image exceeds the 12 MiB page limit.`);
+                totalFallbackImageBytes += bytes.byteLength;
+                if (totalFallbackImageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
+                fallbackImage = { bytes, width: imageWidth, height: imageHeight };
+              } finally {
+                canvas.width = 0;
+                canvas.height = 0;
+              }
+            }
+            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations, opensSection, fallbackImage, fallbackReason };
           } finally {
             page.cleanup();
           }

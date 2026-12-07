@@ -378,16 +378,22 @@ async function convert(req: ConvertRequest): Promise<void> {
     if (req.format !== "EPUB2" && req.format !== "EPUB3") throw new Error("PDF text reflow is available for EPUB 2 or EPUB 3 output.");
     const { openPdfTextLayoutStream } = await import("./pdfReflowProcessor");
     const { createPdfTextReflowEpub } = await import("./pdfReflowEpub");
-    const stream = await openPdfTextLayoutStream(input);
+    const stream = await openPdfTextLayoutStream(input, { renderFallbackPages: true });
     const pages = [];
+    let preservedPageCount = 0;
     for await (const page of stream.pages) {
       pages.push(page);
-      send({ id: req.id, type: "progress", value: page.pageNumber / stream.pageCount, message: `Analyzed text on PDF page ${page.pageNumber} of ${stream.pageCount}` });
+      if (page.fallbackImage) preservedPageCount++;
+      const message = page.fallbackImage
+        ? `Preserved PDF page ${page.pageNumber} as an image (${page.fallbackReason ?? "complex content"})`
+        : `Analyzed text on PDF page ${page.pageNumber} of ${stream.pageCount}`;
+      send({ id: req.id, type: "progress", value: page.pageNumber / stream.pageCount, message });
+      await yieldToUi();
     }
     const title = req.title.trim() || stream.metadata.title || inputTitle;
     const bytes = createPdfTextReflowEpub(pages, { title, author: stream.metadata.author }, req.format);
     const buffer = copyArrayBuffer(bytes);
-    send({ id: req.id, type: "result", name: safeName(title) + ".epub", mime: "application/epub+zip", bytes: buffer, details: { format: req.format, pageCount: stream.pageCount, reflow: true } }, [buffer]);
+    send({ id: req.id, type: "result", name: safeName(title) + ".epub", mime: "application/epub+zip", bytes: buffer, details: { format: req.format, pageCount: stream.pageCount, reflow: true, preservedPageCount } }, [buffer]);
     return;
   }
   if (pdfInput && req.format === "COMPRESS") throw new Error("PDF input cannot use ZIP compression-only. Choose XTC, XTCH, EPUB or CBZ.");

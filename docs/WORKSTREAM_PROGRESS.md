@@ -1,10 +1,13 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 03:10 UTC
+- **Updated:** 2026-12-07 04:01 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while tracing Android/WebKit source sampling
 
 ## Latest checkpoint
+
+- **Unpublished mixed PDF work:** The browser worker now raster-preserves short/scanned, illustrated and extraction-failure pages as bounded full-page JPEGs while safe text pages remain reflowable and in source order. Added EPUB2/3 image/cover packaging, per-page progress and UI yielding; existing worker termination handles cancellation. The fixture JPEG is verified as **360×480** and in order. This is a conservative fallback: separate embedded-PDF-image extraction and Android output parity are still open; no Hub parity claim is made. Focused Vitest passed **15/15**, mixed/text Chromium PDF E2Es passed **3/3**, and the production build passed. `epubcheck` is unavailable in this environment. Full regression was not rerun. Changes remain local and uncommitted; no PDF fixture book contains copyrighted text.
+- **Next:** Compare PDF page raster output with the pinned Android writer on shared synthetic inputs, and add independent embedded-image block extraction if parity permits. Continue companion reliability independently. WebKit raster parity remains open, with prior Android/Chromium evidence reused. Live device operations, firmware writes, production resources and public deployment remain gated.
 
 - **Hub writer parity:** [`565bec8`](https://github.com/toshio2011/nooir-website/commit/565bec8) and [`23f6bc7`](https://github.com/toshio2011/nooir-website/commit/23f6bc7) provide exact metadata-bearing XTC/XTCH byte goldens, including long multilingual fixed-field truncation. Synthetic multi-spine EPUB→XTCH carries metadata, cover, direction and chapter ranges. Focused tests passed **12/12**; worker E2E passed **1/1**. Physical reader acceptance is unverified.
 - **Prototype setting honesty:** [`5b5d927`](https://github.com/toshio2011/nooir-website/commit/5b5d927) labels alternate grayscale styles as prototypes; [`97315f7`](https://github.com/toshio2011/nooir-website/commit/97315f7) verifies the notice in the mobile settings sheet and archives updated screenshots. Focused settings/mobile E2Es pass **1/1** each.

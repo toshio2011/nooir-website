@@ -90,6 +90,31 @@ function makeTextOnlyPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
+function makeMixedPdf(): Buffer {
+  const text = "BT /F1 18 Tf 30 440 Td (A selectable text page with enough body content to reflow safely.) Tj ET";
+  const art = "0.2 0.2 0.8 rg 40 60 240 120 re f";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(text, "ascii")} >>\nstream\n${text}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << >> /Contents 6 0 R >>",
+    `<< /Length ${Buffer.byteLength(art, "ascii")} >>\nstream\n${art}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
 test("homepage exposes all sections and a usable theme control", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/Nooir/);
@@ -1942,14 +1967,57 @@ test("exports text-only PDFs as a true reflowable EPUB while preserving source t
   expect(body).toContain("Second reflow paragraph.");
 });
 
-test("PDF text reflow refuses page artwork instead of omitting it", async ({ page }) => {
+test("PDF text reflow preserves short illustrated pages as images", async ({ page }) => {
   await openTools(page);
   await page.getByLabel("Output format").selectOption("EPUB3");
   await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: readFileSync(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)) });
   await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();
-  await page.getByRole("tab", { name: /Activity Queue/ }).click();
-  await expect(page.getByText(/contains artwork.*Use image-based PDF conversion to preserve it/i)).toBeVisible({ timeout: 15_000 });
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const jpeg = archive["OEBPS/images/img00001.jpg"]!;
+  expect(jpeg.slice(0, 2)).toEqual(new Uint8Array([0xff, 0xd8]));
+  expect(jpeg.byteLength).toBeGreaterThan(100);
+  const dimensions = (() => {
+    for (let offset = 2; offset + 9 < jpeg.length;) {
+      while (offset < jpeg.length && jpeg[offset] !== 0xff) offset++;
+      if (offset + 9 >= jpeg.length) break;
+      const marker = jpeg[offset + 1]!;
+      if (marker === 0xd8 || marker === 0xd9 || (marker >= 0xd0 && marker <= 0xd7)) { offset += 2; continue; }
+      const length = (jpeg[offset + 2]! << 8) | jpeg[offset + 3]!;
+      if ([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb, 0xcd, 0xce, 0xcf].includes(marker)) {
+        return { height: (jpeg[offset + 5]! << 8) | jpeg[offset + 6]!, width: (jpeg[offset + 7]! << 8) | jpeg[offset + 8]! };
+      }
+      offset += Math.max(2, length + 2);
+    }
+    return null;
+  })();
+  expect(dimensions).toEqual({ width: 360, height: 480 });
+  expect(archive["OEBPS/images/img00002.jpg"]?.slice(0, 2)).toEqual(new Uint8Array([0xff, 0xd8]));
+  expect(new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"])).toContain("../images/img00001.jpg");
+  expect(new TextDecoder().decode(archive["OEBPS/text/s00002.xhtml"])).toContain("PDF page 2 (image content)");
+  expect(new TextDecoder().decode(archive["OEBPS/nav.xhtml"])).toContain("PDF page 1");
+});
+
+test("PDF mixed content keeps selectable text and illustrated pages in source order", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB2");
+  await page.locator("#converter-files").setInputFiles({ name: "mixed-content.pdf", mimeType: "application/pdf", buffer: makeMixedPdf() });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const textPage = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  const imagePage = new TextDecoder().decode(archive["OEBPS/text/s00002.xhtml"]);
+  expect(textPage).toContain("A selectable text page with enough body content");
+  expect(imagePage).toContain("../images/img00001.jpg");
+  expect(imagePage).toContain("PDF page 2 (image content)");
+  expect(new TextDecoder().decode(archive["OEBPS/package.opf"]))
+    .toContain('<itemref idref="s1"/><itemref idref="s2"/>');
+  const navigation = new TextDecoder().decode(archive["OEBPS/toc.ncx"]);
+  expect(navigation.indexOf("PDF page 1")).toBeLessThan(navigation.indexOf("PDF page 2"));
 });
 
 test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {

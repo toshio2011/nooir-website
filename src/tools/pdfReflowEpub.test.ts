@@ -9,7 +9,7 @@ const page = (pageNumber: number, text: string): PdfTextLayoutPage => ({
   paragraphs: [{ y: 50, text }], graphicsOperations: [], opensSection: false,
 });
 
-describe("text-only PDF reflow EPUB writer", () => {
+describe("PDF text reflow EPUB writer", () => {
   it.each(hubGolden.cases)("matches the pinned Hub EPUB writer: $format $scenario", ({ format, scenario, members }) => {
     const pages = scenario === "baseline" ? [
       page(1, "First <paragraph> & safe. This synthetic paragraph clears the pinned Hub threshold."),
@@ -51,10 +51,29 @@ describe("text-only PDF reflow EPUB writer", () => {
     expect(new TextDecoder().decode(files["OEBPS/package.opf"])).toContain("<dc:title>Fixture &amp; Book</dc:title>");
   });
 
-  it("refuses pages with artwork rather than silently omitting it", () => {
+  it("requires an explicit preserved image for artwork instead of silently omitting it", () => {
     expect(() => createPdfTextReflowEpub([
       { ...page(3, "Text beside a chart."), graphicsOperations: ["paintImageXObject"] },
-    ], { title: "Artwork" }, "EPUB3")).toThrow(/contains artwork.*image-based PDF conversion/i);
+    ], { title: "Artwork" }, "EPUB3")).toThrow(/contains artwork.*render a safe page image/i);
+  });
+
+  it.each(["EPUB2", "EPUB3"] as const)("preserves mixed text and raster fallback pages in %s", (format) => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+    const pages: PdfTextLayoutPage[] = [
+      { ...page(1, ""), textCharacters: 0, paragraphs: [], fallbackReason: "short-or-scanned", fallbackImage: { bytes: jpeg, width: 1, height: 1 } },
+      page(2, "This selectable text page is safely above the reflow threshold and stays in source order."),
+    ];
+    const archive = unzipSync(createPdfTextReflowEpub(pages, { title: "Mixed pages" }, format));
+    const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+    expect(archive["OEBPS/images/img00001.jpg"]).toEqual(jpeg);
+    expect(xhtml).toContain("../images/img00001.jpg");
+    expect(xhtml).toContain("PDF page 1 (image content)");
+    expect(new TextDecoder().decode(archive["OEBPS/text/s00002.xhtml"])).toContain("This selectable text page");
+    const packageDocument = new TextDecoder().decode(archive["OEBPS/package.opf"]);
+    expect(packageDocument).toContain('id="img1" href="images/img00001.jpg" media-type="image/jpeg"');
+    expect(packageDocument).toContain('<itemref idref="s1"/><itemref idref="s2"/>');
+    if (format === "EPUB3") expect(packageDocument).toContain('properties="cover-image"');
+    else expect(packageDocument).toContain('<meta name="cover" content="img1"/>');
   });
 
   it("matches Hub drop-cap page-range section boundaries", () => {
@@ -78,6 +97,6 @@ describe("text-only PDF reflow EPUB writer", () => {
     expect(() => createPdfTextReflowEpub([page(1, "x".repeat(1_000_001))], {}, "EPUB3"))
       .toThrow(/1,000,000 character/);
     expect(() => createPdfTextReflowEpub([page(1, "A very short line.")], {}, "EPUB3"))
-      .toThrow(/too little extractable text.*image-based PDF conversion/i);
+      .toThrow(/too little extractable text.*render a safe page image/i);
   });
 });
