@@ -570,7 +570,7 @@ test("worker preserves Android BitmapFactory pixel orientation for EXIF-tagged J
       });
     });
     const books: number[][] = [];
-    for (const format of ["XTC", "CBZ", "EPUB3"]) books.push(await convert(plain, format), await convert(exif, format));
+    for (const format of ["XTC", "CBZ", "EPUB2", "EPUB3"]) books.push(await convert(plain, format), await convert(exif, format));
     return books;
   }, { plain: Array.from(jpeg), exif: Array.from(oriented) });
   const xtcPageHashes = (bytes: number[]) => {
@@ -588,6 +588,7 @@ test("worker preserves Android BitmapFactory pixel orientation for EXIF-tagged J
   expect(xtcPageHashes(outputBooks[1]!)).toEqual(xtcPageHashes(outputBooks[0]!));
   expect(zipPageHash(outputBooks[3]!)).toBe(zipPageHash(outputBooks[2]!));
   expect(zipPageHash(outputBooks[5]!)).toBe(zipPageHash(outputBooks[4]!));
+  expect(zipPageHash(outputBooks[7]!)).toBe(zipPageHash(outputBooks[6]!));
 });
 
 test("worker creates a profile-raster CBZ with Hub-compatible ComicInfo members", async ({ page }) => {
