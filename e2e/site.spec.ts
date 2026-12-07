@@ -117,6 +117,32 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
+function makeRotatedReflowPdf(): Buffer {
+  const first = "First visual rotated line contains enough text to qualify for safe reflow.";
+  const second = "Second visual rotated line contains enough text to qualify for safe reflow.";
+  // Write the visually lower line first in the content stream. A correct
+  // viewport-space ordering sorts the two by their displayed baselines.
+  const content = `BT /F1 14 Tf 1 0 0 1 100 150 Tm (${second}) Tj ET\nBT /F1 14 Tf 1 0 0 1 30 150 Tm (${first}) Tj ET`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate 90 /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
 test("homepage exposes all sections and a usable theme control", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/Nooir/);
@@ -2028,6 +2054,22 @@ test("PDF mixed content keeps selectable text and illustrated pages in source or
     return parsed.getElementsByTagName("parsererror").length > 0;
   }).map(({ name }) => name), xmlMembers);
   expect(malformed).toEqual([]);
+});
+
+test("PDF text reflow orders rotated-page lines by their visible viewport coordinates", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "rotated-lines.pdf", mimeType: "application/pdf", buffer: makeRotatedReflowPdf(),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  expect(xhtml.indexOf("First visual rotated line")).toBeLessThan(xhtml.indexOf("Second visual rotated line"));
+  expect(Object.keys(archive).some((name) => name.startsWith("OEBPS/images/"))).toBe(false);
 });
 
 test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {

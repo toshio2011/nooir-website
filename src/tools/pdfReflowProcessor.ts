@@ -95,7 +95,7 @@ export async function openPdfTextLayoutStream(
             } finally { reader.releaseLock(); }
             totalCharacters += textCharacters;
             if (totalCharacters > MAX_REFLOW_TEXT_CHARACTERS) throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
-            const lines = pdfJsTextItemsToHubLines(items, viewport.height);
+            const lines = pdfJsTextItemsToHubLines(items, viewport.height, viewport.transform);
             const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
             const opensSection = pdfPageOpensSection(lines);
             const paragraphCharacters = paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
