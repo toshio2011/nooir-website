@@ -1,5 +1,10 @@
 # Validation evidence
 
+## Android JPEG decode orientation — 2026-12-07
+
+- Hub's `AndroidPageSource` uses `BitmapFactory` and does not apply EXIF transforms. The browser worker now neutralizes a valid EXIF orientation tag before image decoding; JPEG entropy-coded data and other APP segments are unchanged. Unit fixtures cover all non-identity orientations, both TIFF byte orders, malformed segments, pass-through behavior and in-place normalization of the worker's private buffer (**9/9**).
+- A worker E2E adds an orientation-6 APP1 segment to a synthetic Hub JPEG and verifies rendered page hashes in XTC, CBZ and EPUB 3 are unchanged (**1/1**). The adjacent CBZ output/reading-order and EPUB navigation Chromium tests pass (**3/3**); production build passes. This closes EXIF orientation handling only; Android sampling/color parity, WebKit row parity and reader acceptance remain open. Physical devices were not used.
+
 ## Published XTC/XTCH writer checkpoint — 2026-12-06
 
 - `scripts/test-hub-xtc-inspector-parity.sh` regenerated the synthetic golden from pinned MihonNooir commit `b5edb30235bdf7bb431b03434e708ee856158dbb`; focused XTC tests passed **12/12**. Full metadata-bearing XTC and XTCH outputs match Hub bytes exactly, including author, publisher, language, cover, direction and chapter offsets.

@@ -1,8 +1,15 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:26 UTC
+- **Updated:** 2026-12-07 05:47 UTC
 - **Branch:** `codex/nooir-tools-parity`
-- **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
+- **Phase:** Remaining EPUB/CBZ and Android image compatibility parity; PDF implementation is not being repeated
+
+## Android JPEG decode compatibility and companion handoff
+
+- Android `BitmapFactory` uses the stored JPEG pixel matrix, while browser decode can apply EXIF orientation. The worker now clears only a valid EXIF orientation value before decode, leaving compressed pixels and unrelated JPEG segments unchanged. Added little-/big-endian and malformed-segment unit coverage plus worker page-hash comparisons for XTC, CBZ and EPUB 3 using a synthetic orientation-6 fixture.
+- Companion text now reflects Master’s 1.6.8 manual-handoff decision: reader HTTP/WebSocket calls, hosted transfers and remote installation remain disabled; saved-address links still open the reader-owned UI. Mock companion data remains explicitly simulated.
+- **Validation:** JPEG parser tests **9/9**; focused Chromium worker E2E **1/1** (rendered image-page hashes match with/without EXIF orientation in XTC, CBZ and EPUB 3); existing CBZ/EPUB chapter-order E2Es **3/3** passed; production build passed. The decoder normalizes its private byte copy in place to avoid an extra full-image allocation. Existing Android/WebKit raster evidence reused; full profile matrix not rerun. The WebKit row-conversion and Android raster acceptance failures remain open.
+- **Next:** use this source-decode correction in the remaining EPUB/CBZ raster matrix and writer checks; continue companion validation on mock/manual-handoff paths. No live device, firmware write, production resource or public deployment operation occurred.
 
 ## Mixed PDF image extraction — local checkpoint
 

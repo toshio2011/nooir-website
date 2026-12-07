@@ -163,7 +163,7 @@ export default function DeviceWorkspace() {
         <div className="device-connect-body">
           <div className="device-security-note" role="note">
             <strong>Direct connection is not enabled from this hosted HTTPS site.</strong>
-            <p>Folio and compatible firmware expose unauthenticated local HTTP and WebSocket services. Browser security blocks this HTTPS page from calling them. Save an address here, then open the reader’s own web interface on your trusted network.</p>
+            <p>For Folio Nooir 1.6.8, this companion uses manual handoff only. It does not call reader HTTP or WebSocket services, which are unauthenticated. Save an address here, then open the reader’s own web interface on your trusted network.</p>
           </div>
           <form className="device-address-form" onSubmit={submitDevice}>
             <label>
@@ -260,7 +260,7 @@ export default function DeviceWorkspace() {
                 {selectedPaths.length > 0 && <div className="mock-file-bulk"><span>{selectedPaths.length} selected</span><label>Move to<select aria-label="Move selected to folder" value={destinationPath} onChange={(event) => setDestinationPath(event.target.value)}>{folders.map((folder) => <option key={folder.path} value={folder.path}>{folder.path}</option>)}</select></label><button className="button button-secondary" type="button" onClick={moveMockSelection}>Move selected</button><button className="button button-secondary" type="button" onClick={deleteMockSelection}>Delete selected</button></div>}
               </div>
               {fileMessage && <p className="device-feedback" role="status">{fileMessage}</p>}
-              <p className="quiet">Direct upload, download, and transfer progress are unavailable here; use the reader’s own Files page or manual transfer until a secure device API is approved.</p>
+              <p className="quiet">For 1.6.8, upload, download, remote installation and transfer progress stay disabled here. Use the reader’s own Files page or manual file transfer.</p>
             </section>
               <MockTransfers api={readerApi!} />
             </div> : <div role="tabpanel" aria-label={companionTab === "bookshelf" ? "Bookshelf" : companionTab === "journal" ? "Reading Journal" : "Reader Settings"}>

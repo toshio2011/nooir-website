@@ -10,6 +10,7 @@ import type { SmartCompressionMode } from "./smartCompression";
 import { runHubPanelDetection, runHubSourceRegions } from "./hubPanel";
 import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel";
 import { recoverHubInnerPanels } from "./hubRecovery";
+import { clearJpegExifOrientationInPlace } from "./jpegOrientation";
 import { deviceProfiles, type DeviceId } from "../deviceCatalog";
 
 type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; epubDirectionMode?: "AUTO" | "LTR" | "RTL"; compressionMode?: SmartCompressionMode; pdfTextReflow?: boolean };
@@ -264,7 +265,12 @@ async function* rasterFrames(
   compressionMode: SmartCompressionMode = "ORIGINAL",
 ): AsyncGenerator<RasterPage> {
   if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas === "undefined") throw new Error("Local image conversion requires a browser with image decoding and canvas rendering in workers.");
-  const bitmap = await createImageBitmap(new Blob([copyArrayBuffer(data)]));
+  // Android BitmapFactory keeps the stored pixel matrix. Browser engines can
+  // still honor EXIF despite imageOrientation:"none", so neutralize only the
+  // EXIF orientation value before decoding; compressed image data is unchanged.
+  const decodeBuffer = copyArrayBuffer(data);
+  clearJpegExifOrientationInPlace(new Uint8Array(decodeBuffer));
+  const bitmap = await createImageBitmap(new Blob([decodeBuffer]));
   try {
     if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
     const needGray = options.panelMode !== "OFF" || options.cropWhiteMargins;
