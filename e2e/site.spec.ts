@@ -124,12 +124,16 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
-function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: boolean } = {}): Buffer {
+function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: boolean; imageCopies?: number } = {}): Buffer {
   const firstText = "BT /F1 14 Tf 20 320 Td (First text block before a placed illustration with enough words to reflow.) Tj ET";
   const imagePlacement = options.clipImage
     ? "q 20 120 50 80 re W n 100 0 0 80 20 120 cm /Im0 Do Q"
     : "q 100 0 0 80 20 120 cm /Im0 Do Q";
   const secondImagePlacement = options.secondImage ? "q 60 0 0 60 180 100 cm /Im1 Do Q" : "";
+  const repeatedImagePlacements = Array.from({ length: Math.max(0, (options.imageCopies ?? 1) - 1) }, (_, index) => {
+    const x = 20 + (index % 2) * 140, y = 120 + (index % 3) * 90;
+    return `q 100 0 0 60 ${x} ${y} cm /Im0 Do Q`;
+  }).join("\n");
   const secondText = "BT /F1 14 Tf 20 80 Td (Second text block after the placed illustration remains selectable and ordered.) Tj ET";
   const rgb = Buffer.alloc(100 * 80 * 3);
   for (let offset = 0; offset < rgb.length; offset += 3) { rgb[offset] = 240; rgb[offset + 1] = 30; rgb[offset + 2] = 20; }
@@ -138,7 +142,7 @@ function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: bool
     rgb[offset] = 20; rgb[offset + 1] = 220; rgb[offset + 2] = 40;
   }
   const imageHex = rgb.toString("hex").toUpperCase() + ">";
-  const content = `${firstText}\n${imagePlacement}\n${secondImagePlacement}\n${secondText}`;
+  const content = `${firstText}\n${imagePlacement}\n${repeatedImagePlacements}\n${secondImagePlacement}\n${secondText}`;
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
@@ -2268,6 +2272,23 @@ test("PDF reflow preserves the position and member order of multiple embedded im
     return blue;
   }, secondImage);
   expect(bluePixels).toBeGreaterThan(100);
+});
+
+test("PDF reflow preserves pages exceeding Hub's 30-image cap with raster fallback", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "thirty-one-images.pdf", mimeType: "application/pdf", buffer: makeTextImageTextPdf({ imageCopies: 31 }),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  expect(xhtml).toContain("PDF page 1 (image content)");
+  expect(xhtml).not.toContain("Illustration on PDF page 1");
+  expect(Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).length).toBe(1);
 });
 
 test("PDF reflow rasterizes embedded images with unsupported clipping context", async ({ page }) => {

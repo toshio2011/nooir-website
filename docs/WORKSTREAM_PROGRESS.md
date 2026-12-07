@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:22 UTC
+- **Updated:** 2026-12-07 05:23 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
 
@@ -14,6 +14,7 @@
 - **Existing CI:** Actions [47754107078](https://github.com/toshio2011/nooir-website/actions/runs/47754107078) completed for `7db4da3` and failed only `Run mobile row conversion in WebKit` and `Run Android candidate parity in WebKit`, the existing raster gates. New run [47755235693](https://github.com/toshio2011/nooir-website/actions/runs/47755235693) for `f7e80d0` is still in progress; no quality threshold changed.
 - **Published:** `f88fa09`, `7db4da3`, `59c6804`, and `f7e80d0` are on `codex/nooir-tools-parity`. The initial push issue was caused by Git not invoking `gh auth git-credential`; the authorized CLI helper completed the push. No GitHub credential values were exposed.
 - A follow-up synthetic PDF now places two different XObjects between text blocks; Chromium verifies XHTML reading order, sequential image members and the second image's blue pixels. This extends the reflow test matrix without changing the worker algorithm.
+- The 31st repeated image XObject now has a synthetic E2E confirming Hub's 30-image per-page cap selects raster fallback and retains the page rather than dropping content (**1/1**).
 - **Next:** continue remaining Hub writer/conversion gaps and companion reliability, reusing this PDF evidence.
 
 ## Mixed EPUB conformance
