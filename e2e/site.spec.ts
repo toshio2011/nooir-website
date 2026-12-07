@@ -2133,6 +2133,24 @@ test("cancels and retries a PDF conversion without partial output or starting la
   expect(downloaded).toEqual([]);
 });
 
+test("mobile cancellation stops mixed-PDF reflow before producing a partial EPUB", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({ name: "long-mixed.pdf", mimeType: "application/pdf", buffer: makeBlankPdf(300) });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloaded: string[] = [];
+  page.on("download", (item) => downloaded.push(item.suggestedFilename()));
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  const queueBar = page.locator(".mobile-action-bar");
+  await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
+  const firstJob = page.locator(".activity-list li").first();
+  await expect(firstJob).toContainText(/Preserved PDF page \d+ as an image/, { timeout: 20_000 });
+  await queueBar.getByRole("button", { name: "Cancel conversion" }).click();
+  await expect(firstJob).toContainText("Cancelled");
+  expect(downloaded).toEqual([]);
+});
+
 test("mobile Activity Queue can save an actual conversion result without switching panes", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openTools(page);
