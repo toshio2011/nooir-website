@@ -21,6 +21,7 @@
     "test:hub-parity": "bash scripts/test-hub-panel-parity.sh",
     "test:hub-xtc-inspector-parity": "bash scripts/test-hub-xtc-inspector-parity.sh",
     "test:hub-pdf-reflow-parity": "bash scripts/generate-hub-pdf-reflow-golden.sh && npm run test -- src/tools/pdfReflowLines.test.ts",
+    "test:hub-reflow-epub-parity": "bash scripts/generate-hub-reflow-epub-golden.sh && npm run test -- src/tools/pdfReflowEpub.test.ts -t 'matches the pinned Hub EPUB 2/3 reflow writer'",
     "test:hub-compression-parity": "bash scripts/test-hub-smart-compression-parity.sh",
     "test:hub-cbz-writer-parity": "bash scripts/test-hub-cbz-writer-parity.sh",
     "test:hub-epub-writer-parity": "bash scripts/test-hub-epub-writer-parity.sh",

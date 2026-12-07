@@ -2,6 +2,7 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { createPdfTextReflowEpub } from "./pdfReflowEpub";
 import type { PdfTextLayoutPage } from "./pdfReflowProcessor";
+import hubGolden from "../../tests/fixtures/hub-reflow-epub-golden-v1.json";
 
 const page = (pageNumber: number, text: string): PdfTextLayoutPage => ({
   pageNumber, width: 180, height: 240, textCharacters: text.length,
@@ -9,6 +10,26 @@ const page = (pageNumber: number, text: string): PdfTextLayoutPage => ({
 });
 
 describe("text-only PDF reflow EPUB writer", () => {
+  it.each(hubGolden.cases)("matches the pinned Hub EPUB 2/3 reflow writer: $format", ({ format, members }) => {
+    const pages = [
+      page(1, "First <paragraph> & safe. This synthetic paragraph clears the pinned Hub threshold."),
+      page(2, "Second paragraph. This synthetic paragraph also clears the pinned Hub threshold."),
+    ];
+    const archive = unzipSync(createPdfTextReflowEpub(pages, {
+      title: "Fixture & Book", author: "Nooir",
+    }, format as "EPUB2" | "EPUB3"));
+    const actual = Object.entries(archive).map(([name, bytes]) => {
+      const text = new TextDecoder().decode(bytes)
+        .replace(/urn:uuid:[0-9a-f-]{36}/gi, "urn:uuid:<UUID>")
+        .replace(/<meta property="dcterms:modified">[^<]+<\/meta>/, '<meta property="dcterms:modified"><MODIFIED></meta>');
+      return [name, text] as const;
+    });
+    expect(actual.map(([name]) => name)).toEqual(members.map(([name]) => name));
+    for (const [index, [name, expectedBase64]] of members.entries()) {
+      expect(actual[index]![1], `Hub member ${name}`).toBe(Buffer.from(expectedBase64, "base64").toString("utf8"));
+    }
+  });
+
   it.each(["EPUB2", "EPUB3"] as const)("writes a valid %s with Hub-compatible EPUB ordering", (format) => {
     const output = createPdfTextReflowEpub([page(1, "First <paragraph> & safe. This synthetic paragraph clears the pinned Hub text threshold."), page(2, "Second paragraph. This synthetic paragraph also clears the pinned Hub text threshold.")],
       { title: "Fixture & Book", author: "Nooir" }, format);
