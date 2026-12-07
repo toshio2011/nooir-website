@@ -10,6 +10,11 @@
 - **Validation:** focused PDF Vitest **21/21** and production build passed; text-only, illustrated, mixed-content and rotated-page Chromium PDF E2Es passed **4/4**. Existing EPUB2/3 Hub writer goldens remain covered in the focused test run. This is geometry coverage, not Android/Hub rotated-PDF parity or reader acceptance.
 - **Next:** Add upstream-backed mixed-content extraction only when parity evidence exists; expand PDF source and metadata cases, then return to independent companion reliability and writer/compression parity. WebKit raster parity remains open and its quality gates are unchanged.
 
+## Mixed-content matrix follow-up
+
+- Expanded the synthetic PDF fixture to text → image → text → image and checked EPUB 2 and EPUB 3 outputs for all four spine entries, sequential image references, source page order and well-formed XML. Both browser cases passed **2/2**. Existing rotated and text-only cases remain in the focused **4/4** PDF E2E set from the previous checkpoint.
+- This tests conservative page-level fallback only; individual image extraction and Android/reader parity remain open. No product renderer or quality gate changed.
+
 ## Latest checkpoint
 
 - **Mixed PDF checkpoint:** [`dbde9fe`](https://github.com/toshio2011/nooir-website/commit/dbde9fe) and [`eb05b87`](https://github.com/toshio2011/nooir-website/commit/eb05b87) are published to `codex/nooir-tools-parity` (source only; no deployment). The browser worker raster-preserves short/scanned, illustrated and extraction-failure pages as bounded full-page JPEGs while safe text pages remain reflowable and in source order. EPUB2/3 image/cover packaging, per-page progress and UI yielding are implemented; worker termination handles cancellation. A fixture JPEG is verified as **360×480** and in order. A 300-page mobile cancellation E2E passes without downloading partial output. This is a conservative fallback: separate embedded-PDF-image extraction and Android output parity remain open; no Hub parity claim is made. Focused Vitest passed **16/16**, mixed/text/cancel Chromium PDF E2Es **4/4**, and the production build passed. JPEG/page/aggregate bounds have negative tests. `epubcheck` and Android `adb`/emulator are unavailable in this environment. Full regression was not rerun. The remaining bound PDF/golden fixtures are synthetic, not copyrighted books.

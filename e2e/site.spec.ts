@@ -70,7 +70,7 @@ function makeTextOnlyPdf(): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 11 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[0]!, "ascii")} >>\nstream\n${streams[0]}\nendstream`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[1]!, "ascii")} >>\nstream\n${streams[1]}\nendstream`,
@@ -91,17 +91,24 @@ function makeTextOnlyPdf(): Buffer {
 }
 
 function makeMixedPdf(): Buffer {
-  const text = "BT /F1 18 Tf 30 440 Td (A selectable text page with enough body content to reflow safely.) Tj ET";
-  const placement = "q 200 0 0 200 100 100 cm /Im0 Do Q";
+  const firstText = "BT /F1 18 Tf 30 440 Td (First selectable text page with enough body content to reflow safely.) Tj ET";
+  const secondText = "BT /F1 18 Tf 30 440 Td (Second selectable text page keeps its place between illustrations.) Tj ET";
+  const firstPlacement = "q 200 0 0 200 100 100 cm /Im0 Do Q";
+  const secondPlacement = "q 180 0 0 220 300 80 cm /Im1 Do Q";
   const imageData = Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]).toString("hex").toUpperCase() + ">";
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
-    `<< /Length ${Buffer.byteLength(text, "ascii")} >>\nstream\n${text}\nendstream`,
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /XObject << /Im0 8 0 R >> >> /Contents 6 0 R >>",
-    `<< /Length ${Buffer.byteLength(placement, "ascii")} >>\nstream\n${placement}\nendstream`,
+    "<< /Type /Pages /Count 4 /Kids [3 0 R 5 0 R 7 0 R 9 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 11 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(firstText, "ascii")} >>\nstream\n${firstText}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /XObject << /Im0 12 0 R >> >> /Contents 6 0 R >>",
+    `<< /Length ${Buffer.byteLength(firstPlacement, "ascii")} >>\nstream\n${firstPlacement}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 11 0 R >> >> /Contents 8 0 R >>",
+    `<< /Length ${Buffer.byteLength(secondText, "ascii")} >>\nstream\n${secondText}\nendstream`,
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /XObject << /Im1 13 0 R >> >> /Contents 10 0 R >>",
+    `<< /Length ${Buffer.byteLength(secondPlacement, "ascii")} >>\nstream\n${secondPlacement}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(imageData, "ascii")} >>\nstream\n${imageData}\nendstream`,
     `<< /Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(imageData, "ascii")} >>\nstream\n${imageData}\nendstream`,
   ];
   let source = "%PDF-1.4\n";
@@ -2028,33 +2035,45 @@ test("PDF text reflow preserves short illustrated pages as images", async ({ pag
   expect(new TextDecoder().decode(archive["OEBPS/nav.xhtml"])).toContain("PDF page 1");
 });
 
-test("PDF mixed content keeps selectable text and illustrated pages in source order", async ({ page }) => {
-  await openTools(page);
-  await page.getByLabel("Output format").selectOption("EPUB2");
-  await page.locator("#converter-files").setInputFiles({ name: "mixed-content.pdf", mimeType: "application/pdf", buffer: makeMixedPdf() });
-  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
-  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
-  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
-  const download = await downloadWait;
-  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
-  const textPage = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
-  const imagePage = new TextDecoder().decode(archive["OEBPS/text/s00002.xhtml"]);
-  expect(textPage).toContain("A selectable text page with enough body content");
-  expect(imagePage).toContain("../images/img00001.jpg");
-  expect(imagePage).toContain("PDF page 2 (image content)");
-  expect(new TextDecoder().decode(archive["OEBPS/package.opf"]))
-    .toContain('<itemref idref="s1"/><itemref idref="s2"/>');
-  const navigation = new TextDecoder().decode(archive["OEBPS/toc.ncx"]);
-  expect(navigation.indexOf("PDF page 1")).toBeLessThan(navigation.indexOf("PDF page 2"));
-  const xmlMembers = Object.entries(archive)
-    .filter(([name]) => /\.(?:xml|xhtml|opf|ncx)$/i.test(name))
-    .map(([name, bytes]) => ({ name, text: new TextDecoder().decode(bytes) }));
-  const malformed = await page.evaluate((members) => members.filter(({ text }) => {
-    const parsed = new DOMParser().parseFromString(text, "application/xml");
-    return parsed.getElementsByTagName("parsererror").length > 0;
-  }).map(({ name }) => name), xmlMembers);
-  expect(malformed).toEqual([]);
-});
+for (const format of ["EPUB2", "EPUB3"] as const) {
+  test(`PDF mixed text and artwork retain four-page order in ${format}`, async ({ page }) => {
+    await openTools(page);
+    await page.getByLabel("Output format").selectOption(format);
+    await page.locator("#converter-files").setInputFiles({ name: "mixed-content.pdf", mimeType: "application/pdf", buffer: makeMixedPdf() });
+    await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+    const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadWait;
+    const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+    const sections = [1, 2, 3, 4].map((number) => new TextDecoder().decode(archive[`OEBPS/text/s${String(number).padStart(5, "0")}.xhtml`]));
+    expect(sections[0]).toContain("First selectable text page");
+    expect(sections[1]).toContain("../images/img00001.jpg");
+    expect(sections[1]).toContain("PDF page 2 (image content)");
+    expect(sections[2]).toContain("Second selectable text page");
+    expect(sections[3]).toContain("../images/img00002.jpg");
+    expect(sections[3]).toContain("PDF page 4 (image content)");
+    const packageDocument = new TextDecoder().decode(archive["OEBPS/package.opf"]);
+    expect(packageDocument).toContain('<itemref idref="s1"/><itemref idref="s2"/><itemref idref="s3"/><itemref idref="s4"/>');
+    expect(Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).sort()).toEqual([
+      "OEBPS/images/img00001.jpg", "OEBPS/images/img00002.jpg",
+    ]);
+    const navigation = new TextDecoder().decode(archive[format === "EPUB3" ? "OEBPS/nav.xhtml" : "OEBPS/toc.ncx"]);
+    let previous = -1;
+    for (const number of [1, 2, 3, 4]) {
+      const index = navigation.indexOf(`PDF page ${number}`);
+      expect(index).toBeGreaterThan(previous);
+      previous = index;
+    }
+    const xmlMembers = Object.entries(archive)
+      .filter(([name]) => /\.(?:xml|xhtml|opf|ncx)$/i.test(name))
+      .map(([name, bytes]) => ({ name, text: new TextDecoder().decode(bytes) }));
+    const malformed = await page.evaluate((members) => members.filter(({ text }) => {
+      const parsed = new DOMParser().parseFromString(text, "application/xml");
+      return parsed.getElementsByTagName("parsererror").length > 0;
+    }).map(({ name }) => name), xmlMembers);
+    expect(malformed).toEqual([]);
+  });
+}
 
 test("PDF text reflow orders rotated-page lines by their visible viewport coordinates", async ({ page }) => {
   await openTools(page);
