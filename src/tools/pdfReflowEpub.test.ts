@@ -10,14 +10,18 @@ const page = (pageNumber: number, text: string): PdfTextLayoutPage => ({
 });
 
 describe("text-only PDF reflow EPUB writer", () => {
-  it.each(hubGolden.cases)("matches the pinned Hub EPUB 2/3 reflow writer: $format", ({ format, members }) => {
-    const pages = [
+  it.each(hubGolden.cases)("matches the pinned Hub EPUB writer: $format $scenario", ({ format, scenario, members }) => {
+    const pages = scenario === "baseline" ? [
       page(1, "First <paragraph> & safe. This synthetic paragraph clears the pinned Hub threshold."),
       page(2, "Second paragraph. This synthetic paragraph also clears the pinned Hub threshold."),
+    ] : [
+      page(7, "Été <livre> & caractères. This first paragraph clears the Hub text threshold."),
+      { ...page(8, "Deuxième page with enough text to verify section ordering in the archive."), opensSection: true },
     ];
-    const archive = unzipSync(createPdfTextReflowEpub(pages, {
-      title: "Fixture & Book", author: "Nooir",
-    }, format as "EPUB2" | "EPUB3"));
+    const metadata = scenario === "baseline"
+      ? { title: "Fixture & Book", author: "Nooir" }
+      : { title: "L'Été & 日本 <Reader>" };
+    const archive = unzipSync(createPdfTextReflowEpub(pages, metadata, format as "EPUB2" | "EPUB3"));
     const actual = Object.entries(archive).map(([name, bytes]) => {
       const text = new TextDecoder().decode(bytes)
         .replace(/urn:uuid:[0-9a-f-]{36}/gi, "urn:uuid:<UUID>")
