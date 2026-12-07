@@ -1225,7 +1225,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; scaleThenRotateRgbaDifferences: number; scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1344,6 +1344,8 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           };
           let highPrecisionRgbaDifferences = 0;
           let highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
+          let scaleThenRotateRgbaDifferences = 0;
+          let scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
           if (frame.landscape) {
             const sampled = new Uint8ClampedArray(480 * 800 * 4);
             for (let i = 0; i < 480 * 800; i++) sampled.set([255, 255, 255, 255], i * 4);
@@ -1370,6 +1372,31 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             }
             const highPrecisionPage = encodeXtcPage(quantizeGray(480, 800, highPrecisionGray, depth, algorithm, androidDither), androidFormat);
             highPrecisionPageDiffs = pageDiffs(highPrecisionPage);
+
+            // Android draws into the rotated virtual landscape page. This
+            // diagnostic splits the operation into filtering first and a
+            // pixel-exact quarter turn to identify transform/filter ordering.
+            const landscapeCanvas = new OffscreenCanvas(800, 480);
+            const landscapeContext = landscapeCanvas.getContext("2d", { willReadFrequently: true });
+            if (!landscapeContext) throw new Error("Landscape diagnostic canvas is unavailable.");
+            landscapeContext.fillStyle = "white"; landscapeContext.fillRect(0, 0, 800, 480);
+            landscapeContext.drawImage(bitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+            const landscapePixels = landscapeContext.getImageData(0, 0, 800, 480).data;
+            const rotatedPixels = new Uint8ClampedArray(480 * 800 * 4);
+            for (let sourceY = 0; sourceY < 480; sourceY++) for (let sourceX = 0; sourceX < 800; sourceX++) {
+              const sourceOffset = (sourceY * 800 + sourceX) * 4;
+              const targetOffset = (sourceX * 480 + (479 - sourceY)) * 4;
+              rotatedPixels.set(landscapePixels.subarray(sourceOffset, sourceOffset + 4), targetOffset);
+            }
+            for (let offset = 0; offset < expected.length; offset++) {
+              if (rotatedPixels[offset] !== expected[offset]) scaleThenRotateRgbaDifferences++;
+            }
+            const rotatedGray = new Uint8Array(480 * 800);
+            for (let i = 0; i < rotatedGray.length; i++) {
+              const at = i * 4;
+              rotatedGray[i] = Math.trunc((rotatedPixels[at]! * 299 + rotatedPixels[at + 1]! * 587 + rotatedPixels[at + 2]! * 114) / 1000);
+            }
+            scaleThenRotatePageDiffs = pageDiffs(encodeXtcPage(quantizeGray(480, 800, rotatedGray, depth, algorithm, androidDither), androidFormat));
           }
           const geometrySelectedGray = frame.landscape ? canvasGray : gray;
           const geometrySelectedPage = encodeXtcPage(quantizeGray(480, 800, geometrySelectedGray, depth, algorithm, androidDither), androidFormat);
@@ -1384,6 +1411,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             mostAffectedColumns: index === 1 ? differingColumns.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             smoothingVariantDifferences,
             canvasPageDiffs, skiaPageDiffs, androidFramePageDiffs, highPrecisionRgbaDifferences, highPrecisionPageDiffs,
+            scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage), geometrySelectedPageSha256: await hex(geometrySelectedPage) });
         } finally { expectedBitmap.close(); }
       }
