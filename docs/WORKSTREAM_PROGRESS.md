@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:14 UTC
+- **Updated:** 2026-12-07 05:17 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
 
@@ -13,6 +13,12 @@
 - **Open parity:** PDF.js may normalize authoring operators before the browser sees them, so exact Hub vector counting for every PDF path form is not yet proven. Android JPEG sampling/color/alpha parity, complex transforms and reader acceptance remain unvalidated. PDF reflow stays partial; WebKit raster, EPUBCheck, device, live-connection, firmware-write and deployment gates remain closed.
 - **Existing CI:** Actions [47753687541](https://github.com/toshio2011/nooir-website/actions/runs/47753687541) completed for the prior `f88fa09` checkpoint. The job failed only `Run mobile row conversion in WebKit` and `Run Android candidate parity in WebKit`, the already-open raster parity gates; no acceptance threshold was changed. The clipping safety follow-up below does not touch the raster renderer.
 - **Next:** publish the expanded threshold regression, then resume remaining Hub conversion/writer and independent companion gaps without repeating accepted evidence.
+
+## Mixed EPUB conformance
+
+- Synthetic EPUB2/EPUB3 fixtures now reproduce the reflow writer's inline-image plus full-page-fallback package for external validation. Official EPUBCheck 5.4.0 (release SHA-256 already pinned above) reported **0 errors / 0 warnings** for both formats. The reproducible fixture test writes both EPUB files under the OS temp directory; EPUBCheck is not a runtime dependency.
+- **Reader and image parity remain open.** WebKit Actions row/Android parity failures are still the known raster mismatch; no quality gates were changed.
+- **Publication blocker:** local GitHub API access now returns HTTP 401 and `git push` cannot obtain a username/credential. Local commits `59c6804` and `88730b5` are validated but cannot be pushed from this workspace until repository authentication is restored. Published checkpoints remain `f88fa09` and `7db4da3`.
 
 ## New checkpoint — rotated PDF reflow
 
