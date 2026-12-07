@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 03:00 UTC
+- **Updated:** 2026-12-07 03:04 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while tracing Android/WebKit source sampling
 
@@ -13,7 +13,7 @@
 - **WebKit/Android raster diagnostics:** Actions [47737705906](https://github.com/toshio2011/nooir-website/actions/runs/47737705906) confirms the WebKit-decoded source RGBA SHA-256 matches Android API 35 (`cf20596a…`). Mobile layout and offline PWA pass; rotated row conversion and Android candidate parity still fail. Comparison remains **480 Canvas vs. 477 scale-then-rotate channel differences**, with **37,960 vs. 38,014 encoded page-byte differences**; the high-precision result remains worse (**36,558 channels / 46,850 bytes**). A separate writer matrix reports 15 Android golden mismatches. Candidates remain diagnostic-only; no renderer or gate changed.
 - **WebKit/Android raster diagnostics:** Actions [47733334256](https://github.com/toshio2011/nooir-website/actions/runs/47733334256) passes mobile layout and PWA but still fails row conversion and Android candidate parity. Quantizing the exact Android-rendered PNG in WebKit produces **0 differing page bytes on both frames**, confirming the grayscale quantizer is exact and the mismatch enters during image sampling. Frame 1 Canvas differs by **480 RGBA channels** yet produces **37,960** page-byte differences; the software sampler differs by **47,824** bytes. The line-art matrix remains at **99,579/384,000** mismatches and X4 Pro Floyd–Steinberg at **19.38 dB PSNR**. Production code and gates remain unchanged.
 - **Test-only resampling candidate:** [`717b5b5`](https://github.com/toshio2011/nooir-website/commit/717b5b5) measures a geometry-selected raster candidate on two recovery frames. Chromium matches the two Android page hashes; this does not validate other fixtures or WebKit and does not close parity.
-- **Validation/CI:** PDF-specific validation is Vitest **14/14**, exact Hub writer member parity **4/4**, Chromium E2E **2/2**, and production build passing. A focused Android/WebKit diagnostic test passes in local Chromium **1/1**, including source decode and both exact Android page hashes. Latest WebKit CI: layout/PWA pass; row conversion and Android candidate parity fail. No live device was used.
+- **Validation/CI:** PDF-specific validation is Vitest **14/14**, exact Hub writer member parity **4/4**, Chromium PDF worker/UI E2E **2/2**, production build passing, and local Android/Skia diagnostic E2E **1/1**. Chromium Canvas reproduces both expected recovery frames and XTC pages exactly; WebKit remains the sole observed raster/browser divergence. New per-frame CI annotations are pending WebKit validation. No live device was used.
 - **Next:** Trace rotated Canvas filtering and Android row/page failures without changing renderer gates; expand PDF reflow extraction/mixed-page tests and validate generated EPUBs with readers/EPUBCheck when available. Screenshot documentation and Visual Settings Explorer remain later roadmap items. Live device, firmware-write/recovery, resource and deployment gates remain closed.
 
 ## Current checkpoint

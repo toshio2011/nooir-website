@@ -1424,8 +1424,22 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   // still leaves its measurements in the CI notice and Playwright artifact.
   const summary = JSON.stringify({ browserName, frames: comparisons });
   console.info(`Android row-recovery sampler diagnostic: ${summary}`);
-  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
-  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android sampling candidate metrics::${JSON.stringify(comparisons.map(({ index, sourceRgbaSha256, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffs, scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs }) => ({ index, sourceRgbaSha256, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffBytes: highPrecisionPageDiffs?.differingBytes ?? null, scaleThenRotateRgbaDifferences, scaleThenRotatePageBytes: scaleThenRotatePageDiffs?.differingBytes ?? null })))}`);
+  if (process.env.GITHUB_ACTIONS === "true") for (const frame of comparisons) {
+    console.log(`::notice title=Android sampling frame ${frame.index} diagnostics::${JSON.stringify({
+      sourceRgbaSha256: frame.sourceRgbaSha256,
+      canvasRgbaDifferences: frame.canvasRgbaDifferences,
+      canvasDifferenceBounds: frame.canvasDifferenceBounds,
+      firstCanvasDifferences: frame.firstCanvasDifferences,
+      differingRowCount: frame.differingRowCount,
+      differingColumnCount: frame.differingColumnCount,
+      mostAffectedRows: frame.mostAffectedRows,
+      mostAffectedColumns: frame.mostAffectedColumns,
+      canvasPageDiffBytes: frame.canvasPageDiffs.differingBytes,
+      canvasPageDiffSamples: frame.canvasPageDiffs.samples,
+      scaleThenRotateRgbaDifferences: frame.scaleThenRotateRgbaDifferences,
+      scaleThenRotatePageDiffBytes: frame.scaleThenRotatePageDiffs?.differingBytes ?? null,
+    })}`);
+  }
   await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
     body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
     contentType: "application/json",
