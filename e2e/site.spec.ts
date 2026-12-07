@@ -2054,6 +2054,7 @@ test("PDF text reflow preserves short illustrated pages as images", async ({ pag
   await openTools(page);
   await page.getByLabel("Output format").selectOption("EPUB3");
   await page.locator("#converter-files").setInputFiles({ name: "synthetic-pages.pdf", mimeType: "application/pdf", buffer: readFileSync(new URL("../tests/fixtures/synthetic-pages.pdf", import.meta.url)) });
+  await expect(page.locator(".pdf-reflow-choice .field-hint")).toContainText(/visible annotations without appearances stop safely/i);
   await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
   const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
   await page.getByRole("button", { name: "Convert 1 queued item" }).click();

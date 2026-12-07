@@ -15,6 +15,7 @@
 - Mixed-page audit found that fallback rendering disabled annotations in both reflow and regular PDF rendering. The shared worker policy now includes visible annotations that have PDF appearance streams and rejects those that would otherwise disappear. Links without visual appearance remain eligible for text reflow.
 - **Validation:** full Vitest **177/177** and production build passed; PDF-focused Chromium suite **16/16** passed. The cases cover EPUB2/3 and CBZ, alternating mixed pages, rotated/cropped ordering, appearance-pixel preservation and fail-closed behavior. The CBZ test inspects expected grayscale pixels in the annotation bounds. `git diff --check` passed.
 - **Limit:** This is safe fallback behavior, not Hub annotation semantics or reader parity; annotations without PDF appearance data remain an explicit blocker and reflow remains partial.
+- The Book Tools PDF hint now states the annotation fallback and fail-closed behavior before users convert. The updated UI assertion passed **1/1**, and the build remains clean.
 
 ## Mixed-content matrix follow-up
 
