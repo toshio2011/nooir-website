@@ -124,11 +124,15 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
-function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: boolean; imageCopies?: number } = {}): Buffer {
+function makeTextImageTextPdf(options: { clipImage?: boolean; secondImage?: boolean; imageCopies?: number; coverPlacement?: "boundary" | "over" } = {}): Buffer {
   const firstText = "BT /F1 14 Tf 20 320 Td (First text block before a placed illustration with enough words to reflow.) Tj ET";
   const imagePlacement = options.clipImage
     ? "q 20 120 50 80 re W n 100 0 0 80 20 120 cm /Im0 Do Q"
-    : "q 100 0 0 80 20 120 cm /Im0 Do Q";
+    : options.coverPlacement === "over"
+      ? "q 226 0 0 301 20 20 cm /Im0 Do Q"
+      : options.coverPlacement === "boundary"
+        ? "q 225 0 0 300 20 20 cm /Im0 Do Q"
+        : "q 100 0 0 80 20 120 cm /Im0 Do Q";
   const secondImagePlacement = options.secondImage ? "q 60 0 0 60 180 100 cm /Im1 Do Q" : "";
   const repeatedImagePlacements = Array.from({ length: Math.max(0, (options.imageCopies ?? 1) - 1) }, (_, index) => {
     const x = 20 + (index % 2) * 140, y = 120 + (index % 3) * 90;
@@ -2289,6 +2293,26 @@ test("PDF reflow preserves pages exceeding Hub's 30-image cap with raster fallba
   expect(xhtml).toContain("PDF page 1 (image content)");
   expect(xhtml).not.toContain("Illustration on PDF page 1");
   expect(Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).length).toBe(1);
+});
+
+test("PDF reflow uses Hub's strict greater-than cover-image threshold", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  for (const item of [{ size: "boundary" as const, fallback: false }, { size: "over" as const, fallback: true }]) {
+    await page.locator("#converter-files").setInputFiles({
+      name: `cover-${item.size}.pdf`, mimeType: "application/pdf", buffer: makeTextImageTextPdf({ coverPlacement: item.size }),
+    });
+    await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+    const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadWait;
+    const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+    const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+    expect(xhtml.includes("PDF page 1 (image content)")).toBe(item.fallback);
+    await page.reload();
+    await openTools(page);
+    await page.getByLabel("Output format").selectOption("EPUB3");
+  }
 });
 
 test("PDF reflow rasterizes embedded images with unsupported clipping context", async ({ page }) => {

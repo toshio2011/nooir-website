@@ -1,20 +1,21 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 05:23 UTC
+- **Updated:** 2026-12-07 05:26 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
 
 ## Mixed PDF image extraction — local checkpoint
 
 - Ported the pinned Hub `NooirPdfToEpub` mixed-page policy into the worker: eligible embedded images are re-encoded with Hub's 1600×2200 and JPEG quality 0.88 settings, interleaved with text by viewport position, and supplied as figure bands to Hub paragraph splitting. Hub's 30-image page cap, 6 MiB/image and 32 MiB aggregate bounds, cover-image fallback, and 12-vector-mark threshold are enforced. Browser-specific 8 MP source-image and 3.52 MP output bounds choose a safe whole-page fallback rather than unbounded image allocations.
-- **Validation:** focused PDF unit tests **26/26** passed; complete PDF-related Chromium E2Es **21/21** passed, covering EPUB2/3 mixed text/image, two placed images, vector threshold, clipping fallback, annotation, rotation, raster writer paths, malformed input and mobile cancellation. Production build and `git diff --check` passed. Both mixed-content EPUB2/3 fixtures passed EPUBCheck 5.4.0 with **0 errors / 0 warnings**. Tests assert mixed image order/embedded pixels and fallback behavior, not Android raster parity.
+- **Validation:** focused PDF unit tests **26/26** passed; the last complete PDF Chromium run passed **21/21**. Two-image ordering, the 31-image cap, and strict cover-size boundary follow-ups each pass targeted E2Es (**1/1** each). Production build and `git diff --check` passed. Both mixed-content EPUB2/3 fixtures passed EPUBCheck 5.4.0 with **0 errors / 0 warnings**. Tests assert mixed image order/embedded pixels and fallback behavior, not Android raster parity.
 - **Safety follow-up:** Image XObjects on pages with clipping, transparency groups, graphics-state changes or shading now trigger full-page raster fallback because those compositing rules are not reproduced by the XHTML figures. A clipped-image synthetic E2E passed **1/1**; focused PDF unit tests remain **26/26** and the production build passed.
 - **Vector threshold follow-up:** Added a visible 11-vs-12 operator synthetic page covering `m/l/c/v/y/S/f` alongside the existing rectangle case; it passes the pinned Hub fallback threshold (**1/1**). A first fixture had dangling unpainted operations that PDF.js correctly removed; it was corrected without changing product logic.
 - **Open parity:** PDF.js may normalize authoring operators before the browser sees them, so exact Hub vector counting for every PDF path form is not yet proven. Android JPEG sampling/color/alpha parity, complex transforms and reader acceptance remain unvalidated. PDF reflow stays partial; WebKit raster, EPUBCheck, device, live-connection, firmware-write and deployment gates remain closed.
-- **Existing CI:** Actions [47754107078](https://github.com/toshio2011/nooir-website/actions/runs/47754107078) completed for `7db4da3` and failed only `Run mobile row conversion in WebKit` and `Run Android candidate parity in WebKit`, the existing raster gates. New run [47755235693](https://github.com/toshio2011/nooir-website/actions/runs/47755235693) for `f7e80d0` is still in progress; no quality threshold changed.
-- **Published:** `f88fa09`, `7db4da3`, `59c6804`, and `f7e80d0` are on `codex/nooir-tools-parity`. The initial push issue was caused by Git not invoking `gh auth git-credential`; the authorized CLI helper completed the push. No GitHub credential values were exposed.
+- **Existing CI:** Actions [47755235693](https://github.com/toshio2011/nooir-website/actions/runs/47755235693) failed only the existing WebKit mobile row and Android raster parity steps. Run [47755670635](https://github.com/toshio2011/nooir-website/actions/runs/47755670635) for `6dc6c32` was cancelled when a newer commit was pushed; run [47755870380](https://github.com/toshio2011/nooir-website/actions/runs/47755870380) for `2f74de0` is in progress. No acceptance threshold changed.
+- **Published:** `f88fa09`, `7db4da3`, `59c6804`, `f7e80d0`, `6dc6c32`, and `2f74de0` are on `codex/nooir-tools-parity`. Git uses the authorized GitHub CLI credential helper; no credential values were exposed.
 - A follow-up synthetic PDF now places two different XObjects between text blocks; Chromium verifies XHTML reading order, sequential image members and the second image's blue pixels. This extends the reflow test matrix without changing the worker algorithm.
 - The 31st repeated image XObject now has a synthetic E2E confirming Hub's 30-image per-page cap selects raster fallback and retains the page rather than dropping content (**1/1**).
+- A paired boundary check confirms Hub's strict `>` 75%-of-width-and-height cover fallback: exactly 75% reflows; slightly larger preserves the page image (**1/1**).
 - **Next:** continue remaining Hub writer/conversion gaps and companion reliability, reusing this PDF evidence.
 
 ## Mixed EPUB conformance
