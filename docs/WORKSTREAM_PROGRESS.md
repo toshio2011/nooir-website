@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 UTC
+- **Updated:** 2026-12-07 02:00 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -10,10 +10,10 @@
 - **Prototype setting honesty:** [`5b5d927`](https://github.com/toshio2011/nooir-website/commit/5b5d927) labels alternate grayscale styles as prototypes; [`97315f7`](https://github.com/toshio2011/nooir-website/commit/97315f7) verifies the notice in the mobile settings sheet and archives updated screenshots. Focused settings/mobile E2Es pass **1/1** each.
 - **PDF metadata:** [`d03b882`](https://github.com/toshio2011/nooir-website/commit/d03b882) preserves PDF Info title/author; XTC/XTCH use Hub LTR, first-page cover and whole-book `PDF` chapter metadata. Synthetic PDF→XTC and PDF→EPUB3 E2Es pass **2/2**.
 - **PDF reflow integration:** the local PDF.js analysis stream now decodes positioned text page-by-page, maps coordinates into the Hub paragraph helper, extracts bounded title/author metadata, and cleans up the page/document on completion or interruption. Synthetic two-page PDF extraction and Hub helper tests pass **3/3**; production build and diff check pass. This is analysis only: figures/vector marks, Hub fallback decisions and `ReflowEpubWriter` output are not integrated, so PDF reflow remains unavailable in the converter.
-- **WebKit/Android raster diagnostics:** Actions [47717079329](https://github.com/toshio2011/nooir-website/actions/runs/47717079329) passed mobile layout and PWA checks, but row conversion and Android candidate parity still fail. Annotations report **99,579/384,000** mismatches on the line-art raster path; the X4 Pro/Floyd–Steinberg case has PSNR **19.38 dB**, below the unchanged Hub gate. The row-recovery test still reports Android page-hash mismatches. CI log retrieval returns HTTP 403, but the failure annotations remain available. No production renderer or acceptance threshold was changed.
+- **WebKit/Android raster diagnostics:** Actions [47731804955](https://github.com/toshio2011/nooir-website/actions/runs/47731804955) passes mobile layout and PWA but still fails row conversion and Android candidate parity. Failure-visible diagnostics show row frame 0's software sampler matches Android (`f217db4c…`), while native Canvas differs by **36,021 channels**. Rotated frame 1 has **480** native Canvas channel differences and **66,984** software-sampler differences; its page hash remains different (`a2218f30…` vs Hub `48e180a0…`). The line-art path remains at **99,579/384,000** mismatches and X4 Pro Floyd–Steinberg at **19.38 dB PSNR**. No production renderer or quality gate changed.
 - **Test-only resampling candidate:** [`717b5b5`](https://github.com/toshio2011/nooir-website/commit/717b5b5) measures a geometry-selected raster candidate on two recovery frames. Chromium matches the two Android page hashes; this does not validate other fixtures or WebKit and does not close parity.
 - **Validation/CI:** Full Vitest **152/152**, production/PWA build, and focused PDF/mobile checks pass. The new diagnostic E2E passes **1/1** in Chromium. No live device was used.
-- **Next:** Keep the row and Android raster cases blocked until exact Hub output is reproduced across the full profile/style matrix. Extend PDF analysis to image/vector detection and Hub fallback decisions before any EPUB writer integration. Continue conversion and local companion parity. Live-device communication, firmware-write/recovery, production-resource and deployment gates remain closed; screenshot-based docs and Visual Settings Explorer remain later roadmap items.
+- **Next:** Trace the rotated-frame encoded-byte differences before any sampler change; exact Hub output remains the acceptance bar. Extend PDF analysis to image/vector detection and Hub fallback decisions before EPUB writer integration. Screenshot documentation and Visual Settings Explorer stay later roadmap items. Live device, firmware-write/recovery, resource and deployment gates remain closed.
 
 ## Current checkpoint
 

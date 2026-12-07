@@ -1206,18 +1206,26 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   };
   const android = matrix.cases.find(({ id }) => id === "row-inner-recovery-x4-xtch")!;
   const source = readFileSync(new URL(`../tests/fixtures/${android.source}`, import.meta.url));
+  const expectedBook = readFileSync(new URL("../tests/fixtures/hub-android-row-inner-recovery-x4-xtch-book-v1.bin", import.meta.url));
+  const expectedBookView = new DataView(expectedBook.buffer, expectedBook.byteOffset, expectedBook.byteLength);
+  const expectedPageTable = Number(expectedBookView.getBigUint64(24, true));
   expect(android.renderedFrames).toHaveLength(android.sourceFrames.length);
   expect(android.renderedFrameOrientations).toHaveLength(android.sourceFrames.length);
   expect(android.outputPages).toHaveLength(android.sourceFrames.length);
   const frames = android.renderedFrames.map((rendered, index) => {
     const png = readFileSync(new URL(`../tests/fixtures/${rendered.name}`, import.meta.url));
     expect(createHash("sha256").update(png).digest("hex")).toBe(rendered.sha256);
-    return { region: android.sourceFrames[index]!, landscape: android.renderedFrameOrientations[index]!, expectedBase64: png.toString("base64"), pageSha256: android.outputPages[index]!.sha256 };
+    const record = expectedPageTable + index * 16;
+    const pageOffset = Number(expectedBookView.getBigUint64(record, true));
+    const pageLength = expectedBookView.getUint32(record + 8, true);
+    const expectedPage = expectedBook.subarray(pageOffset, pageOffset + pageLength);
+    expect(createHash("sha256").update(expectedPage).digest("hex")).toBe(android.outputPages[index]!.sha256);
+    return { region: android.sourceFrames[index]!, landscape: android.renderedFrameOrientations[index]!, expectedBase64: png.toString("base64"), expectedPageBase64: expectedPage.toString("base64"), pageSha256: android.outputPages[index]!.sha256 };
   });
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1320,6 +1328,17 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           const canvasPage = encodeXtcPage(quantizeGray(480, 800, canvasGray, depth, algorithm, androidDither), androidFormat);
           const geometrySelectedGray = frame.landscape ? canvasGray : gray;
           const geometrySelectedPage = encodeXtcPage(quantizeGray(480, 800, geometrySelectedGray, depth, algorithm, androidDither), androidFormat);
+          const expectedPage = decode(frame.expectedPageBase64);
+          const pageDiffs = (actual: Uint8Array) => {
+            let differingBytes = 0;
+            const samples: Array<{ offset: number; expected: number; actual: number }> = [];
+            for (let offset = 0; offset < expectedPage.length; offset++) if (actual[offset] !== expectedPage[offset]) {
+              differingBytes++;
+              if (samples.length < 8) samples.push({ offset, expected: expectedPage[offset]!, actual: actual[offset]! });
+            }
+            return { differingBytes, samples };
+          };
+          const canvasPageDiffs = pageDiffs(canvasPage), skiaPageDiffs = pageDiffs(skiaPage);
           const differingRows = Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0);
           const differingColumns = Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0);
           result.push({ index, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
@@ -1329,6 +1348,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             mostAffectedRows: index === 1 ? differingRows.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             mostAffectedColumns: index === 1 ? differingColumns.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             smoothingVariantDifferences,
+            canvasPageDiffs, skiaPageDiffs,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage), geometrySelectedPageSha256: await hex(geometrySelectedPage) });
         } finally { expectedBitmap.close(); }
       }
