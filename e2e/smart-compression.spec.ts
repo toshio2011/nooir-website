@@ -1427,6 +1427,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   if (process.env.GITHUB_ACTIONS === "true") for (const frame of comparisons) {
     console.log(`::notice title=Android sampling frame ${frame.index} diagnostics::${JSON.stringify({
       sourceRgbaSha256: frame.sourceRgbaSha256,
+      skiaRgbaDifferences: frame.skiaRgbaDifferences,
       canvasRgbaDifferences: frame.canvasRgbaDifferences,
       canvasDifferenceBounds: frame.canvasDifferenceBounds,
       firstCanvasDifferences: frame.firstCanvasDifferences,
@@ -1436,6 +1437,8 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
       mostAffectedColumns: frame.mostAffectedColumns,
       canvasPageDiffBytes: frame.canvasPageDiffs.differingBytes,
       canvasPageDiffSamples: frame.canvasPageDiffs.samples,
+      skiaPageDiffBytes: frame.skiaPageDiffs.differingBytes,
+      skiaPageDiffSamples: frame.skiaPageDiffs.samples,
       scaleThenRotateRgbaDifferences: frame.scaleThenRotateRgbaDifferences,
       scaleThenRotatePageDiffBytes: frame.scaleThenRotatePageDiffs?.differingBytes ?? null,
     })}`);
