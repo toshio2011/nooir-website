@@ -57,6 +57,12 @@ describe("PDF text reflow EPUB writer", () => {
     ], { title: "Artwork" }, "EPUB3")).toThrow(/contains artwork.*render a safe page image/i);
   });
 
+  it("requires an explicit preserved image for visible annotations", () => {
+    expect(() => createPdfTextReflowEpub([
+      { ...page(3, "Body text that accompanies a visible note annotation."), fallbackReason: "annotations" },
+    ], { title: "Annotated" }, "EPUB3")).toThrow(/contains visible annotations.*render a safe page image/i);
+  });
+
   it.each(["EPUB2", "EPUB3"] as const)("preserves mixed text and raster fallback pages in %s", (format) => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
     const pages: PdfTextLayoutPage[] = [

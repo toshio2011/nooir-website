@@ -307,3 +307,8 @@ The PDF text reflow exporter was published in `8b95cc0`; current refinements mir
 
 - A synthetic four-page PDF alternates text, raster artwork, text, raster artwork. Chromium exports were checked in both EPUB2 and EPUB3 for page-order spine references, image membership, source order, navigation order and well-formed XML. Both format cases passed **2/2**.
 - This verifies the bounded full-page fallback workflow only; it does not establish independent embedded-image extraction or Android/reader parity.
+
+## PDF annotation safety — 2026-12-07
+
+- Both the PDF reflow fallback and the regular PDF raster path now render visible annotations with embedded appearance streams. Synthetic red-square appearances survive EPUB JPEG fallback and CBZ grayscale rendering (Chromium checks output pixels in the expected region). A visible square annotation without an appearance stream fails with page-specific guidance and produces no output in either workflow. Full Vitest passed **177/177**, production build passed, and the complete PDF-focused Chromium set passed **16/16**.
+- PDF.js appearance support does not establish Hub or reader parity for annotation semantics; the non-appearance annotation path is intentionally rejected.

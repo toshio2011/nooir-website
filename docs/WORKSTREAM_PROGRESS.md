@@ -10,6 +10,12 @@
 - **Validation:** focused PDF Vitest **21/21** and production build passed; text-only, illustrated, mixed-content and rotated-page Chromium PDF E2Es passed **4/4**. Existing EPUB2/3 Hub writer goldens remain covered in the focused test run. This is geometry coverage, not Android/Hub rotated-PDF parity or reader acceptance.
 - **Next:** Add upstream-backed mixed-content extraction only when parity evidence exists; expand PDF source and metadata cases, then return to independent companion reliability and writer/compression parity. WebKit raster parity remains open and its quality gates are unchanged.
 
+## Safe PDF annotation handling
+
+- Mixed-page audit found that fallback rendering disabled annotations in both reflow and regular PDF rendering. The shared worker policy now includes visible annotations that have PDF appearance streams and rejects those that would otherwise disappear. Links without visual appearance remain eligible for text reflow.
+- **Validation:** full Vitest **177/177** and production build passed; PDF-focused Chromium suite **16/16** passed. The cases cover EPUB2/3 and CBZ, alternating mixed pages, rotated/cropped ordering, appearance-pixel preservation and fail-closed behavior. The CBZ test inspects expected grayscale pixels in the annotation bounds. `git diff --check` passed.
+- **Limit:** This is safe fallback behavior, not Hub annotation semantics or reader parity; annotations without PDF appearance data remain an explicit blocker and reflow remains partial.
+
 ## Mixed-content matrix follow-up
 
 - Expanded the synthetic PDF fixture to text → image → text → image and checked EPUB 2 and EPUB 3 outputs for all four spine entries, sequential image references, source page order and well-formed XML. Both browser cases passed **2/2**. Existing rotated and text-only cases remain in the focused **4/4** PDF E2E set from the previous checkpoint.

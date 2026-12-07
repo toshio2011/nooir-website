@@ -1,5 +1,6 @@
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { assertOutputBounds, MAX_EXPANDED_BYTES } from "./conversionBounds";
+import { assertWorkerAnnotationsRenderable } from "./pdfAnnotations";
 
 export type PdfPageStream = {
   pageCount: number;
@@ -40,6 +41,8 @@ export async function openPdfPageStream(
           let png: Uint8Array;
           try {
             const original = page.getViewport({ scale: 1 });
+            const annotations = await page.getAnnotations({ intent: "display" });
+            assertWorkerAnnotationsRenderable(annotations, pdfjs.AnnotationType.LINK, index);
             const scale = Math.min(size.width / original.width, size.height / original.height);
             const viewport = page.getViewport({ scale });
             canvas = new OffscreenCanvas(size.width, size.height);
@@ -55,7 +58,7 @@ export async function openPdfPageStream(
               viewport,
               transform: [1, 0, 0, 1, left, top],
               background: "#ffffff",
-              annotationMode: pdfjs.AnnotationMode.DISABLE,
+              annotationMode: pdfjs.AnnotationMode.ENABLE,
             }).promise;
             png = new Uint8Array(await (await canvas.convertToBlob({ type: "image/png" })).arrayBuffer());
             encodedBytes += png.length;

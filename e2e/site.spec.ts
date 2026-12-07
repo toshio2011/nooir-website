@@ -70,7 +70,7 @@ function makeTextOnlyPdf(): Buffer {
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 11 0 R >> >> /Contents 4 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[0]!, "ascii")} >>\nstream\n${streams[0]}\nendstream`,
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[1]!, "ascii")} >>\nstream\n${streams[1]}\nendstream`,
@@ -136,6 +136,54 @@ function makeRotatedReflowPdf(): Buffer {
     "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /CropBox [20 30 280 180] /Rotate 90 /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
+function makeUnrenderableAnnotationPdf(): Buffer {
+  const content = "BT /F1 14 Tf 20 150 Td (Selectable synthetic text beside an annotation.) Tj ET";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R /Annots [5 0 R] >>",
+    `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Annot /Subtype /Square /Rect [40 80 120 140] /C [1 0 0] /Contents (Synthetic markup without a raster appearance) >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
+function makeRenderableAnnotationPdf(): Buffer {
+  const content = "BT /F1 14 Tf 20 150 Td (Selectable text beside a rendered annotation.) Tj ET";
+  const appearance = "q 1 0 0 RG 4 w 2 2 76 56 re S Q";
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << /Font << /F1 6 0 R >> >> /Contents 4 0 R /Annots [5 0 R] >>",
+    `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Annot /Subtype /Square /Rect [40 80 120 140] /AP << /N 7 0 R >> >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /XObject /Subtype /Form /BBox [0 0 80 60] /Resources << >> /Length ${Buffer.byteLength(appearance, "ascii")} >>\nstream\n${appearance}\nendstream`,
   ];
   let source = "%PDF-1.4\n";
   const offsets = [0];
@@ -2089,6 +2137,99 @@ test("PDF text reflow orders rotated-page lines by their visible viewport coordi
   const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
   expect(xhtml.indexOf("First visual rotated line")).toBeLessThan(xhtml.indexOf("Second visual rotated line"));
   expect(Object.keys(archive).some((name) => name.startsWith("OEBPS/images/"))).toBe(false);
+});
+
+test("PDF text reflow fails safely when a visible annotation has no renderable appearance", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "annotated.pdf", mimeType: "application/pdf", buffer: makeUnrenderableAnnotationPdf(),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li")).toContainText(/visible annotation without a renderable appearance/i, { timeout: 15_000 });
+  expect(downloads).toEqual([]);
+});
+
+test("PDF text reflow rasterizes visible annotations with embedded appearances", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "annotated-appearance.pdf", mimeType: "application/pdf", buffer: makeRenderableAnnotationPdf(),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  expect(xhtml).toContain("PDF page 1 (image content)");
+  const image = Buffer.from(archive["OEBPS/images/img00001.jpg"]!).toString("base64");
+  const redPixels = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/jpeg;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let offset = 0; offset < pixels.length; offset += 4) {
+      if (pixels[offset]! > 120 && pixels[offset + 1]! < 150 && pixels[offset + 2]! < 150) count++;
+    }
+    return count;
+  }, image);
+  expect(redPixels).toBeGreaterThan(100);
+});
+
+test("PDF to CBZ retains visible annotation appearances in grayscale page pixels", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("CBZ");
+  await page.locator("#converter-files").setInputFiles({
+    name: "annotated.pdf", mimeType: "application/pdf", buffer: makeRenderableAnnotationPdf(),
+  });
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const pageImage = Buffer.from(archive["pages/p00001.png"]!).toString("base64");
+  const redPixels = await page.evaluate(async (base64) => {
+    const image = new Image();
+    image.src = `data:image/png;base64,${base64}`;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+    const context = canvas.getContext("2d")!;
+    context.drawImage(image, 0, 0);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    let count = 0;
+    for (let y = Math.floor(canvas.height * 0.37); y < Math.floor(canvas.height * 0.59); y++) {
+      for (let x = Math.floor(canvas.width * 0.18); x < Math.floor(canvas.width * 0.64); x++) {
+        const offset = (y * canvas.width + x) * 4;
+        if (pixels[offset]! < 100 && pixels[offset + 1]! < 100 && pixels[offset + 2]! < 100) count++;
+      }
+    }
+    return count;
+  }, pageImage);
+  expect(redPixels).toBeGreaterThan(100);
+});
+
+test("PDF image conversion with an unrenderable annotation stops without output", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("CBZ");
+  await page.locator("#converter-files").setInputFiles({
+    name: "annotated.pdf", mimeType: "application/pdf", buffer: makeUnrenderableAnnotationPdf(),
+  });
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  await page.getByRole("tab", { name: /Activity Queue/ }).click();
+  await expect(page.locator(".activity-list li")).toContainText(/visible annotation without a renderable appearance/i, { timeout: 15_000 });
+  expect(downloads).toEqual([]);
 });
 
 test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {

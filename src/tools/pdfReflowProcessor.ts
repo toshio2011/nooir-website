@@ -2,6 +2,7 @@ import { MAX_INPUT_BYTES, MAX_OUTPUT_PAGES } from "./conversionBounds";
 import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { pdfJsTextItemsToHubLines } from "./pdfTextAdapter";
 import { pdfReflowParagraphs, type PdfReflowParagraph } from "./pdfReflowLines";
+import { assertWorkerAnnotationsRenderable } from "./pdfAnnotations";
 
 export type PdfTextLayoutPage = {
   pageNumber: number;
@@ -15,7 +16,7 @@ export type PdfTextLayoutPage = {
   opensSection: boolean;
   /** Optional page image used when graphics/text must fall back to fixed-page preservation. */
   fallbackImage?: { bytes: Uint8Array; width: number; height: number };
-  fallbackReason?: "artwork" | "short-or-scanned" | "text-extraction";
+  fallbackReason?: "artwork" | "annotations" | "short-or-scanned" | "text-extraction";
 };
 export type PdfTextLayoutStream = {
   pageCount: number;
@@ -66,6 +67,8 @@ export async function openPdfTextLayoutStream(
           const page = await document.getPage(pageNumber);
           try {
             const viewport = page.getViewport({ scale: 1 });
+            const annotations = await page.getAnnotations({ intent: "display" });
+            const hasVisibleAnnotations = assertWorkerAnnotationsRenderable(annotations, pdfjs.AnnotationType.LINK, pageNumber);
             const operators = await page.getOperatorList();
             const graphicsOperations = [...new Set(operators.fnArray
               .map((operator) => operationNames.get(operator) ?? "unknown")
@@ -101,6 +104,7 @@ export async function openPdfTextLayoutStream(
             const paragraphCharacters = paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
             const fallbackReason = extractionFailed ? "text-extraction"
               : graphicsOperations.length ? "artwork"
+              : hasVisibleAnnotations ? "annotations"
                 : paragraphCharacters < 45 ? "short-or-scanned" : undefined;
             let fallbackImage: PdfTextLayoutPage["fallbackImage"];
             if (options.renderFallbackPages && fallbackReason) {
@@ -121,7 +125,7 @@ export async function openPdfTextLayoutStream(
                   canvasContext: context as unknown as CanvasRenderingContext2D,
                   viewport: imageViewport,
                   background: "#ffffff",
-                  annotationMode: pdfjs.AnnotationMode.DISABLE,
+                  annotationMode: pdfjs.AnnotationMode.ENABLE,
                 }).promise;
                 const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.88 })).arrayBuffer());
                 if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw new Error(`PDF page ${pageNumber} fallback image exceeds the 12 MiB page limit.`);

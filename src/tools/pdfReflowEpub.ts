@@ -47,6 +47,8 @@ export function createPdfTextReflowEpub(
       if (!fallback) {
         const reason = page.fallbackReason === "text-extraction"
           ? "could not be extracted safely"
+          : page.fallbackReason === "annotations"
+            ? "contains visible annotations"
           : page.graphicsOperations.length || page.fallbackReason === "artwork"
             ? `contains artwork${page.graphicsOperations.length ? ` (${page.graphicsOperations.slice(0, 3).join(", ")})` : ""}`
             : "has too little extractable text for safe reflow";
