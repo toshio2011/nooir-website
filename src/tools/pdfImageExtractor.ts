@@ -156,10 +156,13 @@ export async function extractPdfPlacedImages(
     ops.moveTo, ops.lineTo, ops.rectangle, ops.curveTo, ops.curveTo2, ops.curveTo3,
     ops.stroke, ops.closeStroke, ops.fill, ops.fillStroke, ops.closeFillStroke, ops.rawFillPath,
   ]);
+  const unmodeledImageContextOps = new Set([ops.clip, ops.eoClip, ops.beginGroup, ops.endGroup, ops.shadingFill, ops.setGState]);
+  let hasUnmodeledImageContext = false;
 
   for (let index = 0; index < fnArray.length; index++) {
     const fn = fnArray[index]!;
     const args = argsArray[index];
+    if (unmodeledImageContextOps.has(fn)) hasUnmodeledImageContext = true;
     if (fn === ops.save) stack.push([...ctm] as Matrix);
     else if (fn === ops.restore) ctm = stack.pop() ?? [1, 0, 0, 1, 0, 0];
     else if (fn === ops.transform) {
@@ -207,6 +210,7 @@ export async function extractPdfPlacedImages(
       spansTextColumn: Math.abs(ctm[0]) >= pageBox.width * 0.28,
     });
   }
+  if (pictures.length && hasUnmodeledImageContext) hadImageErrors = true;
   if (hadImageErrors) pictures.length = 0;
   return { pictures, vectorMarks, hadImageErrors };
 }

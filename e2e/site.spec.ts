@@ -124,9 +124,11 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
-function makeTextImageTextPdf(): Buffer {
+function makeTextImageTextPdf(options: { clipImage?: boolean } = {}): Buffer {
   const firstText = "BT /F1 14 Tf 20 320 Td (First text block before a placed illustration with enough words to reflow.) Tj ET";
-  const imagePlacement = "q 100 0 0 80 20 120 cm /Im0 Do Q";
+  const imagePlacement = options.clipImage
+    ? "q 20 120 50 80 re W n 100 0 0 80 20 120 cm /Im0 Do Q"
+    : "q 100 0 0 80 20 120 cm /Im0 Do Q";
   const secondText = "BT /F1 14 Tf 20 80 Td (Second text block after the placed illustration remains selectable and ordered.) Tj ET";
   const rgb = Buffer.alloc(100 * 80 * 3);
   for (let offset = 0; offset < rgb.length; offset += 3) { rgb[offset] = 240; rgb[offset + 1] = 30; rgb[offset + 2] = 20; }
@@ -2222,6 +2224,23 @@ for (const format of ["EPUB2", "EPUB3"] as const) {
     expect(xhtml).not.toContain("PDF page 1 (image content)");
   });
 }
+
+test("PDF reflow rasterizes embedded images with unsupported clipping context", async ({ page }) => {
+  await openTools(page);
+  await page.getByLabel("Output format").selectOption("EPUB3");
+  await page.locator("#converter-files").setInputFiles({
+    name: "clipped-image.pdf", mimeType: "application/pdf", buffer: makeTextImageTextPdf({ clipImage: true }),
+  });
+  await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+  const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+  await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+  const download = await downloadWait;
+  const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+  const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+  expect(xhtml).toContain("PDF page 1 (image content)");
+  expect(xhtml).not.toContain("Illustration on PDF page 1");
+  expect(Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).length).toBe(1);
+});
 
 test("PDF vector-page fallback matches the Hub 12-mark threshold", async ({ page }) => {
   const cases = [
