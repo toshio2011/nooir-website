@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 04:15 UTC
+- **Updated:** 2026-12-07 04:19 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while tracing Android/WebKit source sampling
 
@@ -21,8 +21,8 @@
 
 ## Current checkpoint
 
-- **Published source:** `dbde9fe`, `eb05b87` and `68d730f` extend the worker PDF reflow path with bounded mixed-page raster preservation and mobile cancellation checks. Source is on the development branch only; the site is not deployed.
-- **Latest validation:** Focused Vitest **16/16**, PDF worker Chromium E2E **4/4**, production build passed. CI run [47746950269](https://github.com/toshio2011/nooir-website/actions/runs/47746950269) failed: Android raster/writer rows remain below unchanged parity gates (representative X4 Pro ORIGINAL/Floyd–Steinberg **19.38 dB PSNR**, worst-tile MSE **2521.22**), the 480×800 row output hashes differ, and a PWA lifecycle wait timed out at 5 seconds. Signed logs return HTTP 403; check annotations remain readable. The PWA test now waits longer and includes worker-state diagnostics; its Chromium run passed **1/1**, WebKit retest is pending. EPUBCheck and Android emulator/adb are unavailable locally; mixed PDF raster parity and physical reader acceptance remain unverified.
+- **Published source:** `dbde9fe`, `eb05b87`, `68d730f` and `4e79bb1` extend worker PDF reflow with bounded mixed-page raster preservation, mobile cancellation tests and PWA lifecycle diagnostics. Source is on the development branch only; the site is not deployed.
+- **Latest validation:** Focused Vitest **16/16**, PDF worker Chromium E2E **4/4**, production build passed. CI run [47748072026](https://github.com/toshio2011/nooir-website/actions/runs/47748072026) confirms the PWA lifecycle issue is cleared: offline PWA checks passed in WebKit. The Android raster/writer checks still fail unchanged: representative X4 Pro ORIGINAL/Floyd–Steinberg **19.376 dB PSNR**, worst-tile MSE **2521.22**, and 480×800 row page hashes differ. The 115.8 MB Playwright diagnostic artifact is retained on Actions; not downloaded locally. Signed logs return HTTP 403, but annotations remain available. EPUBCheck and Android emulator/adb are unavailable locally; mixed PDF raster parity and physical reader acceptance remain unverified.
 - **Companion:** Bulk metadata, dates, covers, progress reset, journal/stats, To-Do, settings simulation, paginated 5,000-book fixtures, transfer cancellation/retry/integrity and Nooir Tools handoff are covered locally. The existing Master status keeps legacy HTTP/WebSocket access disabled pending an approved transport, pairing and identity contract; live device operations remain disabled.
 - **Next:** Compare PDF raster output with Android reference when a runner is available; extract embedded image blocks only with safe bounds and parity evidence. Continue remaining conversion writer/compression parity and local companion validation. WebKit raster acceptance remains open; do not repeat unsuccessful sampling experiments without new diagnostic evidence.
 - **Later roadmap:** Screenshot-based documentation and the Visual Settings Explorer remain lower priority than parity and PWA/companion reliability.

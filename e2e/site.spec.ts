@@ -2020,6 +2020,14 @@ test("PDF mixed content keeps selectable text and illustrated pages in source or
     .toContain('<itemref idref="s1"/><itemref idref="s2"/>');
   const navigation = new TextDecoder().decode(archive["OEBPS/toc.ncx"]);
   expect(navigation.indexOf("PDF page 1")).toBeLessThan(navigation.indexOf("PDF page 2"));
+  const xmlMembers = Object.entries(archive)
+    .filter(([name]) => /\.(?:xml|xhtml|opf|ncx)$/i.test(name))
+    .map(([name, bytes]) => ({ name, text: new TextDecoder().decode(bytes) }));
+  const malformed = await page.evaluate((members) => members.filter(({ text }) => {
+    const parsed = new DOMParser().parseFromString(text, "application/xml");
+    return parsed.getElementsByTagName("parsererror").length > 0;
+  }).map(({ name }) => name), xmlMembers);
+  expect(malformed).toEqual([]);
 });
 
 test("renders a synthetic local PDF to the Hub CBZ writer", async ({ page }) => {
