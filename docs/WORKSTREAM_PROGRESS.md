@@ -1,6 +1,6 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-06 23:42 UTC
+- **Updated:** 2026-12-07 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Continuing Hub conversion parity and mobile companion reliability
 
@@ -18,7 +18,7 @@
 ## Current checkpoint
 
 - **Published:** `893bef1` adds bounded page-at-a-time PDF.js text analysis using the Hub paragraph helper. Focused PDF tests passed **3/3**; production build and `git diff --check` passed. It does not yet create a reflow EPUB or retain mixed figures/vector content.
-- **Raster status:** Actions [47717777736](https://github.com/toshio2011/nooir-website/actions/runs/47717777736) completed: mobile WebKit layout and offline PWA passed; row conversion and Android candidate parity failed. Annotations report **99,579/384,000** line-art pixel mismatches, row recovery page hashes still differ, and X4 Pro Floyd–Steinberg measures **19.38 dB PSNR** against the unchanged acceptance gate. CI log downloads return HTTP 403; annotations remain accessible. No algorithm or gate has been changed.
+- **Raster status:** Actions [47717777736](https://github.com/toshio2011/nooir-website/actions/runs/47717777736) completed: mobile WebKit layout and offline PWA passed; row conversion and Android candidate parity failed. Annotations report **99,579/384,000** line-art pixel mismatches, row recovery page hashes still differ, and X4 Pro Floyd–Steinberg measures **19.38 dB PSNR** against the unchanged acceptance gate. This follow-up moves the existing row-recovery measurements and attachment ahead of its parity assertions so failed runs also publish diagnostics. No algorithm or gate has been changed.
 - **Companion:** Transfer cancellation, retry, interruption, chunk checksums, stale folder handling, paginated large-library mocks, and local bookshelf/journal/settings persistence are implemented and covered by existing tests. Live capability negotiation, device APIs and device writes remain disabled pending master/C3 trust and identity approval.
 - **Ongoing:** Reproduce Android/WebKit raster parity across profiles and settings; extend PDF analysis with safe image/vector fallback before wiring the Hub reflow EPUB writer; continue conversion, local companion and PWA checks.
 - **Later roadmap:** Screenshot-based documentation and the Visual Settings Explorer are retained but lower priority than current parity.

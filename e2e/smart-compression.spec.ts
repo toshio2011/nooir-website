@@ -1335,6 +1335,15 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
     } finally { bitmap.close(); }
     return result;
   }, { sourceBase64: source.toString("base64"), frames, androidFormat: android.format, androidDither: android.dither, androidRenderAlgorithm: android.renderAlgorithm });
+  // Emit diagnostics before parity assertions so a failing WebKit comparison
+  // still leaves its measurements in the CI notice and Playwright artifact.
+  const summary = JSON.stringify({ browserName, frames: comparisons });
+  console.info(`Android row-recovery sampler diagnostic: ${summary}`);
+  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
+  await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
+    body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
+    contentType: "application/json",
+  });
   expect(comparisons).toHaveLength(frames.length);
   expect(comparisons.map(({ geometrySelectedPageSha256 }) => geometrySelectedPageSha256), JSON.stringify(comparisons))
     .toEqual(frames.map(({ pageSha256 }) => pageSha256));
@@ -1342,13 +1351,6 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
     expect(comparisons.map(({ canvasRgbaDifferences }) => canvasRgbaDifferences), JSON.stringify(comparisons)).toEqual(frames.map(() => 0));
     expect(comparisons.map(({ canvasPageSha256 }) => canvasPageSha256)).toEqual(frames.map(({ pageSha256 }) => pageSha256));
   }
-  await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
-    body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
-    contentType: "application/json",
-  });
-  const summary = JSON.stringify({ browserName, frames: comparisons });
-  console.info(`Android row-recovery sampler diagnostic: ${summary}`);
-  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
 });
 
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
