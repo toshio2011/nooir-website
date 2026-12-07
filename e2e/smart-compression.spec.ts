@@ -1225,13 +1225,15 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; scaleThenRotateRgbaDifferences: number; scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
+    const result: Array<{ index: number; sourceRgbaSha256: string; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; scaleThenRotateRgbaDifferences: number; scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
       if (!sourceContext) throw new Error("Android sampler source canvas is unavailable.");
       sourceContext.drawImage(bitmap, 0, 0);
       const sourcePixels = sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const sourceRgbaCopy = new Uint8Array(sourcePixels.byteLength); sourceRgbaCopy.set(sourcePixels);
+      const sourceRgbaSha256 = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", sourceRgbaCopy.buffer)), (byte) => byte.toString(16).padStart(2, "0")).join("");
       const xtcModulePath = "/src/tools/xtc.ts";
       const { encodeXtcPage, quantizeGray } = await import(xtcModulePath);
       for (const [index, frame] of frames.entries()) {
@@ -1403,7 +1405,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           const canvasPageDiffs = pageDiffs(canvasPage), skiaPageDiffs = pageDiffs(skiaPage), androidFramePageDiffs = pageDiffs(androidFramePage);
           const differingRows = Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0);
           const differingColumns = Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0);
-          result.push({ index, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
+          result.push({ index, sourceRgbaSha256, skiaRgbaDifferences: rawRgbaDifferences, canvasRgbaDifferences,
             canvasDifferenceBounds: maxX < 0 ? null : [minX, minY, maxX, maxY], firstCanvasDifferences,
             differingRowCount: index === 1 ? differingRows.length : 0,
             differingColumnCount: index === 1 ? differingColumns.length : 0,
@@ -1423,12 +1425,14 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const summary = JSON.stringify({ browserName, frames: comparisons });
   console.info(`Android row-recovery sampler diagnostic: ${summary}`);
   if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android row-recovery raster diagnostic::${summary}`);
-  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android sampling candidate metrics::${JSON.stringify(comparisons.map(({ index, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffs, scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs }) => ({ index, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffBytes: highPrecisionPageDiffs?.differingBytes ?? null, scaleThenRotateRgbaDifferences, scaleThenRotatePageBytes: scaleThenRotatePageDiffs?.differingBytes ?? null })))}`);
+  if (process.env.GITHUB_ACTIONS === "true") console.log(`::notice title=Android sampling candidate metrics::${JSON.stringify(comparisons.map(({ index, sourceRgbaSha256, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffs, scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs }) => ({ index, sourceRgbaSha256, canvasRgbaDifferences, highPrecisionRgbaDifferences, highPrecisionPageDiffBytes: highPrecisionPageDiffs?.differingBytes ?? null, scaleThenRotateRgbaDifferences, scaleThenRotatePageBytes: scaleThenRotatePageDiffs?.differingBytes ?? null })))}`);
   await testInfo.attach("android-row-recovery-raster-diagnostic.json", {
     body: Buffer.from(JSON.stringify({ browserName, hubCommit: "b5edb30235bdf7bb431b03434e708ee856158dbb", frames: comparisons }, null, 2)),
     contentType: "application/json",
   });
   expect(comparisons).toHaveLength(frames.length);
+  expect([...new Set(comparisons.map(({ sourceRgbaSha256 }) => sourceRgbaSha256))])
+    .toEqual(["cf20596a5b98de2225932e94de7f1a248617b92e2913b6c4aa692e01eb42157e"]);
   expect(comparisons.map(({ geometrySelectedPageSha256 }) => geometrySelectedPageSha256), JSON.stringify(comparisons))
     .toEqual(frames.map(({ pageSha256 }) => pageSha256));
   if (browserName === "chromium") {

@@ -11,6 +11,8 @@ export type PdfTextLayoutPage = {
   textCharacters: number;
   /** Names of PDF.js paint operators. Non-text pages must not silently lose artwork. */
   graphicsOperations: string[];
+  /** Hub starts a new reflow section when a decorative drop-cap opener appears. */
+  opensSection: boolean;
 };
 export type PdfTextLayoutStream = {
   pageCount: number;
@@ -21,9 +23,8 @@ export type PdfTextLayoutStream = {
 const MAX_REFLOW_TEXT_CHARACTERS = 1_000_000;
 
 /**
- * Extract positioned PDF text through PDF.js, then apply Hub's exact synthetic
- * paragraph helper. This analysis stream does not produce or advertise an EPUB;
- * visual fallback and the Hub ReflowEpubWriter are still required for that.
+ * Extract positioned PDF text through PDF.js, then apply Hub's exact paragraph
+ * helper and expose safe section-boundary/paint information to the EPUB writer.
  */
 export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfTextLayoutStream> {
   if (data.byteLength === 0 || data.byteLength > MAX_INPUT_BYTES) throw new Error("PDF text analysis input is outside the 128 MiB limit.");
@@ -42,15 +43,15 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
 
     const pages = (async function* (): AsyncGenerator<PdfTextLayoutPage> {
       let totalCharacters = 0;
+      const operationNames = new Map<number, string>(Object.entries(pdfjs.OPS)
+        .filter((entry): entry is [string, number] => typeof entry[1] === "number")
+        .map(([name, value]) => [value, name]));
       try {
         for (let pageNumber = 1; pageNumber <= document.numPages; pageNumber++) {
           const page = await document.getPage(pageNumber);
           try {
             const viewport = page.getViewport({ scale: 1 });
             const operators = await page.getOperatorList();
-            const operationNames = new Map<number, string>(Object.entries(pdfjs.OPS)
-              .filter((entry): entry is [string, number] => typeof entry[1] === "number")
-              .map(([name, value]) => [value, name]));
             const graphicsOperations = [...new Set(operators.fnArray
               .map((operator) => operationNames.get(operator) ?? "unknown")
               .filter((name) => /^(?:paint.*(?:Image|XObject)|constructPath|stroke|closeStroke|fill|eoFill|fillStroke|eoFillStroke|clip|eoClip|shadingFill|beginGroup|endGroup)$/i.test(name)))];
@@ -75,7 +76,13 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
             } finally { reader.releaseLock(); }
             const lines = pdfJsTextItemsToHubLines(items, viewport.height);
             const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
-            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations };
+            const bodyFontSizes = lines.filter((line) => line.text.length > 3).map((line) => line.fontSize).sort((a, b) => a - b);
+            const typicalFont = bodyFontSizes[Math.floor(bodyFontSizes.length / 2)] ?? 12;
+            const opensSection = lines.some((line) => {
+              const opening = line.text.replace(/^[“‘"]+/, "");
+              return line.fontSize > typicalFont * 2.3 && opening.length === 1 && /[A-Z]$/.test(line.text);
+            });
+            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations, opensSection };
           } finally {
             page.cleanup();
           }

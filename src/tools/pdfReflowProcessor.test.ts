@@ -10,8 +10,8 @@ describe("local PDF text-layout analysis", () => {
     for await (const page of stream.pages) pages.push(page);
     expect(stream.pageCount).toBe(2);
     expect(pages).toEqual([
-      { pageNumber: 1, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
-      { pageNumber: 2, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
+      { pageNumber: 1, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], opensSection: false, paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
+      { pageNumber: 2, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], opensSection: false, paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
     ]);
   });
 

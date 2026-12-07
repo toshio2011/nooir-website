@@ -64,15 +64,15 @@ function makeBlankPdf(pageCount: number, info?: { title?: string; author?: strin
 
 function makeTextOnlyPdf(): Buffer {
   const streams = [
-    "BT /F1 18 Tf 30 440 Td (First reflow paragraph.) Tj ET",
-    "BT /F1 18 Tf 30 440 Td (Second reflow paragraph.) Tj ET",
+    "BT /F1 18 Tf 30 440 Td (First reflow paragraph. This synthetic paragraph clears the Hub threshold.) Tj ET",
+    "BT /F1 18 Tf 30 440 Td (Second reflow paragraph. This synthetic paragraph clears the Hub threshold.) Tj ET",
   ];
   const objects = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Count 2 /Kids [3 0 R 5 0 R] >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[0]!, "ascii")} >>\nstream\n${streams[0]}\nendstream`,
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 360 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 800 480] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>",
     `<< /Length ${Buffer.byteLength(streams[1]!, "ascii")} >>\nstream\n${streams[1]}\nendstream`,
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
     "<< /Title (Synthetic text PDF) /Author (Nooir test fixture) >>",
@@ -1934,9 +1934,9 @@ test("exports text-only PDFs as a true reflowable EPUB while preserving source t
   expect(localHeader.getUint16(8, true)).toBe(0);
   const archive = unzipSync(bytes);
   expect(Object.keys(archive)).toEqual([
-    "mimetype", "META-INF/container.xml", "OEBPS/body.xhtml", "OEBPS/nav.xhtml", "OEBPS/package.opf",
+    "mimetype", "META-INF/container.xml", "OEBPS/text/s00001.xhtml", "OEBPS/nav.xhtml", "OEBPS/package.opf",
   ]);
-  const body = new TextDecoder().decode(archive["OEBPS/body.xhtml"]);
+  const body = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
   expect(body.indexOf("First reflow paragraph.")).toBeLessThan(body.indexOf("Second reflow paragraph."));
   expect(body).toContain("First reflow paragraph.");
   expect(body).toContain("Second reflow paragraph.");
