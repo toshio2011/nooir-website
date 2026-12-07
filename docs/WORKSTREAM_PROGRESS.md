@@ -1,14 +1,21 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-07 04:25 UTC
+- **Updated:** 2026-12-07 05:10 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Extending PDF reflow in the browser worker while preserving open Android/WebKit parity gates
+
+## Mixed PDF image extraction — local checkpoint
+
+- Ported the pinned Hub `NooirPdfToEpub` mixed-page policy into the worker: eligible embedded images are re-encoded with Hub's 1600×2200 and JPEG quality 0.88 settings, interleaved with text by viewport position, and supplied as figure bands to Hub paragraph splitting. Hub's 30-image page cap, 6 MiB/image and 32 MiB aggregate bounds, cover-image fallback, and 12-vector-mark threshold are enforced. Browser-specific 8 MP source-image and 3.52 MP output bounds choose a safe whole-page fallback rather than unbounded image allocations.
+- **Validation:** focused PDF unit tests **26/26** passed; complete PDF-related Chromium E2Es **19/19** passed, covering mixed text/image EPUB2/3, vector threshold, annotation, rotation, raster writer paths, malformed input and mobile cancellation. Production build and `git diff --check` passed. Tests assert mixed image order/embedded pixels and fallback behavior, not Android raster parity.
+- **Open parity:** PDF.js may normalize authoring operators before the browser sees them, so exact Hub vector counting for every PDF path form is not yet proven. Android JPEG sampling/color/alpha parity, complex transforms and reader acceptance remain unvalidated. PDF reflow stays partial; WebKit raster, EPUBCheck, device, live-connection, firmware-write and deployment gates remain closed.
+- **Next:** publish the isolated source checkpoint, then resume remaining Hub conversion/writer and independent companion gaps without repeating accepted evidence.
 
 ## New checkpoint — rotated PDF reflow
 
 - PDF text baselines now pass through PDF.js's actual page viewport transform, so rotated pages and crop-box offsets use the rendered page coordinate system. A browser worker E2E converts a synthetic 90° PDF with a non-zero crop origin and reverse visual content order; the exported EPUB is sorted in visible reading order without rasterizing that text page.
 - **Validation:** focused PDF Vitest **21/21** and production build passed; text-only, illustrated, mixed-content and rotated-page Chromium PDF E2Es passed **4/4**. Existing EPUB2/3 Hub writer goldens remain covered in the focused test run. This is geometry coverage, not Android/Hub rotated-PDF parity or reader acceptance.
-- **Next:** Add upstream-backed mixed-content extraction only when parity evidence exists; expand PDF source and metadata cases, then return to independent companion reliability and writer/compression parity. WebKit raster parity remains open and its quality gates are unchanged.
+- **Current focus:** Hub-backed embedded-image extraction is now prototyped and locally tested as recorded above. Expand PDF source cases only where tied to a Hub gap, then return to independent companion reliability and writer/compression parity. WebKit raster parity remains open and its quality gates are unchanged.
 
 ## Safe PDF annotation handling
 

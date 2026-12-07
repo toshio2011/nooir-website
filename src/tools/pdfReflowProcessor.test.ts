@@ -22,9 +22,11 @@ describe("local PDF text-layout analysis", () => {
     const pages = [];
     for await (const page of stream.pages) pages.push(page);
     expect(stream.pageCount).toBe(2);
-    expect(pages).toEqual([
-      { pageNumber: 1, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], opensSection: false, fallbackReason: "artwork", paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
-      { pageNumber: 2, width: 180, height: 240, textCharacters: 22, graphicsOperations: ["constructPath"], opensSection: false, fallbackReason: "artwork", paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }] },
+    expect(pages.map(({ pageNumber, width, height, textCharacters, fallbackReason, paragraphs, pictures, vectorMarks }) => ({
+      pageNumber, width, height, textCharacters, fallbackReason, paragraphs, pictures, vectorMarks,
+    }))).toEqual([
+      { pageNumber: 1, width: 180, height: 240, textCharacters: 22, fallbackReason: "short-or-scanned", paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }], pictures: [], vectorMarks: 2 },
+      { pageNumber: 2, width: 180, height: 240, textCharacters: 22, fallbackReason: "short-or-scanned", paragraphs: [{ y: 50, text: "Nooir synthetic PDF pa" }], pictures: [], vectorMarks: 2 },
     ]);
   });
 

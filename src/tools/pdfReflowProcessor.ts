@@ -3,6 +3,7 @@ import pdfWorkerUrl from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { pdfJsTextItemsToHubLines } from "./pdfTextAdapter";
 import { pdfReflowParagraphs, type PdfReflowParagraph } from "./pdfReflowLines";
 import { assertWorkerAnnotationsRenderable } from "./pdfAnnotations";
+import { extractPdfPlacedImages, type PdfPlacedImage } from "./pdfImageExtractor";
 
 export type PdfTextLayoutPage = {
   pageNumber: number;
@@ -16,6 +17,9 @@ export type PdfTextLayoutPage = {
   opensSection: boolean;
   /** Optional page image used when graphics/text must fall back to fixed-page preservation. */
   fallbackImage?: { bytes: Uint8Array; width: number; height: number };
+  /** Small embedded images are interleaved with reflowable text in source reading order. */
+  pictures: PdfPlacedImage[];
+  vectorMarks: number;
   fallbackReason?: "artwork" | "annotations" | "short-or-scanned" | "text-extraction";
 };
 export type PdfTextLayoutStream = {
@@ -58,7 +62,7 @@ export async function openPdfTextLayoutStream(
 
     const pages = (async function* (): AsyncGenerator<PdfTextLayoutPage> {
       let totalCharacters = 0;
-      let totalFallbackImageBytes = 0;
+      let totalPreservedImageBytes = 0;
       const operationNames = new Map<number, string>(Object.entries(pdfjs.OPS)
         .filter((entry): entry is [string, number] => typeof entry[1] === "number")
         .map(([name, value]) => [value, name]));
@@ -73,6 +77,12 @@ export async function openPdfTextLayoutStream(
             const graphicsOperations = [...new Set(operators.fnArray
               .map((operator) => operationNames.get(operator) ?? "unknown")
               .filter((name) => /^(?:paint.*(?:Image|XObject)|constructPath|stroke|closeStroke|fill|eoFill|fillStroke|eoFillStroke|clip|eoClip|shadingFill|beginGroup|endGroup)$/i.test(name)))];
+            const pageBox = page.view;
+            const extracted = await extractPdfPlacedImages(
+              page, operators.fnArray, operators.argsArray, pdfjs.OPS,
+              { gray1: pdfjs.ImageKind.GRAYSCALE_1BPP, rgb24: pdfjs.ImageKind.RGB_24BPP, rgba32: pdfjs.ImageKind.RGBA_32BPP }, viewport,
+              { width: Math.abs(pageBox[2]! - pageBox[0]!), height: Math.abs(pageBox[3]! - pageBox[1]!) },
+            );
             const reader = page.streamTextContent({ includeMarkedContent: false }).getReader();
             const items: Array<{ str: string; transform: readonly number[]; height?: number }> = [];
             let textCharacters = 0, extractionFailed = false;
@@ -99,11 +109,12 @@ export async function openPdfTextLayoutStream(
             totalCharacters += textCharacters;
             if (totalCharacters > MAX_REFLOW_TEXT_CHARACTERS) throw new Error("PDF text exceeds the 1,000,000 character reflow-analysis limit.");
             const lines = pdfJsTextItemsToHubLines(items, viewport.height, viewport.transform);
-            const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
+            const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height,
+              extracted.pictures.filter((picture) => picture.spansTextColumn).map(({ top, bottom }) => ({ top, bottom })));
             const opensSection = pdfPageOpensSection(lines);
             const paragraphCharacters = paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
             const fallbackReason = extractionFailed ? "text-extraction"
-              : graphicsOperations.length ? "artwork"
+              : extracted.hadImageErrors || extracted.vectorMarks >= 12 || extracted.pictures.some((picture) => picture.coversPage) ? "artwork"
               : hasVisibleAnnotations ? "annotations"
                 : paragraphCharacters < 45 ? "short-or-scanned" : undefined;
             let fallbackImage: PdfTextLayoutPage["fallbackImage"];
@@ -129,15 +140,20 @@ export async function openPdfTextLayoutStream(
                 }).promise;
                 const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: "image/jpeg", quality: 0.88 })).arrayBuffer());
                 if (!bytes.length || bytes.length > 12 * 1024 * 1024) throw new Error(`PDF page ${pageNumber} fallback image exceeds the 12 MiB page limit.`);
-                totalFallbackImageBytes += bytes.byteLength;
-                if (totalFallbackImageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
+                totalPreservedImageBytes += bytes.byteLength;
+                if (totalPreservedImageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
                 fallbackImage = { bytes, width: imageWidth, height: imageHeight };
               } finally {
                 canvas.width = 0;
                 canvas.height = 0;
               }
             }
-            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations, opensSection, fallbackImage, fallbackReason };
+            const pictures = fallbackReason ? [] : extracted.pictures;
+            totalPreservedImageBytes += pictures.reduce((sum, picture) => sum + picture.bytes.byteLength, 0);
+            if (totalPreservedImageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
+            yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations,
+              pictures, vectorMarks: extracted.vectorMarks,
+              opensSection, fallbackImage, fallbackReason };
           } finally {
             page.cleanup();
           }

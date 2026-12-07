@@ -124,6 +124,63 @@ function makeMixedPdf(): Buffer {
   return Buffer.from(source, "ascii");
 }
 
+function makeTextImageTextPdf(): Buffer {
+  const firstText = "BT /F1 14 Tf 20 320 Td (First text block before a placed illustration with enough words to reflow.) Tj ET";
+  const imagePlacement = "q 100 0 0 80 20 120 cm /Im0 Do Q";
+  const secondText = "BT /F1 14 Tf 20 80 Td (Second text block after the placed illustration remains selectable and ordered.) Tj ET";
+  const rgb = Buffer.alloc(100 * 80 * 3);
+  for (let offset = 0; offset < rgb.length; offset += 3) { rgb[offset] = 240; rgb[offset + 1] = 30; rgb[offset + 2] = 20; }
+  for (let y = 35; y < 45; y++) for (let x = 0; x < 100; x++) {
+    const offset = (y * 100 + x) * 3;
+    rgb[offset] = 20; rgb[offset + 1] = 220; rgb[offset + 2] = 40;
+  }
+  const imageHex = rgb.toString("hex").toUpperCase() + ">";
+  const content = `${firstText}\n${imagePlacement}\n${secondText}`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> /XObject << /Im0 6 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    `<< /Type /XObject /Subtype /Image /Width 100 /Height 80 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /ASCIIHexDecode /Length ${Buffer.byteLength(imageHex, "ascii")} >>\nstream\n${imageHex}\nendstream`,
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
+function makeVectorThresholdPdf(rectangles: number): Buffer {
+  const text = "BT /F1 14 Tf 20 300 Td (Readable text remains selectable before the vector marks.) Tj ET";
+  const paths = Array.from({ length: rectangles }, (_, index) => `${20 + index * 24} 80 12 12 re S`).join("\n");
+  const content = `${text}\n${paths}`;
+  const objects = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
+    `<< /Length ${Buffer.byteLength(content, "ascii")} >>\nstream\n${content}\nendstream`,
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+  ];
+  let source = "%PDF-1.4\n";
+  const offsets = [0];
+  for (let index = 0; index < objects.length; index++) {
+    offsets.push(Buffer.byteLength(source, "ascii"));
+    source += `${index + 1} 0 obj\n${objects[index]}\nendobj\n`;
+  }
+  const xref = Buffer.byteLength(source, "ascii");
+  source += `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  source += offsets.slice(1).map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("");
+  source += `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(source, "ascii");
+}
+
 function makeRotatedReflowPdf(): Buffer {
   const first = "First visual rotated line contains enough text to qualify for safe reflow.";
   const second = "Second visual rotated line contains enough text to qualify for safe reflow.";
@@ -2123,6 +2180,71 @@ for (const format of ["EPUB2", "EPUB3"] as const) {
     expect(malformed).toEqual([]);
   });
 }
+
+for (const format of ["EPUB2", "EPUB3"] as const) {
+  test(`PDF mixed text and embedded image remain reflowable in ${format}`, async ({ page }) => {
+    await openTools(page);
+    await page.getByLabel("Output format").selectOption(format);
+    await page.locator("#converter-files").setInputFiles({
+      name: "text-image-text.pdf", mimeType: "application/pdf", buffer: makeTextImageTextPdf(),
+    });
+    await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+    const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadWait;
+    const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+    const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+    const first = xhtml.indexOf("First text block before a placed illustration");
+    const figure = xhtml.indexOf("Illustration on PDF page 1");
+    const second = xhtml.indexOf("Second text block after the placed illustration");
+    expect(first).toBeGreaterThanOrEqual(0);
+    expect(first).toBeLessThan(figure);
+    expect(figure).toBeLessThan(second);
+    expect(Object.keys(archive).filter((name) => name.startsWith("OEBPS/images/")).length).toBe(1);
+    const image = Buffer.from(archive["OEBPS/images/img00001.jpg"]!).toString("base64");
+    const colors = await page.evaluate(async (base64) => {
+      const image = new Image();
+      image.src = `data:image/jpeg;base64,${base64}`;
+      await image.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = image.naturalWidth; canvas.height = image.naturalHeight;
+      const context = canvas.getContext("2d")!; context.drawImage(image, 0, 0);
+      const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let red = 0, green = 0;
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        if (pixels[offset]! > 120 && pixels[offset + 1]! < 120) red++;
+        if (pixels[offset + 1]! > 120 && pixels[offset]! < 120) green++;
+      }
+      return { red, green };
+    }, image);
+    expect(colors.red).toBeGreaterThan(100);
+    expect(colors.green).toBeGreaterThan(100);
+    expect(xhtml).not.toContain("PDF page 1 (image content)");
+  });
+}
+
+test("PDF vector-page fallback matches the Hub 12-mark threshold", async ({ page }) => {
+  const cases = [
+    { rectangles: 5, expectImage: false }, // 10 Hub marks: text remains reflowable.
+    { rectangles: 6, expectImage: true },  // 12 Hub marks: preserve the original page.
+  ];
+  for (const item of cases) {
+    await openTools(page);
+    await page.getByLabel("Output format").selectOption("EPUB3");
+    await page.locator("#converter-files").setInputFiles({
+      name: `vector-${item.rectangles}.pdf`, mimeType: "application/pdf", buffer: makeVectorThresholdPdf(item.rectangles),
+    });
+    await page.getByRole("checkbox", { name: "Reflow extractable PDF text" }).check();
+    const downloadWait = page.waitForEvent("download", { timeout: 30_000 });
+    await page.getByRole("button", { name: "Convert 1 queued item" }).click();
+    const download = await downloadWait;
+    const archive = unzipSync(new Uint8Array(await readFile((await download.path())!)));
+    const xhtml = new TextDecoder().decode(archive["OEBPS/text/s00001.xhtml"]);
+    expect(xhtml.includes("PDF page 1 (image content)")).toBe(item.expectImage);
+    expect(Object.keys(archive).some((name) => name.startsWith("OEBPS/images/"))).toBe(item.expectImage);
+    await page.reload();
+  }
+});
 
 test("PDF text reflow orders rotated-page lines by their visible viewport coordinates", async ({ page }) => {
   await openTools(page);

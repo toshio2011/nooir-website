@@ -41,7 +41,7 @@ export function createPdfTextReflowEpub(
     if (!Number.isInteger(page.pageNumber) || page.pageNumber <= previousPage) throw new Error("PDF reflow pages must remain in source order.");
     previousPage = page.pageNumber;
     const pageTextLength = page.paragraphs.reduce((sum, paragraph) => sum + paragraph.text.length, 0);
-    const needsImage = Boolean(page.fallbackReason || page.fallbackImage || page.graphicsOperations.length || pageTextLength < 45);
+    const needsImage = Boolean(page.fallbackReason || page.fallbackImage || pageTextLength < 45);
     if (needsImage) {
       const fallback = page.fallbackImage;
       if (!fallback) {
@@ -79,7 +79,26 @@ export function createPdfTextReflowEpub(
     if (page.opensSection && pendingBody.length) finishSection();
     if (!pendingBody.length) pendingFirst = page.pageNumber;
     pendingLast = page.pageNumber;
-    const pageBody = `<!-- source PDF page ${page.pageNumber} -->\n${page.paragraphs.map(({ text }) => `<p>${xml(text)}</p>`).join("\n")}`;
+    const blocks: Array<{ y: number; order: number; html: string }> = page.paragraphs.map(({ y, text }, order) => ({
+      y, order, html: `<p>${xml(text)}</p>`,
+    }));
+    page.pictures.forEach((picture) => {
+      if (!Number.isInteger(picture.width) || !Number.isInteger(picture.height) || picture.width < 1 || picture.height < 1 ||
+          picture.width * picture.height > 3_520_000 || picture.bytes.byteLength < 4 || picture.bytes.byteLength > 6 * 1024 * 1024 ||
+          picture.bytes[0] !== 0xff || picture.bytes[1] !== 0xd8 || picture.bytes.at(-2) !== 0xff || picture.bytes.at(-1) !== 0xd9) {
+        throw new Error(`PDF page ${page.pageNumber} has an embedded image that exceeds safe EPUB bounds.`);
+      }
+      imageBytes += picture.bytes.byteLength;
+      if (imageBytes > 32 * 1024 * 1024) throw new Error("PDF mixed-page images exceed the 32 MiB reflow-image limit.");
+      imageCount++;
+      const id = `img${imageCount}`;
+      const path = `images/img${String(imageCount).padStart(5, "0")}.jpg`;
+      imageManifest.push(`<item id="${id}" href="${path}" media-type="image/jpeg"/>`);
+      imageMembers.push({ name: `OEBPS/${path}`, bytes: picture.bytes });
+      blocks.push({ y: picture.top, order: page.paragraphs.length + imageCount,
+        html: `<figure><img src="../${path}" alt="Illustration on PDF page ${page.pageNumber}"/></figure>` });
+    });
+    const pageBody = `<!-- source PDF page ${page.pageNumber} -->\n${blocks.sort((a, b) => a.y - b.y || a.order - b.order).map(({ html }) => html).join("\n")}`;
     pendingBody.push(pageBody);
     pendingLength += pageBody.length + (pendingBody.length > 1 ? 1 : 0);
     if (pendingLength > 300_000) finishSection();

@@ -6,7 +6,7 @@ import hubGolden from "../../tests/fixtures/hub-reflow-epub-golden-v1.json";
 
 const page = (pageNumber: number, text: string): PdfTextLayoutPage => ({
   pageNumber, width: 180, height: 240, textCharacters: text.length,
-  paragraphs: [{ y: 50, text }], graphicsOperations: [], opensSection: false,
+  paragraphs: [{ y: 50, text }], graphicsOperations: [], pictures: [], vectorMarks: 0, opensSection: false,
 });
 
 describe("PDF text reflow EPUB writer", () => {
