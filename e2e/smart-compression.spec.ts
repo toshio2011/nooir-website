@@ -1225,7 +1225,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
+    const result: Array<{ index: number; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1332,8 +1332,6 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             androidFrameGray[pixel] = Math.trunc((expected[at]! * 299 + expected[at + 1]! * 587 + expected[at + 2]! * 114) / 1000);
           }
           const androidFramePage = encodeXtcPage(quantizeGray(480, 800, androidFrameGray, depth, algorithm, androidDither), androidFormat);
-          const geometrySelectedGray = frame.landscape ? canvasGray : gray;
-          const geometrySelectedPage = encodeXtcPage(quantizeGray(480, 800, geometrySelectedGray, depth, algorithm, androidDither), androidFormat);
           const expectedPage = decode(frame.expectedPageBase64);
           const pageDiffs = (actual: Uint8Array) => {
             let differingBytes = 0;
@@ -1344,6 +1342,37 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             }
             return { differingBytes, samples };
           };
+          let highPrecisionRgbaDifferences = 0;
+          let highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
+          if (frame.landscape) {
+            const sampled = new Uint8ClampedArray(480 * 800 * 4);
+            for (let i = 0; i < 480 * 800; i++) sampled.set([255, 255, 255, 255], i * 4);
+            for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+              const viewX = py, viewY = 479 - px;
+              if (viewX < x || viewX >= x + drawWidth || viewY < y || viewY >= y + drawHeight) continue;
+              const sx = Math.max(left, Math.min(right - 1, left + (viewX - x + 0.5) * (right - left) / drawWidth - 0.5));
+              const sy = Math.max(top, Math.min(bottom - 1, top + (viewY - y + 0.5) * (bottom - top) / drawHeight - 0.5));
+              const x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = Math.min(right - 1, x0 + 1), y1 = Math.min(bottom - 1, y0 + 1);
+              const wx = Math.max(0, Math.min(255, Math.round((sx - x0) * 256))), wy = Math.max(0, Math.min(255, Math.round((sy - y0) * 256)));
+              const cross = wx * wy, weights = [65536 - 256 * wy - 256 * wx + cross, 256 * wx - cross, 256 * wy - cross, cross];
+              const coordinates = [y0 * bitmap.width + x0, y0 * bitmap.width + x1, y1 * bitmap.width + x0, y1 * bitmap.width + x1];
+              const offset = (py * 480 + px) * 4;
+              for (let channel = 0; channel < 3; channel++) {
+                sampled[offset + channel] = Math.floor(coordinates.reduce((sum, sourcePixel, weightIndex) => sum + sourcePixels[sourcePixel * 4 + channel]! * weights[weightIndex]!, 0) / 65536);
+                if (sampled[offset + channel] !== expected[offset + channel]) highPrecisionRgbaDifferences++;
+              }
+              sampled[offset + 3] = 255;
+            }
+            const highPrecisionGray = new Uint8Array(480 * 800);
+            for (let i = 0; i < highPrecisionGray.length; i++) {
+              const at = i * 4;
+              highPrecisionGray[i] = Math.trunc((sampled[at]! * 299 + sampled[at + 1]! * 587 + sampled[at + 2]! * 114) / 1000);
+            }
+            const highPrecisionPage = encodeXtcPage(quantizeGray(480, 800, highPrecisionGray, depth, algorithm, androidDither), androidFormat);
+            highPrecisionPageDiffs = pageDiffs(highPrecisionPage);
+          }
+          const geometrySelectedGray = frame.landscape ? canvasGray : gray;
+          const geometrySelectedPage = encodeXtcPage(quantizeGray(480, 800, geometrySelectedGray, depth, algorithm, androidDither), androidFormat);
           const canvasPageDiffs = pageDiffs(canvasPage), skiaPageDiffs = pageDiffs(skiaPage), androidFramePageDiffs = pageDiffs(androidFramePage);
           const differingRows = Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0);
           const differingColumns = Array.from(columnChannels, (channels, x) => ({ x, channels })).filter(({ channels }) => channels > 0);
@@ -1354,7 +1383,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             mostAffectedRows: index === 1 ? differingRows.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             mostAffectedColumns: index === 1 ? differingColumns.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             smoothingVariantDifferences,
-            canvasPageDiffs, skiaPageDiffs, androidFramePageDiffs,
+            canvasPageDiffs, skiaPageDiffs, androidFramePageDiffs, highPrecisionRgbaDifferences, highPrecisionPageDiffs,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage), geometrySelectedPageSha256: await hex(geometrySelectedPage) });
         } finally { expectedBitmap.close(); }
       }
