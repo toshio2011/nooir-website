@@ -20,6 +20,14 @@ export type PdfTextLayoutStream = {
   pages: AsyncGenerator<PdfTextLayoutPage>;
 };
 
+/** Mirrors `NooirPdfToEpub`'s section-opening signal for decorative drop caps. */
+export function pdfPageOpensSection(lines: readonly { text: string; fontSize: number }[]): boolean {
+  const bodySizes = lines.filter((line) => line.text.length > 3).map((line) => line.fontSize).sort((a, b) => a - b);
+  const typicalFont = bodySizes[Math.floor(bodySizes.length / 2)] ?? 12;
+  return lines.some((line) => line.fontSize > typicalFont * 2.3 &&
+    line.text.replace(/^[“‘"]+/, "").length === 1 && /\p{Lu}$/u.test(line.text));
+}
+
 const MAX_REFLOW_TEXT_CHARACTERS = 1_000_000;
 
 /**
@@ -76,12 +84,7 @@ export async function openPdfTextLayoutStream(data: Uint8Array): Promise<PdfText
             } finally { reader.releaseLock(); }
             const lines = pdfJsTextItemsToHubLines(items, viewport.height);
             const paragraphs = pdfReflowParagraphs(lines, viewport.width, viewport.height);
-            const bodyFontSizes = lines.filter((line) => line.text.length > 3).map((line) => line.fontSize).sort((a, b) => a - b);
-            const typicalFont = bodyFontSizes[Math.floor(bodyFontSizes.length / 2)] ?? 12;
-            const opensSection = lines.some((line) => {
-              const opening = line.text.replace(/^[“‘"]+/, "");
-              return line.fontSize > typicalFont * 2.3 && opening.length === 1 && /[A-Z]$/.test(line.text);
-            });
+            const opensSection = pdfPageOpensSection(lines);
             yield { pageNumber, width: viewport.width, height: viewport.height, paragraphs, textCharacters, graphicsOperations, opensSection };
           } finally {
             page.cleanup();

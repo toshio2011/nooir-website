@@ -1,8 +1,21 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { openPdfTextLayoutStream } from "./pdfReflowProcessor";
+import { openPdfTextLayoutStream, pdfPageOpensSection } from "./pdfReflowProcessor";
 
 describe("local PDF text-layout analysis", () => {
+  it("matches Hub's decorative drop-cap section-opening threshold and quote handling", () => {
+    const body = [
+      { text: "An ordinary line of body text", fontSize: 10 },
+      { text: "The next line continues the body", fontSize: 10 },
+    ];
+    expect(pdfPageOpensSection([...body, { text: "K", fontSize: 24 }])).toBe(true);
+    expect(pdfPageOpensSection([...body, { text: "“K", fontSize: 24 }])).toBe(true);
+    expect(pdfPageOpensSection([...body, { text: "É", fontSize: 24 }])).toBe(true);
+    expect(pdfPageOpensSection([...body, { text: "k", fontSize: 24 }])).toBe(false);
+    expect(pdfPageOpensSection([...body, { text: "AB", fontSize: 24 }])).toBe(false);
+    expect(pdfPageOpensSection([...body, { text: "K", fontSize: 23 }])).toBe(false);
+  });
+
   it("streams positioned text through the Hub paragraph helper", async () => {
     const bytes = new Uint8Array(readFileSync(new URL("../../tests/fixtures/synthetic-pages.pdf", import.meta.url)));
     const stream = await openPdfTextLayoutStream(bytes);
