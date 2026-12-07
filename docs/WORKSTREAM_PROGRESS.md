@@ -6,7 +6,7 @@
 
 ## New checkpoint — rotated PDF reflow
 
-- PDF text baselines now pass through PDF.js's actual page viewport transform, so rotated pages and crop-box offsets use the rendered page coordinate system. A browser worker E2E converts a synthetic 90° PDF whose content stream is in reverse visual order; the exported EPUB is sorted in visible reading order without rasterizing that text page.
+- PDF text baselines now pass through PDF.js's actual page viewport transform, so rotated pages and crop-box offsets use the rendered page coordinate system. A browser worker E2E converts a synthetic 90° PDF with a non-zero crop origin and reverse visual content order; the exported EPUB is sorted in visible reading order without rasterizing that text page.
 - **Validation:** focused PDF Vitest **21/21** and production build passed; text-only, illustrated, mixed-content and rotated-page Chromium PDF E2Es passed **4/4**. Existing EPUB2/3 Hub writer goldens remain covered in the focused test run. This is geometry coverage, not Android/Hub rotated-PDF parity or reader acceptance.
 - **Next:** Add upstream-backed mixed-content extraction only when parity evidence exists; expand PDF source and metadata cases, then return to independent companion reliability and writer/compression parity. WebKit raster parity remains open and its quality gates are unchanged.
 

@@ -300,7 +300,7 @@ The PDF text reflow exporter was published in `8b95cc0`; current refinements mir
 
 ## Rotated PDF text reflow — 2026-12-07
 
-- Text baselines now use PDF.js's page viewport transform, including page rotation and crop-box translation. Focused adapter, reflow, processor and writer tests passed **21/21**; text-only, illustrated, mixed-content and rotated-page Chromium PDF E2Es passed **4/4**; production build passed.
+- Text baselines now use PDF.js's page viewport transform, including page rotation and crop-box translation. Focused adapter, reflow, processor and writer tests passed **21/21**; text-only, illustrated, mixed-content and rotated/cropped-page Chromium PDF E2Es passed **4/4**, then the expanded alternating mixed-content pair passed **2/2** and the rotated/cropped page rerun passed **1/1**; production build passed.
 - This closes a browser geometry case only. Exact Android/Hub rotated-PDF layout, mixed-page raster, EPUBCheck and reader acceptance remain open; reflow stays labeled partial.
 
 ## Alternating mixed PDF pages — 2026-12-07
