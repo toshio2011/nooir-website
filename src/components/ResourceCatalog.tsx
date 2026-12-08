@@ -128,7 +128,7 @@ export default function ResourceCatalog() {
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Dictionaries</h3>
-        <p>C3’s existing reader expects one StarDict folder with an uncompressed <code>.idx</code>, a matching <code>.dict</code> or <code>.dict.dz</code>, and optional <code>.ifo</code>. Manual copy target: <code>/dictionaries/&lt;folder&gt;/</code>.</p>
+        <p>C3’s existing reader expects one StarDict folder with an uncompressed <code>.idx</code>, a matching <code>.dict</code> or <code>.dict.dz</code>, and optional <code>.ifo</code>. Copy the folder to <code>/dictionaries/&lt;folder&gt;/</code> (or <code>/.dictionaries/&lt;folder&gt;/</code> on builds using the hidden path). The reader creates its own <code>.qidx</code>; do not package that cache.</p>
         <span className="resource-pending">Website package fields, exact compatibility, resource limits and redistribution licenses await C3 confirmation. No dictionary is listed.</span>
       </article>
     </div>
