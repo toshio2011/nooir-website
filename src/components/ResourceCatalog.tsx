@@ -116,8 +116,8 @@ export default function ResourceCatalog() {
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Publisher fonts</h3>
-        <p>C3’s CPFONT v4 catalog includes NotoSerif and Bitter at sizes 8, 10, 12, 14, 16 and 18. A license-bearing immutable CrossPoint font release was byte/CRC checked locally for review; C3 and S3 have not accepted its Nooir compatibility.</p>
-        <span className="resource-pending">Candidate only · compatibility and source provenance await C3/S3 review. Lexend Deca is not in that generated release and needs an approved build.</span>
+        <p>Published CrossPoint CPFONT v4 assets include NotoSerif and Bitter at sizes 8, 10, 12, 14, 16 and 18. A license-bearing immutable release was byte/CRC checked locally for review; C3 and S3 have not accepted its Nooir compatibility or provenance.</p>
+        <span className="resource-pending">Candidate only · Lexend Deca is required by the approved font direction but absent from this generated release. Keep built-in Noto Serif until compatible replacement packs are accepted.</span>
       </article>
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
