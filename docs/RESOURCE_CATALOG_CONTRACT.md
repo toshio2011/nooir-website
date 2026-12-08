@@ -51,6 +51,14 @@ The profile deliberately does not choose canonical bytes, signature representati
 - English interface and Liang hyphenation data remain built in. The corrected C3 contract at `198e4f7a` confirms the normal nine-pack set: `de`, `es`, `fi`, `fr`, `it`, `pl`, `ru`, `sv`, and `uk`; Portuguese is not supported. The one-entry Finnish path is a compatibility route for older catalogs, not a separate current pack.
 - Font packs are pending C3/S3 agreement. The generated offline ZIP is explicitly `complete: false` while compatible fonts are missing and is unsigned. Neither belongs in a populated AssetCatalog v1 download list.
 
+### Dictionary package boundary (pending C3 confirmation)
+
+The reader-side format is known, but there is no accepted website dictionary-package schema yet. A candidate dictionary must preserve one StarDict directory containing an uncompressed `.idx`, its matching `.dict` or `.dict.dz`, and optional `.ifo`; `.syn` is ignored and the reader-generated `.qidx` must not be shipped as authored content. Manual installation is to copy that directory to `/dictionaries/<folder>/` (or `/.dictionaries/<folder>/` on firmware builds using the hidden path). The website must not repack, rename, or advertise a dictionary until C3 confirms the exact package wrapper, firmware/device compatibility, per-file and aggregate size limits, redistribution license, provenance fields, and whether `.ifo` is required. Keep download buttons absent until those fields can be verified. The local synthetic dictionary ZIP exercises only bounded download and SHA-256 behavior; it is not a StarDict dictionary and is not installable.
+
+### Font candidate review status
+
+The immutable CrossPoint `sd-fonts-m1-b4-r14` release contains NotoSerif (source family Noto Serif) and Bitter as CPFONT v4 outputs in six sizes (8, 10, 12, 14, 16, 18). Their release manifest CRCs, binary headers, individual sizes, SHA-256 digests and bundled license/notices were checked locally; the 12 files total 7,272,040 bytes. This is a source candidate only: C3/S3 have not accepted the exact build inputs, Nooir firmware compatibility, provenance binding, or redistribution route. Lexend Deca is absent from that generated release; do not substitute LexicaUltralegible. No binary is included in the website source or production catalog pending C3/S3 review.
+
 ## Empty state and coordination items
 
 The active C3 workstream has prepared a reproducible development candidate with 30 language packs, nine hyphenation packs and an incomplete offline ZIP. The issue body gives its current compatibility as `x3`, `x4` (original X4), and exact firmware `1.6.8-dev`. These values apply only to that candidate; X4 Pro, X4 Classic, Picco and other profiles are not advertised. The candidate is unsigned development output and has not been accepted as a production website catalog. The website keeps its production package list empty and includes no candidate payloads.

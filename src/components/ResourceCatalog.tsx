@@ -1,9 +1,13 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { sha256Hex } from "../installer/manifest";
 import { loadResourceCatalog, resourceAssetUrl, type ResourceCatalog, type ResourceEntry } from "../resources/catalog";
+import VerifiedResourceDownload from "./VerifiedResourceDownload";
 
 type Catalogs = { hyphenation: ResourceCatalog | null; finnish: ResourceCatalog | null };
 type Verification = { ok: boolean; message: string };
+const DevelopmentResourceFixtures = import.meta.env.DEV
+  ? lazy(() => import("./DevelopmentResourceFixtures"))
+  : null;
 
 const resourceRoot = () => new URL("resources/", new URL(import.meta.env.BASE_URL, globalThis.location.origin)).toString();
 const identity = (kind: string, catalog: ResourceCatalog, entry: ResourceEntry) => `${kind}:${catalog.revision}:${entry.code}`;
@@ -31,7 +35,7 @@ function ResourceEntryCard({ kind, catalog, entry, verification, onVerify }: {
     <p>Size: {entry.bytes.toLocaleString()} bytes · SHA-256: <code>{entry.sha256}</code></p>
     {entry.previous && <p>Previous package SHA-256: <code>{entry.previous}</code></p>}
     <p>Copy the file to <code>{installPath}</code>. The reader validates the package before publishing it to the active resource store.</p>
-    <a className="button button-secondary full-width" href={href} download={filename} target="_blank" rel="noreferrer">Manual download · {filename}</a>
+    <VerifiedResourceDownload descriptor={{ id: `c3-${kind}`, filename, url: href, bytes: entry.bytes, sha256: entry.sha256, maxBytes: 262144, mime: "application/octet-stream" }} label={`Manual download · ${filename}`} />
     <label className="button button-quiet file-button full-width">Verify saved package<input type="file" onChange={(event) => { onVerify(event.target.files?.[0]); event.currentTarget.value = ""; }} /></label>
     {verification && <p className={verification.ok ? "manual-verify-result is-valid" : "manual-verify-result is-warn"} role="status">{verification.message}</p>}
   </details>;
@@ -112,8 +116,8 @@ export default function ResourceCatalog() {
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Publisher fonts</h3>
-        <p>Font format, licensing and compatibility remain with C3 and the S3 owner.</p>
-        <span className="resource-pending">Contract pending · no font packages are generated</span>
+        <p>C3’s CPFONT v4 catalog includes NotoSerif and Bitter at sizes 8, 10, 12, 14, 16 and 18. A license-bearing immutable CrossPoint font release was byte/CRC checked locally for review; C3 and S3 have not accepted its Nooir compatibility.</p>
+        <span className="resource-pending">Candidate only · compatibility and source provenance await C3/S3 review. Lexend Deca is not in that generated release and needs an approved build.</span>
       </article>
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
@@ -121,10 +125,17 @@ export default function ResourceCatalog() {
         <p>C3’s current generated bundle is marked incomplete while compatible fonts are pending.</p>
         <span className="resource-pending">C3 candidate only · marked incomplete and unsigned, so download distribution stays disabled</span>
       </article>
+      <article className="resource-card">
+        <span className="resource-category">NOOIR RESOURCE</span>
+        <h3>Dictionaries</h3>
+        <p>C3’s existing reader expects one StarDict folder with an uncompressed <code>.idx</code>, a matching <code>.dict</code> or <code>.dict.dz</code>, and optional <code>.ifo</code>. Manual copy target: <code>/dictionaries/&lt;folder&gt;/</code>.</p>
+        <span className="resource-pending">Website package fields, exact compatibility, resource limits and redistribution licenses await C3 confirmation. No dictionary is listed.</span>
+      </article>
     </div>
+    {DevelopmentResourceFixtures && <Suspense fallback={<p className="quiet">Loading local resource fixtures…</p>}><DevelopmentResourceFixtures /></Suspense>}
     <div className="notice notice-muted resource-contract-note">
-      <strong>Candidate compatibility: XTEINK X3 and original X4 · Folio Nooir 1.6.8-dev.</strong>
-      <span>Nooir Hub does not advertise S3, X4 Pro, X4 Classic or Picco compatibility for this candidate. SHA-256 values can detect transfer changes but the current manifests are unsigned and do not authenticate the publisher. Production catalog entries, downloads and direct-device installation remain gated until C3 and Workstream E accept the signed metadata, exact firmware/device binding and manual installation instructions.</span>
+      <strong>Language and hyphenation candidate compatibility: XTEINK X3 and original X4 · Folio Nooir 1.6.8-dev.</strong>
+      <span>This compatibility does not extend to the font candidates, dictionaries, S3, X4 Pro, X4 Classic or Picco. SHA-256 values detect transfer changes but do not authenticate a publisher. Production catalog entries and direct-device installation remain gated until C3/S3 accept exact package bytes, signed metadata, device/firmware binding and manual installation instructions.</span>
     </div>
   </div>;
 }

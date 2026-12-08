@@ -1,5 +1,13 @@
 # Nooir Website workstream progress
 
+- **Updated:** 2026-12-08
+- **Current phase:** Independent resource download workflow implementation; raster experiments remain paused pending new Android/WebKit evidence.
+- **Resource UI:** Added a bounded, cancellable same-origin download path that verifies exact size and SHA-256 before saving. Development builds expose five synthetic resource fixtures (translation, hyphenation, font, dictionary ZIP, incomplete offline ZIP); fixtures and controls are omitted from production builds. Added manual C3 path guidance, font review status, and a dictionary package boundary without inventing a schema. Production package listing and direct installation remain disabled.
+- **Package preparation:** Reused CrossPoint `sd-fonts-m1-b4-r14` NotoSerif and Bitter CPFONT v4 outputs only for review; all 12 binaries match release CRCs, headers and SHA-256, and the bundled license was retained in the review download. Combined size is 7,272,040 bytes. No font binary is copied into the website. Lexend Deca is absent; compatibility and provenance require C3/S3 acceptance. C3's requested 30-language/nine-CPHY package bytes are not present in the inspected source-transfer branch or run artifacts; requested existing outputs and provenance through issue #1, without re-generating them.
+- **Validation:** Focused resource unit tests **11/11**, resource Chromium E2E **1/1**, production build passed; `git diff --check` clean. A production source-map scan caught fixture UI strings from a static import, so the development panel is now a lazy, dev-only module; rebuilt `dist` has no fixture UI or fixture payload references. No full regression rerun. Raster parity was not re-investigated.
+- **Environment:** Current runtime is connected/running at spec revision 10. Draft is revision 11, pins stale repo commit `947385e` while the published workstream branch is `05afc83`; diagnostics history has no retained publish record. Thus the runtime is healthy, but environment publication is not confirmed fixed and the exact publish rejection remains unknown. Keep environment draft unchanged until its owner reviews the pin mismatch.
+- **Next:** Obtain C3's existing candidate bytes, translation source/keyset hashes, notices/sources and exact compatibility; obtain C3/S3 approval for font build provenance and dictionary packaging/limits/licensing; then populate only the accepted signed catalog. Continue companion reliability independently. Keep direct install, production resources, firmware writes and public deployment gated.
+
 - **Updated:** 2026-12-07 05:54 UTC
 - **Branch:** `codex/nooir-tools-parity`
 - **Phase:** Remaining EPUB/CBZ and Android image compatibility parity; PDF implementation is not being repeated

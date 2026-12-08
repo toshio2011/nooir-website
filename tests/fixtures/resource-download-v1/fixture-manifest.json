@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "fixtureOnly": true,
+  "entries": [
+    {
+      "id": "dictionary",
+      "filename": "dictionary.fixture.zip",
+      "bytes": 437,
+      "sha256": "eb6b37b09ce502633c897a81fa910b9292086a01172b0e9a832bfd6d7cc4c446"
+    },
+    {
+      "id": "font",
+      "filename": "font.fixture",
+      "bytes": 72,
+      "sha256": "e391c36d7380c9605fe4c702417a1e999122770a553e6144f35f2e545fbfc19b"
+    },
+    {
+      "id": "hyphenation",
+      "filename": "hyphenation.fixture",
+      "bytes": 70,
+      "sha256": "73c218f9f5171fde70f77721b5aa98324f23e4f3e2667d943e286501c2d0652d"
+    },
+    {
+      "id": "offline-bundle",
+      "filename": "offline-bundle.fixture.zip",
+      "bytes": 397,
+      "sha256": "9b43cf960ef65080973e40e889ac5e474858c1949c8f0b975042875468c237d5"
+    },
+    {
+      "id": "translation",
+      "filename": "translation.fixture",
+      "bytes": 82,
+      "sha256": "cbcba30c8bdcd84bb0ff5dcb13ef212658c3c1b7d0b3a8d849615a9885c15ebc"
+    }
+  ]
+}

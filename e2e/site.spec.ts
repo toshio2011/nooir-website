@@ -304,6 +304,31 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
 });
 
+test("resource download UI verifies bounded synthetic packages before saving them", async ({ page }) => {
+  await page.goto("/#resources");
+  const fixtures = page.getByRole("region", { name: "Verified download workflow fixtures" });
+  await expect(fixtures).toBeVisible();
+  await expect(fixtures).toContainText("synthetic");
+  const manifest = JSON.parse(readFileSync(new URL("../tests/fixtures/resource-download-v1/fixture-manifest.json", import.meta.url), "utf8")) as {
+    entries: Array<{ id: string; filename: string; bytes: number; sha256: string }>;
+  };
+
+  for (const entry of manifest.entries) {
+    const card = fixtures.locator(".resource-fixture").filter({ hasText: entry.filename });
+    const wait = page.waitForEvent("download");
+    await card.getByRole("button", { name: `Download ${entry.filename}` }).click();
+    const download = await wait;
+    expect(download.suggestedFilename()).toBe(entry.filename);
+    const bytes = await readFile((await download.path())!);
+    expect(bytes.byteLength, entry.id).toBe(entry.bytes);
+    expect(createHash("sha256").update(bytes).digest("hex"), entry.id).toBe(entry.sha256);
+    await expect(card.getByRole("status")).toContainText("downloaded after size and SHA-256 verification");
+  }
+
+  const offline = unzipSync(new Uint8Array(await readFile(new URL("../tests/fixtures/resource-download-v1/offline-bundle.fixture.zip", import.meta.url))));
+  expect(JSON.parse(new TextDecoder().decode(offline["manifest.json"]))).toMatchObject({ fixtureOnly: true, complete: false, installable: false });
+});
+
 test("device workspace remembers local addresses and uses its synthetic adapter without contacting a reader", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
