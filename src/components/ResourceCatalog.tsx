@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { sha256Hex } from "../installer/manifest";
 import { loadResourceCatalog, resourceAssetUrl, type ResourceCatalog, type ResourceEntry } from "../resources/catalog";
+import { lexendDecaCoverage } from "../resources/fontCandidateMetadata";
 import VerifiedResourceDownload from "./VerifiedResourceDownload";
 
 type Catalogs = { hyphenation: ResourceCatalog | null; finnish: ResourceCatalog | null };
@@ -117,7 +118,7 @@ export default function ResourceCatalog() {
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Publisher fonts</h3>
         <p>Published CrossPoint CPFONT v4 assets include NotoSerif and Bitter at sizes 8, 10, 12, 14, 16 and 18. A license-bearing immutable release was byte/CRC checked locally for review; C3 and S3 have not accepted its Nooir compatibility or provenance.</p>
-        <span className="resource-pending">Candidate only · Lexend Deca is required by the approved font direction but absent from this generated release. Keep built-in Noto Serif until compatible replacement packs are accepted.</span>
+        <span className="resource-pending">Candidate only · Lexend Deca source coverage is upright variable weight {lexendDecaCoverage.sourceFace.weightAxis.minimum}–{lexendDecaCoverage.sourceFace.weightAxis.maximum} (default {lexendDecaCoverage.sourceFace.weightAxis.default}); it has no italic face. No Lexend CPFONT output is included, and no synthetic italics are claimed. Keep built-in Noto Serif until compatible replacement packs are accepted.</span>
       </article>
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
