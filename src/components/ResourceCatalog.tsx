@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { deviceProfiles } from "../deviceCatalog";
-import { candidateEntriesForDevice, loadReviewInventory, profileHintForWebsiteDevice, type ReviewInventory } from "../resources/reviewInventory";
+import { entriesForWebsiteProfile, folioProfileForWebsiteDevice, loadWebsiteCatalogFeed, type WebsiteCatalogFeed } from "../resources/catalogFeed";
 
 const DevelopmentResourceFixtures = import.meta.env.DEV
   ? lazy(() => import("./DevelopmentResourceFixtures"))
@@ -10,35 +10,36 @@ const FOLIO_RESOURCE_REVIEW_URL = "https://github.com/toshio2011/folio-nooir/pul
 
 export default function ResourceCatalog() {
   const [selectedDevice, setSelectedDevice] = useState(deviceProfiles[0]!.id);
-  const [inventory, setInventory] = useState<ReviewInventory | null>(null);
+  const [catalog, setCatalog] = useState<WebsiteCatalogFeed | null>(null);
   const [inventoryError, setInventoryError] = useState(false);
   useEffect(() => {
     let active = true;
-    loadReviewInventory().then((data) => { if (active) setInventory(data); })
+    loadWebsiteCatalogFeed().then((data) => { if (active) setCatalog(data); })
       .catch(() => { if (active) setInventoryError(true); });
     return () => { active = false; };
   }, []);
-  const profileHint = profileHintForWebsiteDevice(selectedDevice);
-  const hintedEntries = useMemo(() => inventory ? candidateEntriesForDevice(inventory, selectedDevice) : [], [inventory, selectedDevice]);
-  const unqualifiedCount = inventory?.entries.filter((entry) => entry.candidateProfiles.length === 0).length ?? 0;
+  const profileHint = folioProfileForWebsiteDevice(selectedDevice);
+  const compatibleEntries = useMemo(() => catalog ? entriesForWebsiteProfile(catalog, selectedDevice) : [], [catalog, selectedDevice]);
+  const unqualifiedCount = catalog?.entries.filter((entry) => catalog.status === "approved" ? entry.compatibility !== "validated" : entry.compatibility === "not-qualified").length ?? 0;
+  const isReviewOnly = !catalog || catalog.status === "review-only";
 
   return <div className="resource-catalog" aria-live="polite">
     <div className="resource-catalog-meta">
-      <span>Official Folio Nooir resource inventory</span>
+      <span>Official Folio Nooir resource catalog</span>
       <a href={FOLIO_RESOURCE_REVIEW_URL} target="_blank" rel="noreferrer">Review PR #50</a>
     </div>
     <article className="resource-card">
       <span className="resource-category">NOOIR RESOURCES</span>
-      <h3>Official packages</h3>
-      <p>Folio Nooir owns the shared resource inventory, compatibility metadata and approved download assets. The Website will display that catalog and link to those immutable assets after its publication and trust requirements are accepted.</p>
-      <span className="resource-pending">PR #50 is review-only. It contains no production catalog or approved download endpoint; resource downloads and direct device installation remain disabled.</span>
+      <h3>{isReviewOnly ? "Official packages" : "Folio catalog"}</h3>
+      <p>Folio Nooir owns the authoritative resource catalog, compatibility metadata and approved download assets. This view consumes that catalog and keeps manual file handoff separate from direct device installation.</p>
+      <span className="resource-pending">{isReviewOnly ? "PR #50 is review-only. No production catalog or approved download endpoint is available; resource downloads and direct device installation remain disabled." : `Approved Folio catalog revision ${catalog.revision}. Manual downloads follow the catalog's accepted trust policy; direct device installation remains disabled.`}</span>
     </article>
     <section className="resource-review" aria-labelledby="resource-review-title">
       <div className="resource-review-heading">
         <div>
-          <span className="resource-category">PINNED FOLIO INVENTORY · REVIEW ONLY</span>
+          <span className="resource-category">{isReviewOnly ? "PINNED FOLIO INVENTORY · REVIEW ONLY" : `FOLIO CATALOG · ${catalog.revision}`}</span>
           <h3 id="resource-review-title">Device profile filter</h3>
-          <p>These are unapproved profile hints from Folio’s pinned review inventory. A match does not establish device or firmware compatibility.</p>
+          <p>{isReviewOnly ? "These are unapproved profile hints from Folio’s pinned review inventory. A match does not establish device or firmware compatibility." : "Results show only resources whose accepted catalog metadata supports this device profile."}</p>
         </div>
         <label>Device profile
           <select value={selectedDevice} onChange={(event) => setSelectedDevice(event.target.value as typeof selectedDevice)}>
@@ -47,16 +48,17 @@ export default function ResourceCatalog() {
         </label>
       </div>
       {inventoryError && <p className="quiet" role="status">The pinned Folio review inventory is temporarily unavailable. No resource files are served by this view.</p>}
-      {!inventory && !inventoryError && <p className="quiet" role="status">Loading pinned review metadata…</p>}
-      {inventory && <>
-        <p className="resource-review-count" role="status">{hintedEntries.length} {hintedEntries.length === 1 ? "entry carries" : "entries carry"} the <code>{profileHint}</code> candidate hint. {unqualifiedCount} {unqualifiedCount === 1 ? "entry has" : "entries have"} no device hint and {unqualifiedCount === 1 ? "is" : "are"} excluded.</p>
+      {!catalog && !inventoryError && <p className="quiet" role="status">Loading Folio resource metadata…</p>}
+      {catalog?.sourceState === "offline-cache" && <p className="quiet" role="status">Offline: showing saved review metadata only. Resource packages are not cached or available to download.</p>}
+      {catalog && <>
+        <p className="resource-review-count" role="status">{compatibleEntries.length} {compatibleEntries.length === 1 ? "entry matches" : "entries match"} {isReviewOnly ? "the" : ""} <code>{profileHint}</code> {isReviewOnly ? "candidate hint" : "profile"}. {unqualifiedCount} {unqualifiedCount === 1 ? "entry has" : "entries have"} no qualified device metadata and {unqualifiedCount === 1 ? "is" : "are"} excluded.</p>
         <ul className="resource-review-list">
-          {hintedEntries.map((entry) => <li key={`${entry.kind}:${entry.path}`}>
+          {compatibleEntries.map((entry) => <li key={`${entry.kind}:${entry.path}`}>
             <span><strong>{entry.kind}</strong><code>{entry.path}</code></span>
             <span>{entry.format} · {entry.bytes.toLocaleString()} bytes</span>
             <code>SHA-256 {entry.sha256}</code>
           </li>)}
-          {hintedEntries.length === 0 && <li>No candidate hints are recorded for this profile.</li>}
+          {compatibleEntries.length === 0 && <li>{isReviewOnly ? "No candidate hints are recorded for this profile." : "No resources are approved for this profile."}</li>}
         </ul>
       </>}
     </section>
