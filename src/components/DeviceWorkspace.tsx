@@ -11,6 +11,7 @@ import {
 import { type FileSort, type MockFileEntry } from "../devices/mockFileSystem";
 import { getDemoReaderApi, type MockReaderApi } from "../devices/mockReaderApi";
 import { MockBookshelf, MockJournal, MockReaderSettings, MockTransfers } from "../devices/MockCompanionPanels";
+import { SyncStagingPanel } from "./SyncStagingPanel";
 
 const noSubscribe = () => () => {};
 const noRevision = () => 0;
@@ -33,7 +34,7 @@ export default function DeviceWorkspace() {
   const [message, setMessage] = useState("");
   const [demo, setDemo] = useState<DeviceSnapshot | null>(null);
   const [readerApi, setReaderApi] = useState<MockReaderApi | null>(null);
-  const [companionTab, setCompanionTab] = useState<"files" | "bookshelf" | "journal" | "settings">("files");
+  const [companionTab, setCompanionTab] = useState<"files" | "bookshelf" | "journal" | "settings" | "sync">("files");
   const [mockPath, setMockPath] = useState("/Books");
   const [mockQuery, setMockQuery] = useState("");
   const [mockType, setMockType] = useState<"all" | "files" | "folders">("all");
@@ -234,7 +235,7 @@ export default function DeviceWorkspace() {
               <div><span>Capabilities</span><strong>{demo.capabilities.length} fixture entries</strong></div>
             </div>
             <nav className="companion-tabs" role="tablist" aria-label="Simulated Folio companion">
-              {(["files", "bookshelf", "journal", "settings"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={companionTab === tab} onClick={() => setCompanionTab(tab)}>{tab === "files" ? "Files & transfers" : tab === "bookshelf" ? "Bookshelf" : tab === "journal" ? "Reading Journal" : "Settings"}</button>)}
+              {(["files", "bookshelf", "journal", "settings", "sync"] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={companionTab === tab} onClick={() => setCompanionTab(tab)}>{tab === "files" ? "Files & transfers" : tab === "bookshelf" ? "Bookshelf" : tab === "journal" ? "Reading Journal" : tab === "settings" ? "Settings" : "Sync staging"}</button>)}
             </nav>
             {companionTab === "files" ? <div role="tabpanel" aria-label="Files and transfers">
             <section className="mock-file-manager" aria-label="Synthetic file manager">
@@ -263,7 +264,7 @@ export default function DeviceWorkspace() {
               <p className="quiet">For 1.6.8, upload, download, remote installation and transfer progress stay disabled here. Use the reader’s own Files page or manual file transfer.</p>
             </section>
               <MockTransfers api={readerApi!} />
-            </div> : <div role="tabpanel" aria-label={companionTab === "bookshelf" ? "Bookshelf" : companionTab === "journal" ? "Reading Journal" : "Reader Settings"}>
+            </div> : companionTab === "sync" ? <div role="tabpanel" aria-label="Sync staging"><SyncStagingPanel /></div> : <div role="tabpanel" aria-label={companionTab === "bookshelf" ? "Bookshelf" : companionTab === "journal" ? "Reading Journal" : "Reader Settings"}>
               {companionTab === "bookshelf" && <MockBookshelf api={readerApi!} />}
               {companionTab === "journal" && <MockJournal api={readerApi!} />}
               {companionTab === "settings" && <MockReaderSettings api={readerApi!} />}

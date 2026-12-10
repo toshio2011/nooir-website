@@ -32,7 +32,9 @@ describe("draft local-first Sync protocol", () => {
     expect(chooseConflict({ choice: "local" }, { page: 42 }, { page: 48 })).toEqual({ page: 42 });
     expect(chooseConflict({ choice: "defer" }, { page: 42 }, { page: 48 })).toBeUndefined();
     expect(() => parseSyncResponse({ schema: SYNC_SCHEMA, requestId: req.requestId, acceptedChangeIds: ["unknown"], conflicts: [], nextCursor: null }, req)).toThrow(/unknown or duplicate/);
+    expect(() => parseSyncResponse({ schema: SYNC_SCHEMA, requestId: req.requestId, acceptedChangeIds: [], conflicts: [], nextCursor: "cursor-skips-unacknowledged-change" }, req)).toThrow(/acknowledge or conflict every submitted change/);
     expect(() => parseSyncResponse({ schema: SYNC_SCHEMA, requestId: req.requestId, acceptedChangeIds: ["change-1"], conflicts: [{ changeId: "change-1", serverRevision: "r2", serverPayload: {} }], nextCursor: null }, req)).toThrow(/contradictory/);
+    expect(() => parseSyncResponse({ schema: SYNC_SCHEMA, requestId: req.requestId, acceptedChangeIds: ["change-1"], conflicts: [], nextCursor: null, privateExtra: true }, req)).toThrow(/unsupported fields/);
   });
 
   it("validates safe canonical paths, content hash and acknowledged chunk boundaries", () => {

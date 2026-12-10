@@ -86,6 +86,7 @@ export function parseSyncRequest(value: unknown): SyncRequest {
 export function parseSyncResponse(value: unknown, request: SyncRequest): SyncResponse {
   const root = object(value, "Sync response");
   if (Object.keys(root).sort().join(",") !== "acceptedChangeIds,conflicts,nextCursor,requestId,schema" || root.schema !== SYNC_SCHEMA || root.requestId !== request.requestId || !Array.isArray(root.acceptedChangeIds) || !Array.isArray(root.conflicts) || !(root.nextCursor === null || text(root.nextCursor, 512))) throw new Error("Sync response has unsupported fields or does not match its request.");
+  if (encoder.encode(JSON.stringify(root)).length > MAX_SYNC_BATCH_BYTES || root.conflicts.length > request.changes.length) throw new Error("Sync response exceeds the bounded response size.");
   const submitted = new Set(request.changes.map((change) => change.changeId));
   const accepted = root.acceptedChangeIds;
   if (accepted.length > request.changes.length || accepted.some((id) => !text(id, 128) || !submitted.has(id)) || new Set(accepted).size !== accepted.length) throw new Error("Sync response acknowledges an unknown or duplicate change.");
@@ -95,6 +96,7 @@ export function parseSyncResponse(value: unknown, request: SyncRequest): SyncRes
     return { changeId: conflict.changeId, serverRevision: conflict.serverRevision, serverPayload: validatePayload(conflict.serverPayload, "Conflict payload") };
   });
   if (new Set(conflicts.map((conflict) => conflict.changeId)).size !== conflicts.length || conflicts.some((conflict) => accepted.includes(conflict.changeId))) throw new Error("Sync response has duplicate or contradictory acknowledgements.");
+  if (new Set([...accepted, ...conflicts.map((conflict) => conflict.changeId)]).size !== request.changes.length) throw new Error("Sync response must acknowledge or conflict every submitted change before advancing its cursor.");
   return { schema: SYNC_SCHEMA, requestId: root.requestId, acceptedChangeIds: accepted as string[], conflicts, nextCursor: root.nextCursor };
 }
 
