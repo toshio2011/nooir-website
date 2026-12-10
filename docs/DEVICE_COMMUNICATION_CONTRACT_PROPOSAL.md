@@ -2,7 +2,13 @@
 
 **Status:** website proposal submitted for C3/master review in [Nooir Website integration queue issue #2](https://github.com/toshio2011/nooir-website/issues/2#issuecomment-7434308933). This is not an accepted firmware API contract. The website still makes no live reader API calls or writes.
 
-**Updated:** 2026-12-05
+**Updated:** 2026-12-10
+
+## Website client implementation status (draft only)
+
+`src/devices/sessionProtocol.ts` now has a transport-independent, strict parser and mock-testable state machine for the illustrative `nooir-device-session/1` envelope. It checks challenge binding/reuse/expiry, origin binding, externally verified proof for any future owner-approved transport, short-lived capability grants, local forget state, and reconnect by fresh challenge. Legacy HTTP/WebSocket trust is rejected before pairing. No token is persisted. No production transport or firmware endpoint is implemented, and the mock path is explicitly simulated. This schema is a website proposal; Master/C3 must accept or replace it before interoperability work. Device-side pairing revocation remains a contract requirement, not an implemented client operation.
+
+`src/devices/syncProtocol.ts` contains a pure draft validator for bounded `nooir-sync/1` deltas (100 entries, 32 KiB per payload, 256 KiB per batch), request-bound acknowledgments, explicit unresolved conflicts, opaque cursors, and checksum-bound resumable transfer checkpoints. It does not perform persistence, network requests, automatic conflict resolution, or live transfers. These constraints are a starting proposal for Master review, not an agreed wire contract.
 
 ## Why an owner decision is needed
 
