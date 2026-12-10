@@ -24,6 +24,14 @@ describe("Folio review resource inventory", () => {
     expect(() => parseReviewInventory({ ...inventory, entries: [{ ...entry, candidateProfiles: ["s3"] }] })).toThrow(/metadata validation/i);
   });
 
+  it("retains per-size bitmap and native-style metadata with bounds", () => {
+    const bitmap = { ...entry, kind: "bitmap-font", path: "fonts/bitmap/Extra/Extra_8.cpfont", family: "Extra", pointSize: 8, styles: ["regular", "bold"] };
+    const parsed = parseReviewInventory({ ...inventory, entries: [bitmap] });
+    expect(parsed.entries[0]).toMatchObject({ family: "Extra", pointSize: 8, styles: ["regular", "bold"] });
+    expect(() => parseReviewInventory({ ...inventory, entries: [{ ...bitmap, pointSize: 129 }] })).toThrow(/metadata validation/i);
+    expect(() => parseReviewInventory({ ...inventory, entries: [{ ...bitmap, styles: "regular" }] })).toThrow(/metadata validation/i);
+  });
+
   it("loads bounded pinned metadata without credentials or resource downloads", async () => {
     let requested = "";
     const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {

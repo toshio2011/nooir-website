@@ -10,6 +10,11 @@ export type ReviewResource = {
   status: "review-only";
   candidateProfiles: string[];
   format: string;
+  family?: string;
+  pointSize?: number;
+  style?: string;
+  styles?: string[];
+  variableFont?: boolean;
 };
 
 export type ReviewInventory = { entries: ReviewResource[] };
@@ -36,7 +41,11 @@ export function parseReviewInventory(value: unknown): ReviewInventory {
         !Number.isSafeInteger(entry.bytes) || Number(entry.bytes) < 1 ||
         typeof entry.sha256 !== "string" || !hashPattern.test(entry.sha256) || entry.status !== "review-only" ||
         !Array.isArray(entry.candidateProfiles) || entry.candidateProfiles.some((profile) => typeof profile !== "string" || !allowedProfiles.has(profile)) ||
-        typeof entry.format !== "string") {
+        typeof entry.format !== "string" || ("family" in entry && (typeof entry.family !== "string" || entry.family.length < 1 || entry.family.length > 80)) ||
+        ("pointSize" in entry && (!Number.isSafeInteger(entry.pointSize) || Number(entry.pointSize) < 1 || Number(entry.pointSize) > 128)) ||
+        ("style" in entry && (typeof entry.style !== "string" || entry.style.length < 1 || entry.style.length > 64)) ||
+        ("styles" in entry && (!Array.isArray(entry.styles) || entry.styles.length > 32 || entry.styles.some((style) => typeof style !== "string" || style.length < 1 || style.length > 64))) ||
+        ("variableFont" in entry && typeof entry.variableFont !== "boolean")) {
       throw new Error("Folio inventory entry failed review metadata validation.");
     }
     return {
@@ -47,6 +56,11 @@ export function parseReviewInventory(value: unknown): ReviewInventory {
       status: "review-only",
       candidateProfiles: entry.candidateProfiles as string[],
       format: entry.format,
+      ...(typeof entry.family === "string" ? { family: entry.family } : {}),
+      ...(typeof entry.pointSize === "number" ? { pointSize: entry.pointSize } : {}),
+      ...(typeof entry.style === "string" ? { style: entry.style } : {}),
+      ...(Array.isArray(entry.styles) ? { styles: entry.styles as string[] } : {}),
+      ...(typeof entry.variableFont === "boolean" ? { variableFont: entry.variableFont } : {}),
     };
   });
   return { entries };

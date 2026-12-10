@@ -10,6 +10,11 @@ export type WebsiteCatalogEntry = {
   profiles: string[];
   compatibility: "candidate-hint" | "not-qualified" | "validated";
   manualDownloadUrl?: string;
+  family?: string;
+  pointSize?: number;
+  style?: string;
+  styles?: string[];
+  variableFont?: boolean;
 };
 
 export type WebsiteCatalogFeed = {
@@ -32,6 +37,11 @@ function reviewEntry(entry: ReviewResource): WebsiteCatalogEntry {
     format: entry.format,
     profiles: entry.candidateProfiles,
     compatibility: entry.candidateProfiles.length ? "candidate-hint" : "not-qualified",
+    ...(entry.family ? { family: entry.family } : {}),
+    ...(entry.pointSize !== undefined ? { pointSize: entry.pointSize } : {}),
+    ...(entry.style ? { style: entry.style } : {}),
+    ...(entry.styles ? { styles: entry.styles } : {}),
+    ...(entry.variableFont !== undefined ? { variableFont: entry.variableFont } : {}),
   };
 }
 
@@ -54,6 +64,27 @@ export function entriesForWebsiteProfile(feed: WebsiteCatalogFeed, profileId: st
 
 export function folioProfileForWebsiteDevice(profileId: string): string {
   return profileId === "x4pro" ? "x4-pro" : profileId === "x4classic" ? "x4-classic" : profileId;
+}
+
+export type FontFamilyGroup = { kind: "bitmap-font" | "native-font"; family: string; entries: WebsiteCatalogEntry[] };
+
+export function groupFontFamilies(feed: WebsiteCatalogFeed): FontFamilyGroup[] {
+  const groups = new Map<string, FontFamilyGroup>();
+  for (const entry of feed.entries) {
+    if ((entry.kind !== "bitmap-font" && entry.kind !== "native-font") || !entry.family) continue;
+    const key = `${entry.kind}\0${entry.family}`;
+    const group = groups.get(key) ?? { kind: entry.kind, family: entry.family, entries: [] };
+    group.entries.push(entry);
+    groups.set(key, group);
+  }
+  return [...groups.values()]
+    .map((group) => ({
+      ...group,
+      entries: [...group.entries].sort((a, b) => group.kind === "bitmap-font"
+        ? (a.pointSize ?? Number.MAX_SAFE_INTEGER) - (b.pointSize ?? Number.MAX_SAFE_INTEGER) || a.path.localeCompare(b.path)
+        : (a.style ?? a.path).localeCompare(b.style ?? b.path) || a.path.localeCompare(b.path)),
+    }))
+    .sort((a, b) => a.family.localeCompare(b.family) || a.kind.localeCompare(b.kind));
 }
 
 /** Current provider is Folio's pinned review inventory; approved catalog loading stays gated on Master's contract. */

@@ -295,8 +295,13 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
       productionPublicationEnabled: false, directInstallationEnabled: false,
       entries: [
         { kind: "translation", path: "languages/fr.yaml", bytes: 100, sha256: "a".repeat(64), status: "review-only", candidateProfiles: ["x3", "x4"], format: "Nooir flat YAML review" },
-        { kind: "native-font", path: "fonts/native/test.ttf", bytes: 200, sha256: "b".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF" },
+        { kind: "native-font", path: "fonts/native/test.ttf", bytes: 200, sha256: "b".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF", family: "Test" },
         { kind: "hyphenation", path: "hyphenation/unqualified.cphyph", bytes: 300, sha256: "c".repeat(64), status: "review-only", candidateProfiles: [], format: "CPHY v1" },
+        { kind: "bitmap-font", path: "fonts/bitmap/Bitter/Bitter_8.cpfont", bytes: 400, sha256: "d".repeat(64), status: "review-only", candidateProfiles: [], format: "CPFONT v4", family: "Bitter", pointSize: 8, styles: ["regular"] },
+        { kind: "bitmap-font", path: "fonts/bitmap/Bitter/Bitter_22.cpfont", bytes: 500, sha256: "e".repeat(64), status: "review-only", candidateProfiles: [], format: "CPFONT v4", family: "Bitter", pointSize: 22, styles: ["regular"] },
+        { kind: "native-font", path: "fonts/native/Lexend/regular.ttf", bytes: 600, sha256: "f".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF", family: "Lexend", style: "regular" },
+        { kind: "native-font", path: "fonts/native/Lexend/bold.ttf", bytes: 700, sha256: "1".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF", family: "Lexend", style: "bold" },
+        { kind: "native-font", path: "fonts/native/Lexend/italic.ttf", bytes: 800, sha256: "2".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF", family: "Lexend", style: "italic" },
       ],
     }),
   }));
@@ -311,13 +316,23 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByRole("link", { name: "Review PR #50" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/pull/50");
   await expect(page.getByText(/PR #50 is review-only/i)).toBeVisible();
   await expect(page.locator(".resource-pack")).toHaveCount(0);
-  await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry matches the x3 candidate hint. 1 entry has no qualified device metadata and is excluded.");
+  await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry matches the x3 candidate hint.");
   await expect(page.getByText("languages/fr.yaml")).toBeVisible();
   await expect(page.locator(".resource-review-list a")).toHaveCount(0);
+  const fonts = page.getByRole("region", { name: "Font family coverage" });
+  await expect(fonts.getByText("Bitter · Bitmap · 2 files")).toBeVisible();
+  await fonts.getByText("Bitter · Bitmap · 2 files").click();
+  await expect(fonts.getByText("8 pt", { exact: true })).toBeVisible();
+  await expect(fonts.getByText("22 pt", { exact: true })).toBeVisible();
+  await expect(fonts.getByText("Lexend · Native · 3 files")).toBeVisible();
+  await fonts.getByText("Lexend · Native · 3 files").click();
+  await expect(fonts.getByText("bold", { exact: true })).toBeVisible();
+  await expect(fonts.getByText("italic", { exact: true })).toBeVisible();
   await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4pro");
-  await expect(page.getByText("fonts/native/test.ttf")).toBeVisible();
+  await fonts.getByText("Test · Native · 1 file").click();
+  await expect(fonts.getByText("fonts/native/test.ttf")).toBeVisible();
   await expect(page.getByText("languages/fr.yaml")).toHaveCount(0);
-  await expect(page.getByText("No candidate hints are recorded for this profile.")).toHaveCount(0);
+  await expect(page.getByText("No non-font candidate hints are recorded for this profile.")).toBeVisible();
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
