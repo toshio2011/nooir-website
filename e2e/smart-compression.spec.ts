@@ -1482,54 +1482,65 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
       for (const frame of frames) {
         const expectedBitmap = await createImageBitmap(new Blob([bytes(frame.png)], { type: "image/png" }));
         try {
-          const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
           const expectedCanvas = new OffscreenCanvas(480, 800), expectedContext = expectedCanvas.getContext("2d", { willReadFrequently: true });
-          if (!context || !expectedContext) throw new Error("Android row compare canvas is unavailable.");
+          if (!expectedContext) throw new Error("Android row compare canvas is unavailable.");
           expectedContext.drawImage(expectedBitmap, 0, 0);
-          context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
-          context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "low";
           const [left, top, right, bottom] = frame.region;
           const viewWidth = 800, viewHeight = 480;
           const scale = Math.fround(Math.min(Math.fround(viewWidth / (right - left)), Math.fround(viewHeight / (bottom - top))));
           const drawWidth = Math.max(1, Math.min(viewWidth, Math.trunc(Math.fround((right - left) * scale))));
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
-          context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
-          context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
-          context.restore();
-          const actual = context.getImageData(0, 0, 480, 800).data;
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
-          const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number }> = [];
-          for (let pixel = 0; pixel < 480 * 800; pixel++) {
-            let pixelDiffers = false;
-            for (let channel = 0; channel < 4; channel++) {
-              const delta = Math.abs(actual[pixel * 4 + channel]! - expected[pixel * 4 + channel]!);
-              if (delta) { differingChannels++; pixelDiffers = true; maxChannelDelta = Math.max(maxChannelDelta, delta); }
-            }
-            if (pixelDiffers) differingPixels++;
-            const offset = pixel * 4;
-            const a = Math.trunc((actual[offset]! * 299 + actual[offset + 1]! * 587 + actual[offset + 2]! * 114) / 1000);
-            const e = Math.trunc((expected[offset]! * 299 + expected[offset + 1]! * 587 + expected[offset + 2]! * 114) / 1000);
-            if (a !== e) {
-              grayscalePixels++;
-              if (grayscaleSamples.length < 32) {
-                grayscaleSamples.push({ x: pixel % 480, y: Math.trunc(pixel / 480),
-                  actual: Array.from(actual.subarray(offset, offset + 4)),
-                  android: Array.from(expected.subarray(offset, offset + 4)), delta: a - e });
+          for (const quality of ["low", "medium", "high"] as const) {
+            const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
+            if (!context) throw new Error("Android row compare canvas is unavailable.");
+            context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
+            context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
+            context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
+            context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+            context.restore();
+            const actual = context.getImageData(0, 0, 480, 800).data;
+            let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
+            const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number }> = [];
+            for (let pixel = 0; pixel < 480 * 800; pixel++) {
+              let pixelDiffers = false;
+              for (let channel = 0; channel < 4; channel++) {
+                const delta = Math.abs(actual[pixel * 4 + channel]! - expected[pixel * 4 + channel]!);
+                if (delta) { differingChannels++; pixelDiffers = true; maxChannelDelta = Math.max(maxChannelDelta, delta); }
+              }
+              if (pixelDiffers) differingPixels++;
+              const offset = pixel * 4;
+              const a = Math.trunc((actual[offset]! * 299 + actual[offset + 1]! * 587 + actual[offset + 2]! * 114) / 1000);
+              const e = Math.trunc((expected[offset]! * 299 + expected[offset + 1]! * 587 + expected[offset + 2]! * 114) / 1000);
+              if (a !== e) {
+                grayscalePixels++;
+                if (grayscaleSamples.length < 32) {
+                  grayscaleSamples.push({ x: pixel % 480, y: Math.trunc(pixel / 480),
+                    actual: Array.from(actual.subarray(offset, offset + 4)),
+                    android: Array.from(expected.subarray(offset, offset + 4)), delta: a - e });
+                }
               }
             }
+            output.push({ region: frame.region, quality, differingChannels, differingPixels, grayscalePixels, maxChannelDelta, grayscaleSamples });
           }
-          output.push({ region: frame.region, differingChannels, differingPixels, grayscalePixels, maxChannelDelta, grayscaleSamples });
         } finally { expectedBitmap.close(); }
       }
       return output;
     } finally { sourceBitmap.close(); }
   }, { sourceBase64: source.toString("base64"), frames });
-  console.info(`Android oversized-row pre-quantization comparison (${browserName}): ${JSON.stringify(result)}`);
+  const summaries = result.map(({ region, quality, differingChannels, differingPixels, grayscalePixels, maxChannelDelta }) =>
+    ({ region, quality, differingChannels, differingPixels, grayscalePixels, maxChannelDelta }));
+  const lowQualitySamples = result.filter(({ quality }) => quality === "low")
+    .map(({ region, grayscaleSamples }) => ({ region, samples: grayscaleSamples.slice(0, 8) }));
+  console.info(`Android oversized-row sampling matrix (${browserName}): ${JSON.stringify(summaries)}`);
+  console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length);
-  if (browserName === "chromium") expect(result.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
+  expect(result).toHaveLength(golden.outputPages.length * 3);
+  if (browserName === "chromium") {
+    const low = result.filter((frame) => frame.quality === "low");
+    expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
+  }
 });
 
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
