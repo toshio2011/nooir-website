@@ -1495,6 +1495,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
+            let pipelineValues: Float32Array | undefined;
             if (quality === "skia-api35-rasterpipeline") {
               // Android 15's active SkImageShader path has a clamp 8888
               // RasterPipeline sampler. Model its lowp bilerp: device pixel
@@ -1507,18 +1508,22 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
               sourceContext.drawImage(sourceBitmap, 0, 0);
               const pixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
               const output = new Uint8ClampedArray(480 * 800 * 4);
+              pipelineValues = new Float32Array(480 * 800);
               for (let i = 0; i < 480 * 800; i++) output.set([255, 255, 255, 255], i * 4);
               const f = Math.fround;
               const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
               const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
-              const invX = f(1 / scaleX), invY = f(1 / scaleY);
-              const invTx = f(-f(tx * invX)), invTy = f(f(480 - ty) * invY);
+              // Match SkMatrix's general affine inverse: double determinant
+              // and cofactors, then one conversion of each coefficient to f32.
+              const totalTx = f(480 - ty), determinant = scaleX * scaleY;
+              const invX = f(scaleY / determinant), invY = f(-scaleX / determinant);
+              const invTx = f((-scaleY * tx) / determinant), invTy = f((scaleX * totalTx) / determinant);
               const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
               const frac = (value: number) => value - Math.floor(value);
               for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
                 if (px < 480 - (y + drawHeight) || px >= 480 - y || py < x || py >= x + drawWidth) continue;
                 const deviceX = f(px + 0.5), deviceY = f(py + 0.5);
-                const sourceX = f(deviceY * invX + invTx), sourceY = f(-deviceX * invY + invTy);
+                const sourceX = f(deviceY * invX + invTx), sourceY = f(deviceX * invY + invTy);
                 const x0 = clamp(Math.floor(sourceX - 0.5), sourceBitmap.width - 1), x1 = clamp(x0 + 1, sourceBitmap.width - 1);
                 const y0 = clamp(Math.floor(sourceY - 0.5), sourceBitmap.height - 1), y1 = clamp(y0 + 1, sourceBitmap.height - 1);
                 const fx = f(frac(f(sourceX + 0.5))), fy = f(frac(f(sourceY + 0.5)));
@@ -1535,6 +1540,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
                       value = f(value + color * area);
                     }
                   }
+                  if (channel === 0) pipelineValues[py * 480 + px] = f(value * 255);
                   output[at + channel] = Math.max(0, Math.min(255, Math.round(f(value * 255))));
                 }
                 output[at + 3] = 255;
@@ -1564,7 +1570,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
             }
             const actual = context.getImageData(0, 0, 480, 800).data;
             let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
-            const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number }> = [];
+            const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number; pipelineValue?: number }> = [];
             for (let pixel = 0; pixel < 480 * 800; pixel++) {
               let pixelDiffers = false;
               for (let channel = 0; channel < 4; channel++) {
@@ -1580,7 +1586,8 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
                 if (grayscaleSamples.length < 32) {
                   grayscaleSamples.push({ x: pixel % 480, y: Math.trunc(pixel / 480),
                     actual: Array.from(actual.subarray(offset, offset + 4)),
-                    android: Array.from(expected.subarray(offset, offset + 4)), delta: a - e });
+                    android: Array.from(expected.subarray(offset, offset + 4)), delta: a - e,
+                    ...(pipelineValues ? { pipelineValue: pipelineValues[pixel] } : {}) });
                 }
               }
             }
