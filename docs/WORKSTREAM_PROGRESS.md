@@ -1,7 +1,7 @@
 # Nooir Website workstream progress
 
 - **Updated:** 2026-12-10
-- **Published source:** `35f69a04dca6267f3107d38a0d13a4682b5aa53c` on `codex/nooir-tools-parity` (no deployment)
+- **Published source:** `d681b1a` on `codex/nooir-tools-parity` (full source: `d681b1a` follows implementation `35f69a0`; no deployment)
 - **Current checkpoint:** Mock-only device session and local-first Sync protocol draft
 - **New implementation:** Added a strict `nooir-device-session/1` envelope parser and mock-testable state machine for pairing challenges, device identity, proof-verifier injection, origin/capability/expiry checks, local forget state, and fresh-challenge reconnect. It refuses legacy insecure HTTP/WebSocket transport. No real transport, firmware route, token storage, or live operation is enabled. Added pure `nooir-sync/1` request/ack/conflict validation with bounded payloads and batch sizes, opaque cursors, explicit conflict choice, and safe checksum/path/offset validation for transfer resume checkpoints. No server persistence, Sync writes, or live transfers are implemented.
 - **New resource evidence:** Re-reviewed PR #3 head `fd2009a42ae424de985ef3547e17f098005595d4`. Candidate archive hash `ad1d6fe3…e83f` matches its README; internal SHA256SUMS all pass, and every one of the 40 resource payload references matches declared size and SHA-256. Candidate is source-pinned to `d47c2952` / tree `d3578aa0`, X3/original X4 only, `1.6.8-dev`; 30 language and nine CPHY assets plus a 459,191-byte offline bundle explicitly incomplete for missing compatible fonts. MIT/Typst Hypher notices are present. Candidate remains unsigned and review-only; no production listing or online install.
