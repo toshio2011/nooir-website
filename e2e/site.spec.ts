@@ -286,6 +286,19 @@ function makeRenderableAnnotationPdf(): Buffer {
 }
 
 test("homepage exposes all sections and a usable theme control", async ({ page }) => {
+  await page.route("**/resources/catalogs/review/inventory.json", (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify({
+      schema: "nooir-review-inventory-v1", status: "unsigned-review-only",
+      productionPublicationEnabled: false, directInstallationEnabled: false,
+      entries: [
+        { kind: "translation", path: "languages/fr.yaml", bytes: 100, sha256: "a".repeat(64), status: "review-only", candidateProfiles: ["x3", "x4"], format: "Nooir flat YAML review" },
+        { kind: "native-font", path: "fonts/native/test.ttf", bytes: 200, sha256: "b".repeat(64), status: "review-only", candidateProfiles: ["x4-pro"], format: "TTF" },
+        { kind: "hyphenation", path: "hyphenation/unqualified.cphyph", bytes: 300, sha256: "c".repeat(64), status: "review-only", candidateProfiles: [], format: "CPHY v1" },
+      ],
+    }),
+  }));
   await page.goto("/");
   await expect(page).toHaveTitle(/Nooir/);
   for (const name of ["Install", "Book tools", "Try", "Hub", "Resources", "Devices", "What's new", "Help"]) {
@@ -297,6 +310,12 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByRole("link", { name: "Review PR #50" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/pull/50");
   await expect(page.getByText(/PR #50 is review-only/i)).toBeVisible();
   await expect(page.locator(".resource-pack")).toHaveCount(0);
+  await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry carries the x3 candidate hint. 1 entry has no device hint and is excluded.");
+  await expect(page.getByText("languages/fr.yaml")).toBeVisible();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4pro");
+  await expect(page.getByText("fonts/native/test.ttf")).toBeVisible();
+  await expect(page.getByText("languages/fr.yaml")).toHaveCount(0);
+  await expect(page.getByText("No candidate hints are recorded for this profile.")).toHaveCount(0);
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
