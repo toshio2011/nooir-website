@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import { createHash } from "node:crypto";
 import { zipSync, unzipSync } from "fflate";
+import { folioReviewInventoryCacheKey } from "../src/resources/reviewInventory";
 import { readPanelFixtures } from "../tests/parity/panelFixture";
 import { runHubPanelDetection } from "../src/tools/hubPanel";
 import { inspectXtcBook } from "../src/tools/xtc";
@@ -322,6 +323,23 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   await page.getByRole("button", { name: "Switch to light theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+});
+
+test("offline resource catalog shows cached metadata without package downloads", async ({ page }) => {
+  await page.addInitScript(({ key, value }) => localStorage.setItem(key, value), {
+    key: folioReviewInventoryCacheKey,
+    value: JSON.stringify({
+      schema: "nooir-review-inventory-v1", status: "unsigned-review-only",
+      productionPublicationEnabled: false, directInstallationEnabled: false,
+      entries: [{ kind: "translation", path: "languages/fr.yaml", bytes: 100, sha256: "a".repeat(64), status: "review-only", candidateProfiles: ["x3"], format: "Nooir flat YAML review" }],
+    }),
+  });
+  await page.route("**/resources/catalogs/review/inventory.json", (route) => route.abort());
+  await page.goto("/#resources");
+  await expect(page.getByRole("status").filter({ hasText: "Offline: showing saved review metadata only" })).toBeVisible();
+  await expect(page.getByText("languages/fr.yaml")).toBeVisible();
+  await expect(page.locator(".resource-review-list a")).toHaveCount(0);
+  await expect(page.getByText(/resource packages are not cached or available to download/i)).toBeVisible();
 });
 
 test("resource download UI verifies bounded synthetic packages before saving them", async ({ page }) => {

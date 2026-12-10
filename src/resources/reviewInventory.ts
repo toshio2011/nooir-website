@@ -1,6 +1,6 @@
 export const folioReviewInventoryUrl =
   "https://raw.githubusercontent.com/toshio2011/folio-nooir/5c088a759a51152e30c83a3867ce97dc0eb3f333/resources/catalogs/review/inventory.json";
-const reviewCacheKey = "nooir:folio-resource-review:5c088a759a51152e30c83a3867ce97dc0eb3f333";
+export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:5c088a759a51152e30c83a3867ce97dc0eb3f333";
 
 export type ReviewResource = {
   kind: string;
@@ -71,11 +71,11 @@ export async function loadReviewInventory(fetcher: typeof fetch = fetch, cache?:
     let value: unknown;
     try { value = JSON.parse(text); } catch { throw new Error("Folio review inventory is not valid JSON."); }
     const inventory = parseReviewInventory(value);
-    try { storage?.setItem(reviewCacheKey, text); } catch { /* Browser storage may be disabled or full. */ }
+    try { storage?.setItem(folioReviewInventoryCacheKey, text); } catch { /* Browser storage may be disabled or full. */ }
     return { ...inventory, sourceState: "network" };
   }
   try {
-    const cached = storage?.getItem(reviewCacheKey);
+    const cached = storage?.getItem(folioReviewInventoryCacheKey);
     if (cached && new TextEncoder().encode(cached).byteLength <= 128 * 1024) {
       return { ...parseReviewInventory(JSON.parse(cached)), sourceState: "offline-cache" };
     }
