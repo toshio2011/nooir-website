@@ -10,6 +10,8 @@
 
 `src/devices/syncProtocol.ts` contains a pure draft validator for bounded `nooir-sync/1` deltas (100 entries, 32 KiB per payload, 256 KiB per batch), request-bound acknowledgments, explicit unresolved conflicts, opaque cursors, and checksum-bound resumable transfer checkpoints. It does not perform persistence, network requests, automatic conflict resolution, or live transfers. These constraints are a starting proposal for Master review, not an agreed wire contract.
 
+`src/devices/mockSyncPeer.ts` is test-only in-memory integration: it exercises idempotent retry, revision conflict reporting and stable acknowledgments without network/storage access. It does not model device persistence, cursor durability, or transfer byte streaming; those require Master/C3's accepted server/device contract.
+
 ## Why an owner decision is needed
 
 The audited Folio Nooir, CrossPoint and CrossInk web servers expose local plain HTTP APIs without authentication, and upload uses plain `ws://`. Their broad CORS response does not authenticate a device or make an HTTPS-hosted PWA able to use mixed-content HTTP/WebSocket routes. UDP discovery is unavailable to ordinary web pages. A browser transport, pairing flow and device identity have to be chosen together before the website can enable reads or writes.
