@@ -1492,10 +1492,55 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          for (const quality of ["low", "medium", "high", "low-staged-rotation"] as const) {
+          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
-            if (quality === "low-staged-rotation") {
+            if (quality === "skia-api35-rasterpipeline") {
+              // Android 15's active SkImageShader path has a clamp 8888
+              // RasterPipeline sampler. Model its lowp bilerp: device pixel
+              // centers, inverse CTM*RectToRect map, +/-0.5 taps, area weights,
+              // normalized 8888 channels and round-to-unorm output. Diagnostic
+              // only: no production renderer or acceptance threshold changes.
+              const sourceCanvas = new OffscreenCanvas(sourceBitmap.width, sourceBitmap.height);
+              const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+              if (!sourceContext) throw new Error("API 35 RasterPipeline source canvas is unavailable.");
+              sourceContext.drawImage(sourceBitmap, 0, 0);
+              const pixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
+              const output = new Uint8ClampedArray(480 * 800 * 4);
+              for (let i = 0; i < 480 * 800; i++) output.set([255, 255, 255, 255], i * 4);
+              const f = Math.fround;
+              const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
+              const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
+              const invX = f(1 / scaleX), invY = f(1 / scaleY);
+              const invTx = f(-f(tx * invX)), invTy = f(f(480 - ty) * invY);
+              const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
+              const frac = (value: number) => value - Math.floor(value);
+              for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+                if (px < 480 - (y + drawHeight) || px >= 480 - y || py < x || py >= x + drawWidth) continue;
+                const deviceX = f(px + 0.5), deviceY = f(py + 0.5);
+                const sourceX = f(deviceY * invX + invTx), sourceY = f(-deviceX * invY + invTy);
+                const x0 = clamp(Math.floor(sourceX - 0.5), sourceBitmap.width - 1), x1 = clamp(x0 + 1, sourceBitmap.width - 1);
+                const y0 = clamp(Math.floor(sourceY - 0.5), sourceBitmap.height - 1), y1 = clamp(y0 + 1, sourceBitmap.height - 1);
+                const fx = f(frac(f(sourceX + 0.5))), fy = f(frac(f(sourceY + 0.5)));
+                const at = (py * 480 + px) * 4;
+                for (let channel = 0; channel < 3; channel++) {
+                  let value = f(0);
+                  for (const [tapY, sy] of [[y0, f(1 - fy)], [y1, fy]] as const) {
+                    for (const [tapX, sx] of [[x0, f(1 - fx)], [x1, fx]] as const) {
+                      const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! / 255);
+                      const area = f(sx * sy);
+                      // Skia's ARM64 lowp stage may contract `sum += color*area`
+                      // into FMA. A double intermediate plus one f32 round
+                      // models that contraction without a JS Math.fma API.
+                      value = f(value + color * area);
+                    }
+                  }
+                  output[at + channel] = Math.max(0, Math.min(255, Math.round(f(value * 255))));
+                }
+                output[at + 3] = 255;
+              }
+              context.putImageData(new ImageData(output, 480, 800), 0, 0);
+            } else if (quality === "low-staged-rotation") {
               const scaledCanvas = new OffscreenCanvas(viewWidth, viewHeight);
               const scaledContext = scaledCanvas.getContext("2d", { willReadFrequently: true });
               if (!scaledContext) throw new Error("Unrotated Android row sampling canvas is unavailable.");
@@ -1550,10 +1595,13 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
     ({ region, quality, differingChannels, differingPixels, grayscalePixels, maxChannelDelta }));
   const lowQualitySamples = result.filter(({ quality }) => quality === "low")
     .map(({ region, grayscaleSamples }) => ({ region, samples: grayscaleSamples.slice(0, 8) }));
+  const rasterPipelineSamples = result.filter(({ quality }) => quality === "skia-api35-rasterpipeline")
+    .map(({ region, grayscaleSamples }) => ({ region, samples: grayscaleSamples.slice(0, 16) }));
   console.info(`Android oversized-row sampling matrix (${browserName}): ${JSON.stringify(summaries)}`);
   console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
+  console.info(`Android API 35 RasterPipeline sample points (${browserName}): ${JSON.stringify(rasterPipelineSamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length * 4);
+  expect(result).toHaveLength(golden.outputPages.length * 5);
   if (browserName === "chromium") {
     const low = result.filter((frame) => frame.quality === "low");
     expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
