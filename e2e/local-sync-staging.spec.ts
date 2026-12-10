@@ -146,4 +146,44 @@ test.describe("local-first Sync staging", () => {
     expect(result.cursor).toBe("cursor-1");
     expect(result.drafts).toEqual(["delayed"]);
   });
+
+  test("serializes concurrent tabs against the durable shared cursor", async ({ page }) => {
+    await page.goto("/");
+    const secondTab = await page.context().newPage();
+    await secondTab.goto("/");
+    const databaseName = await page.evaluate(() => `sync-test-${crypto.randomUUID()}`);
+    const request = (requestId: string, changeId: string) => ({ schema: "nooir-sync/1", clientId: "synthetic-browser", deviceId: "shared-reader", requestId, cursor: null,
+      changes: [{ changeId, kind: "reading.position", entityId: "book-1", baseRevision: null, changedAt: "2026-12-10T12:00:00.000Z", payload: { currentPage: 1 } }] });
+    const stage = async (target: typeof page, requestId: string, changeId: string) => target.evaluate(async ({ name, raw }) => {
+      const loadSourceModule = (specifier: string) => import(specifier);
+      const { createLocalSyncJournal } = await loadSourceModule("/src/devices/localSyncJournal.ts") as typeof import("../src/devices/localSyncJournal");
+      const journal = createLocalSyncJournal({ databaseName: name });
+      await journal.stageRequest(raw);
+      journal.close();
+    }, { name: databaseName, raw: request(requestId, changeId) });
+    await stage(page, "tab-a", "change-a");
+    await stage(secondTab, "tab-b", "change-b");
+    await page.evaluate(async ({ name }) => {
+      const loadSourceModule = (specifier: string) => import(specifier);
+      const { createLocalSyncJournal } = await loadSourceModule("/src/devices/localSyncJournal.ts") as typeof import("../src/devices/localSyncJournal");
+      const journal = createLocalSyncJournal({ databaseName: name });
+      await journal.applyResponse("tab-a", { schema: "nooir-sync/1", requestId: "tab-a", acceptedChangeIds: ["change-a"], conflicts: [], nextCursor: "cursor-after-tab-a" });
+      journal.close();
+    }, { name: databaseName });
+    const result = await secondTab.evaluate(async ({ name }) => {
+      const loadSourceModule = (specifier: string) => import(specifier);
+      const { createLocalSyncJournal } = await loadSourceModule("/src/devices/localSyncJournal.ts") as typeof import("../src/devices/localSyncJournal");
+      const journal = createLocalSyncJournal({ databaseName: name });
+      let message = "";
+      try { await journal.applyResponse("tab-b", { schema: "nooir-sync/1", requestId: "tab-b", acceptedChangeIds: ["change-b"], conflicts: [], nextCursor: "stale-tab-cursor" }); }
+      catch (error) { message = error instanceof Error ? error.message : String(error); }
+      const state = { message, cursor: await journal.getCursor("shared-reader"), drafts: (await journal.listDrafts()).map((draft) => draft.request.requestId) };
+      journal.close();
+      return state;
+    }, { name: databaseName });
+    await secondTab.close();
+    expect(result.message).toContain("response is stale");
+    expect(result.cursor).toBe("cursor-after-tab-a");
+    expect(result.drafts).toEqual(["tab-b"]);
+  });
 });
