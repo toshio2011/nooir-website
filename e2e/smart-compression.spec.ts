@@ -1492,14 +1492,31 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          for (const quality of ["low", "medium", "high"] as const) {
+          for (const quality of ["low", "medium", "high", "low-staged-rotation"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
-            context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
-            context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
-            context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
-            context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
-            context.restore();
+            if (quality === "low-staged-rotation") {
+              const scaledCanvas = new OffscreenCanvas(viewWidth, viewHeight);
+              const scaledContext = scaledCanvas.getContext("2d", { willReadFrequently: true });
+              if (!scaledContext) throw new Error("Unrotated Android row sampling canvas is unavailable.");
+              scaledContext.fillStyle = "white"; scaledContext.fillRect(0, 0, viewWidth, viewHeight);
+              scaledContext.imageSmoothingEnabled = true; scaledContext.imageSmoothingQuality = "low";
+              scaledContext.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+              const scaled = scaledContext.getImageData(0, 0, viewWidth, viewHeight).data;
+              const rotated = new Uint8ClampedArray(480 * 800 * 4);
+              for (let sy = 0; sy < viewHeight; sy++) for (let sx = 0; sx < viewWidth; sx++) {
+                const sourceOffset = (sy * viewWidth + sx) * 4;
+                const targetOffset = (sx * 480 + (479 - sy)) * 4;
+                rotated.set(scaled.subarray(sourceOffset, sourceOffset + 4), targetOffset);
+              }
+              context.putImageData(new ImageData(rotated, 480, 800), 0, 0);
+            } else {
+              context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
+              context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
+              context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
+              context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+              context.restore();
+            }
             const actual = context.getImageData(0, 0, 480, 800).data;
             let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
             const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number }> = [];
@@ -1536,7 +1553,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
   console.info(`Android oversized-row sampling matrix (${browserName}): ${JSON.stringify(summaries)}`);
   console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length * 3);
+  expect(result).toHaveLength(golden.outputPages.length * 4);
   if (browserName === "chromium") {
     const low = result.filter((frame) => frame.quality === "low");
     expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
