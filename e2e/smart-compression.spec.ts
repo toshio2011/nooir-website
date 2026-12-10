@@ -1532,7 +1532,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
                   let value = f(0);
                   for (const [tapY, sy] of [[y0, f(1 - fy)], [y1, fy]] as const) {
                     for (const [tapX, sx] of [[x0, f(1 - fx)], [x1, fx]] as const) {
-                      const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! / 255);
+                      const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! * f(1 / 255));
                       const area = f(sx * sy);
                       // Skia's ARM64 lowp stage may contract `sum += color*area`
                       // into FMA. A double intermediate plus one f32 round
