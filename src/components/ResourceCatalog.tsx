@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useState } from "react";
 import { sha256Hex } from "../installer/manifest";
 import { loadResourceCatalog, resourceAssetUrl, type ResourceCatalog, type ResourceEntry } from "../resources/catalog";
+import { lexendDecaCoverage } from "../resources/fontCandidateMetadata";
 import VerifiedResourceDownload from "./VerifiedResourceDownload";
 
 type Catalogs = { hyphenation: ResourceCatalog | null; finnish: ResourceCatalog | null };
@@ -92,6 +93,13 @@ export default function ResourceCatalog() {
       <code>/resources/catalogs/stable/hyphenation.json</code>
       <span>Translation route requires the exact C3 source and keyset hashes.</span>
     </div>
+    <div className="notice notice-muted resource-contract-note">
+      <strong>Manual SD install paths from Folio firmware <code>4eb26c791f60c0ac340f5ae700e805b19444254a</code></strong>
+      <p>Fonts: copy a supported family to <code>/.fonts/&lt;family&gt;/</code> (preferred); legacy CPFONT builds may also discover <code>/fonts/&lt;family&gt;/</code>. Native TTF support is device/build-specific and remains separately gated.</p>
+      <p>Languages: <code>/.crossink/languages/&lt;lowercase-code&gt;.yaml</code>. Hyphenation: <code>/.crossink/hyphenation/hyph-&lt;code&gt;.cphyph</code>.</p>
+      <p>Dictionaries: one folder per StarDict dictionary under <code>/dictionaries/&lt;folder&gt;/</code> or <code>/.dictionaries/&lt;folder&gt;/</code>. It needs one uncompressed <code>.idx</code> and a matching <code>.dict</code> or <code>.dict.dz</code>; <code>.ifo</code> is optional. Firmware creates the disposable <code>.qidx</code> cache; do not distribute it.</p>
+      <p>Paths describe manual SD placement only. They do not certify package compatibility across device profiles. Dictionary payloads/catalog entries remain unavailable pending C3 bounds, licensing, compatibility and trust approval; all unsigned candidates remain review-only.</p>
+    </div>
     {loading && <p className="quiet" role="status">Checking C3’s stable resource catalogs…</p>}
     {error && <div className="notice notice-muted" role="status"><strong>C3 resource catalogs are unavailable.</strong><span>{error}</span></div>}
     <div className="resource-grid">
@@ -117,7 +125,7 @@ export default function ResourceCatalog() {
         <span className="resource-category">NOOIR RESOURCE</span>
         <h3>Publisher fonts</h3>
         <p>Published CrossPoint CPFONT v4 assets include NotoSerif and Bitter at sizes 8, 10, 12, 14, 16 and 18. A license-bearing immutable release was byte/CRC checked locally for review; C3 and S3 have not accepted its Nooir compatibility or provenance.</p>
-        <span className="resource-pending">Candidate only · Lexend Deca is required by the approved font direction but absent from this generated release. Keep built-in Noto Serif until compatible replacement packs are accepted.</span>
+        <span className="resource-pending">Candidate only · Lexend Deca source coverage is upright variable weight {lexendDecaCoverage.sourceFace.weightAxis.minimum}–{lexendDecaCoverage.sourceFace.weightAxis.maximum} (default {lexendDecaCoverage.sourceFace.weightAxis.default}; regular {lexendDecaCoverage.sourceFace.namedUprightWeights.regular}, bold {lexendDecaCoverage.sourceFace.namedUprightWeights.bold} axis instances); it has no italic face. No Lexend CPFONT output is included, and no synthetic italics are claimed. Keep built-in Noto Serif until compatible replacement packs are accepted.</span>
       </article>
       <article className="resource-card">
         <span className="resource-category">NOOIR RESOURCE</span>
