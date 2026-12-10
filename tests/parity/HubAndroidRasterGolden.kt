@@ -22,11 +22,13 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.zip.ZipFile
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.json.JSONObject
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
@@ -703,15 +705,29 @@ class HubAndroidRasterGolden {
             Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
                 .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
             val depth = if (case.format == "XTC") 1 else 2
-            val renderOptions = if (case.id == "row-inner-recovery-x4-xtch")
+            val captureRenderedFrame = case.id == "row-inner-recovery-x4-xtch" ||
+                case.id.startsWith("oversized-row-x4-xtch-landscape-")
+            val renderOptions = if (captureRenderedFrame)
                 case.options.copy(epubColor = true) else case.options
-            val pages = AndroidPageSource(RuntimeEnvironment.getApplication())
-                .pages(listOf(uri), case.width, case.height, depth, renderOptions, fixedFramebuffer = true)
-                .toList()
+            val captureGeometry = case.id.startsWith("oversized-row-x4-xtch-landscape-")
+            val diagnosticDirectory = File(output, "${case.id}-diagnostics").apply { mkdirs() }
+            val pageDiagnostic = if (captureGeometry) dev.nooir.mangabridge.PanelDiagnosticArchive(diagnosticDirectory) else null
+            val pages = try {
+                AndroidPageSource(RuntimeEnvironment.getApplication())
+                    .pages(listOf(uri), case.width, case.height, depth, renderOptions,
+                        fixedFramebuffer = true, diagnostics = pageDiagnostic)
+                    .toList()
+            } finally { pageDiagnostic?.close() }
             if (case.id == "row-inner-recovery-x4-xtch") {
                 pages.forEachIndexed { index, page ->
                     val rendered = page.colorPng ?: error("Android did not retain pre-quantization row frame $index")
                     saveOrCompare("hub-android-row-inner-recovery-x4-xtch-rendered-frame-${index}-v1.png", rendered)
+                }
+            }
+            if (case.id.startsWith("oversized-row-x4-xtch-landscape-")) {
+                pages.forEachIndexed { index, page ->
+                    val rendered = page.colorPng ?: error("Android did not retain pre-quantization oversized-row frame $index")
+                    saveOrCompare("hub-android-${case.id}-rendered-frame-${index}-v1.png", rendered)
                 }
             }
             val encoded = pages.mapIndexed { index, page ->
@@ -763,13 +779,21 @@ class HubAndroidRasterGolden {
                     } finally { if (thumb !== decoded) thumb.recycle() }
                 } finally { decoded.recycle() }
             } else "[]"
-            val renderedFrameJson = if (case.id == "row-inner-recovery-x4-xtch") pages.mapIndexed { index, page ->
+            val renderedFrameJson = if (captureRenderedFrame) pages.mapIndexed { index, page ->
                 val rendered = page.colorPng ?: error("Android did not retain pre-quantization row frame $index")
-                val filename = "hub-android-row-inner-recovery-x4-xtch-rendered-frame-${index}-v1.png"
+                val filename = "hub-android-${case.id}-rendered-frame-${index}-v1.png"
                 """{"index":$index,"name":"$filename","sha256":"${sha256(rendered)}"}"""
             }.joinToString(prefix = "[", postfix = "]") else "[]"
+            val renderedGeometryJson = if (captureGeometry) {
+                val diagnosticFile = File(diagnosticDirectory, "panel-diagnostics.zip")
+                ZipFile(diagnosticFile).use { diagnosticZip ->
+                    val page = diagnosticZip.getInputStream(diagnosticZip.getEntry("pages/00001.json"))
+                        .bufferedReader().use { JSONObject(it.readText()) }
+                    """{"sourceRegions":${page.getJSONArray("outputSlicesSource")},"rotated":${page.getJSONArray("outputRotated")}}"""
+                }
+            } else "null"
             val orientationsJson = rowFrameOrientations?.joinToString(prefix = "[", postfix = "]") ?: "[]"
-            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","overlapPercent":${options.overlapPercent},"showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","rowDetectionFallback":$rowDetectionFallback,"sourceFrames":$sourceFrames,"renderedFrameOrientations":$orientationsJson,"renderedFrames":$renderedFrameJson,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
+            """{"id":"${case.id}","source":"${case.source}","device":"${case.device}","format":"${case.format}","width":${case.width},"height":${case.height},"panelMode":"${case.panelMode}","rightToLeft":${options.rightToLeft},"orientation":"${options.orientation}","overlapPercent":${options.overlapPercent},"showFullPageBeforeSplits":${options.showFullPageBeforeSplits},"contextPeekPercent":${options.contextPeekPercent},"enlargeOversizedSplits":${options.enlargeOversizedSplits},"minimumScreenFillPercent":${options.minimumScreenFillPercent},"keepChapterFirstPageWhole":${options.keepChapterFirstPageWhole},"dither":${options.dither},"renderAlgorithm":"${options.renderAlgorithm}","rowDetectionFallback":$rowDetectionFallback,"sourceFrames":$sourceFrames,"renderedFrameOrientations":$orientationsJson,"renderedFrames":$renderedFrameJson,"renderedGeometry":$renderedGeometryJson,"outputPages":[${encoded.joinToString(",")}],"normalizedBookSha256":"${sha256(canonical)}"}"""
         }
         val matrix = """{"hubCommit":"b5edb30235bdf7bb431b03434e708ee856158dbb","cases":[${artifacts.joinToString(",")}]}
 """.trimIndent() + "\n"

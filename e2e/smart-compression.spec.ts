@@ -1458,6 +1458,72 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   }
 });
 
+test("isolates WebKit sampling from Android quantization on oversized row views", async ({ page, browserName }, testInfo) => {
+  await page.goto("/");
+  const matrix = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{ id: string; source: string; width: number; height: number; format: "XTCH"; dither: boolean; renderAlgorithm: string;
+      renderedFrames: Array<{ name: string; sha256: string }>; renderedGeometry: { sourceRegions: number[][]; rotated: boolean[] }; outputPages: Array<{ sha256: string }> }>;
+  };
+  const golden = matrix.cases.find(({ id }) => id === "oversized-row-x4-xtch-landscape-enlarge")!;
+  expect(golden.renderedFrames).toHaveLength(golden.outputPages.length);
+  expect(golden.renderedGeometry.sourceRegions).toHaveLength(golden.outputPages.length);
+  expect(golden.renderedGeometry.rotated).toEqual(golden.outputPages.map(() => true));
+  const source = readFileSync(new URL(`../tests/fixtures/${golden.source}`, import.meta.url));
+  const frames = golden.renderedFrames.map((frame, index) => {
+    const png = readFileSync(new URL(`../tests/fixtures/${frame.name}`, import.meta.url));
+    expect(createHash("sha256").update(png).digest("hex")).toBe(frame.sha256);
+    return { png: png.toString("base64"), region: golden.renderedGeometry.sourceRegions[index]! };
+  });
+  const result = await page.evaluate(async ({ sourceBase64, frames }) => {
+    const bytes = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const sourceBitmap = await createImageBitmap(new Blob([bytes(sourceBase64)], { type: "image/png" }));
+    try {
+      const output = [];
+      for (const frame of frames) {
+        const expectedBitmap = await createImageBitmap(new Blob([bytes(frame.png)], { type: "image/png" }));
+        try {
+          const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
+          const expectedCanvas = new OffscreenCanvas(480, 800), expectedContext = expectedCanvas.getContext("2d", { willReadFrequently: true });
+          if (!context || !expectedContext) throw new Error("Android row compare canvas is unavailable.");
+          expectedContext.drawImage(expectedBitmap, 0, 0);
+          context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
+          context.imageSmoothingEnabled = true; context.imageSmoothingQuality = "low";
+          const [left, top, right, bottom] = frame.region;
+          const viewWidth = 800, viewHeight = 480;
+          const scale = Math.fround(Math.min(Math.fround(viewWidth / (right - left)), Math.fround(viewHeight / (bottom - top))));
+          const drawWidth = Math.max(1, Math.min(viewWidth, Math.trunc(Math.fround((right - left) * scale))));
+          const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
+          const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
+          context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
+          context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
+          context.restore();
+          const actual = context.getImageData(0, 0, 480, 800).data;
+          const expected = expectedContext.getImageData(0, 0, 480, 800).data;
+          let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
+          for (let pixel = 0; pixel < 480 * 800; pixel++) {
+            let pixelDiffers = false;
+            for (let channel = 0; channel < 4; channel++) {
+              const delta = Math.abs(actual[pixel * 4 + channel]! - expected[pixel * 4 + channel]!);
+              if (delta) { differingChannels++; pixelDiffers = true; maxChannelDelta = Math.max(maxChannelDelta, delta); }
+            }
+            if (pixelDiffers) differingPixels++;
+            const offset = pixel * 4;
+            const a = Math.trunc((actual[offset]! * 299 + actual[offset + 1]! * 587 + actual[offset + 2]! * 114) / 1000);
+            const e = Math.trunc((expected[offset]! * 299 + expected[offset + 1]! * 587 + expected[offset + 2]! * 114) / 1000);
+            if (a !== e) grayscalePixels++;
+          }
+          output.push({ region: frame.region, differingChannels, differingPixels, grayscalePixels, maxChannelDelta });
+        } finally { expectedBitmap.close(); }
+      }
+      return output;
+    } finally { sourceBitmap.close(); }
+  }, { sourceBase64: source.toString("base64"), frames });
+  console.info(`Android oversized-row pre-quantization comparison (${browserName}): ${JSON.stringify(result)}`);
+  await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
+  expect(result).toHaveLength(golden.outputPages.length);
+  if (browserName === "chromium") expect(result.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
+});
+
 test("alternate quantizers and page writers match Android from exact X4 Pro Canvas gray pixels", async ({ page }) => {
   await page.goto("/");
   const frame = readFileSync(new URL("../tests/fixtures/hub-android-rendered-line-art-x4-v1.png", import.meta.url)).toString("base64");
