@@ -1500,6 +1500,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const actual = context.getImageData(0, 0, 480, 800).data;
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
           let differingChannels = 0, differingPixels = 0, maxChannelDelta = 0, grayscalePixels = 0;
+          const grayscaleSamples: Array<{ x: number; y: number; actual: number[]; android: number[]; delta: number }> = [];
           for (let pixel = 0; pixel < 480 * 800; pixel++) {
             let pixelDiffers = false;
             for (let channel = 0; channel < 4; channel++) {
@@ -1510,9 +1511,16 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
             const offset = pixel * 4;
             const a = Math.trunc((actual[offset]! * 299 + actual[offset + 1]! * 587 + actual[offset + 2]! * 114) / 1000);
             const e = Math.trunc((expected[offset]! * 299 + expected[offset + 1]! * 587 + expected[offset + 2]! * 114) / 1000);
-            if (a !== e) grayscalePixels++;
+            if (a !== e) {
+              grayscalePixels++;
+              if (grayscaleSamples.length < 32) {
+                grayscaleSamples.push({ x: pixel % 480, y: Math.trunc(pixel / 480),
+                  actual: Array.from(actual.subarray(offset, offset + 4)),
+                  android: Array.from(expected.subarray(offset, offset + 4)), delta: a - e });
+              }
+            }
           }
-          output.push({ region: frame.region, differingChannels, differingPixels, grayscalePixels, maxChannelDelta });
+          output.push({ region: frame.region, differingChannels, differingPixels, grayscalePixels, maxChannelDelta, grayscaleSamples });
         } finally { expectedBitmap.close(); }
       }
       return output;
