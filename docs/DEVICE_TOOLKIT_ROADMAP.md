@@ -70,5 +70,5 @@ Device Toolkit work does not replace these existing website workstreams:
 - [Nooir Tools Hub parity](NOOIR_TOOLS_WEB_EDITION.md): EPUB/CBZ, PDF, compression, settings, raster/writer fixtures, bounded memory and mobile conversion.
 - [Companion transport proposal](DEVICE_COMMUNICATION_CONTRACT_PROPOSAL.md) and [companion research](DEVICE_COMPANION_RESEARCH.md): secure pairing, identity/capabilities, local metadata, Bookshelf, journal, files and settings.
 - PWA/update behavior and Android/iOS browser coverage: private content excluded from caches, local conversion and physical iPhone validation recorded separately.
-- [Resource catalog contract](RESOURCE_CATALOG_CONTRACT.md): catalog stays empty until C3 package/signature/compatibility evidence is accepted.
+- [Resource ownership handoff](RESOURCE_CATALOG_CONTRACT.md): Folio Nooir PR #50 owns the canonical inventory and assets; its current PR remains review-only, so Website downloads are disabled until approved signed catalogs/assets are available.
 - Firmware manual downloads remain separate from this toolkit. Public flashing, production resources and public site deployment stay disabled until their independent gates pass.

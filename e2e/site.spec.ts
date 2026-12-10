@@ -293,10 +293,10 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   }
   await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Resources" }).click();
-  await expect(page.getByText(/Nooir Resources/)).toBeVisible();
-  await expect(page.getByText(/30 generated language packs are in the unsigned development candidate/i)).toBeVisible();
-  await expect(page.getByText(/Nine CPHY packs are in the unsigned development candidate/i)).toBeVisible();
-  await expect(page.getByText(/Candidate compatibility: XTEINK X3 and original X4 · Folio Nooir 1.6.8-dev/i)).toBeVisible();
+  await expect(page.getByText(/Official Folio Nooir resource inventory/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Review PR #50" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/pull/50");
+  await expect(page.getByText(/PR #50 is review-only/i)).toBeVisible();
+  await expect(page.locator(".resource-pack")).toHaveCount(0);
   await page.goto("/");
   await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");

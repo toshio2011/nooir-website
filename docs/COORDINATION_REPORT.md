@@ -54,9 +54,9 @@ Do not treat an OTA application image as a first-install or recovery image.
 
 ## Nooir Resources contract
 
-- The website parser follows C3 `AssetCatalog` v1 fields, limits and revision/hash-derived `.yaml`/`.cphyph` routes. A separate signed website distribution envelope is proposed to bind exact device/firmware eligibility and manual instructions; it is not accepted or implemented.
-- C3's unsigned development candidate contains 30 language packs, nine hyphenation packs and an incomplete offline ZIP. Its declared compatibility is X3 and original X4 on Folio Nooir `1.6.8-dev` only. Production listings and downloads remain empty, and no candidate payloads were copied into the website.
-- Review and acceptance requests are documented at [RESOURCE_CATALOG_CONTRACT.md](RESOURCE_CATALOG_CONTRACT.md) and posted in [Issue #1](https://github.com/toshio2011/nooir-website/issues/1#issuecomment-7411772773) at the user's request. C3 remains the source of truth for package hashes and firmware compatibility. GitHub Pages TLS, cache/MIME behavior and direct-device CORS remain unverified; no install action is enabled.
+- **Superseded by Folio Nooir PR #50 (2026-12-10):** Folio Nooir owns the canonical resource inventory and approved asset distribution; Website consumes that source. PR #50 transfers review candidates only and defines no production catalog, signature or download endpoint.
+- The Website no longer maintains its proposed independent distribution envelope or candidate list. Its UI links to PR #50; development download controls use synthetic fixtures only. Production resources and direct installation remain disabled until Nooir-owned assets/catalog and trust/compatibility acceptance are published.
+- Earlier C3 `AssetCatalog` v1 wire-parser notes and Issue #1 coordination below are historical integration research. No site-hosted catalog, asset mirrors or direct-device CORS endpoint is active.
 
 ## Outstanding blockers and next steps
 
