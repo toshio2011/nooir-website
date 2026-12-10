@@ -1492,10 +1492,58 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          for (const quality of ["low", "medium", "high", "low-staged-rotation"] as const) {
+          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
-            if (quality === "low-staged-rotation") {
+            if (quality === "skia-api35") {
+              // Test-only translation of Android 15's Skia image shader path:
+              // RectToRect scale/translate, inverse-map device pixel centers,
+              // subtract the bilerp half-texel bias in 32.32, quantize to
+              // 16.16, floor the 4-bit weights, clamp to the full bitmap, and
+              // use Skia's single >>8 channel rounding. This deliberately
+              // models the kFast SrcRectConstraint used by Android Bitmap
+              // drawing; it never feeds production conversion.
+              const sourceCanvas = new OffscreenCanvas(sourceBitmap.width, sourceBitmap.height);
+              const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+              if (!sourceContext) throw new Error("API 35 sampler source canvas is unavailable.");
+              sourceContext.drawImage(sourceBitmap, 0, 0);
+              const pixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
+              const output = new Uint8ClampedArray(480 * 800 * 4);
+              for (let i = 0; i < 480 * 800; i++) output.set([255, 255, 255, 255], i * 4);
+              const sx = Math.fround(drawWidth / (right - left)), sy = Math.fround(drawHeight / (bottom - top));
+              const tx = Math.fround(x - Math.fround(left * sx)), ty = Math.fround(y - Math.fround(top * sy));
+              // Inverse of Android's 90-degree canvas transform composed
+              // with Skia's RectToRect source-to-destination matrix.
+              const invScaleX = Math.fround(1 / sx), invScaleY = Math.fround(1 / sy);
+              const invTx = Math.fround(-Math.fround(tx * invScaleX));
+              const invTy = Math.fround(Math.fround(480 - ty) * invScaleY);
+              const fixed16 = (coordinate: number) => Math.floor((Math.trunc(Math.fround(coordinate * 0x1_0000_0000)) - 0x8000_0000) / 0x1_0000);
+              const clamp = (n: number, maximum: number) => Math.max(0, Math.min(maximum, n));
+              for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+                // The transformed destination Rect clips the draw operation;
+                // pixels outside it retain the white clear color.
+                if (px < 480 - (y + drawHeight) || px >= 480 - y || py < x || py >= x + drawWidth) continue;
+                const deviceX = Math.fround(px + 0.5), deviceY = Math.fround(py + 0.5);
+                // inverse matrix [0, 1/sx, -tx/sx; -1/sy, 0, (480-ty)/sy]
+                const sourceX = Math.fround(Math.fround(deviceY * invScaleX) + invTx);
+                const sourceY = Math.fround(Math.fround(-deviceX * invScaleY) + invTy);
+                const fx = fixed16(sourceX), fy = fixed16(sourceY);
+                const x0 = clamp(fx >> 16, sourceBitmap.width - 1), y0 = clamp(fy >> 16, sourceBitmap.height - 1);
+                const x1 = clamp((fx >> 16) + 1, sourceBitmap.width - 1), y1 = clamp((fy >> 16) + 1, sourceBitmap.height - 1);
+                const wx = (fx >> 12) & 15, wy = (fy >> 12) & 15, cross = wx * wy;
+                const weights = [256 - 16 * wx - 16 * wy + cross, 16 * wx - cross, 16 * wy - cross, cross];
+                const sourceOffsets = [(y0 * sourceBitmap.width + x0) * 4, (y0 * sourceBitmap.width + x1) * 4,
+                  (y1 * sourceBitmap.width + x0) * 4, (y1 * sourceBitmap.width + x1) * 4];
+                const target = (py * 480 + px) * 4;
+                for (let channel = 0; channel < 3; channel++) {
+                  let sum = 0;
+                  for (let tap = 0; tap < 4; tap++) sum += pixels[sourceOffsets[tap]! + channel]! * weights[tap]!;
+                  output[target + channel] = sum >> 8;
+                }
+                output[target + 3] = 255;
+              }
+              context.putImageData(new ImageData(output, 480, 800), 0, 0);
+            } else if (quality === "low-staged-rotation") {
               const scaledCanvas = new OffscreenCanvas(viewWidth, viewHeight);
               const scaledContext = scaledCanvas.getContext("2d", { willReadFrequently: true });
               if (!scaledContext) throw new Error("Unrotated Android row sampling canvas is unavailable.");
@@ -1553,7 +1601,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
   console.info(`Android oversized-row sampling matrix (${browserName}): ${JSON.stringify(summaries)}`);
   console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length * 4);
+  expect(result).toHaveLength(golden.outputPages.length * 5);
   if (browserName === "chromium") {
     const low = result.filter((frame) => frame.quality === "low");
     expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
