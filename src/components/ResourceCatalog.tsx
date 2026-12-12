@@ -1,12 +1,10 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
 import { deviceProfiles } from "../deviceCatalog";
-import { entriesForWebsiteProfile, folioProfileForWebsiteDevice, groupFontFamilies, loadWebsiteCatalogFeed, type WebsiteCatalogFeed } from "../resources/catalogFeed";
+import { entriesForWebsiteProfile, folioProfileForWebsiteDevice, folioResourceContractUrl, folioReviewInventoryPageUrl, groupFontFamilies, loadWebsiteCatalogFeed, type WebsiteCatalogFeed } from "../resources/catalogFeed";
 
 const DevelopmentResourceFixtures = import.meta.env.DEV
   ? lazy(() => import("./DevelopmentResourceFixtures"))
   : null;
-
-const FOLIO_RESOURCE_REVIEW_URL = "https://github.com/toshio2011/folio-nooir/pull/50";
 
 export default function ResourceCatalog() {
   const [selectedDevice, setSelectedDevice] = useState(deviceProfiles[0]!.id);
@@ -27,13 +25,14 @@ export default function ResourceCatalog() {
   return <div className="resource-catalog" aria-live="polite">
     <div className="resource-catalog-meta">
       <span>Official Folio Nooir resource catalog</span>
-      <a href={FOLIO_RESOURCE_REVIEW_URL} target="_blank" rel="noreferrer">Review PR #50</a>
+      <a href={folioResourceContractUrl} target="_blank" rel="noreferrer">Catalog contract</a>
+      <a href={folioReviewInventoryPageUrl} target="_blank" rel="noreferrer">Pinned review inventory</a>
     </div>
     <article className="resource-card">
       <span className="resource-category">NOOIR RESOURCES</span>
       <h3>{isReviewOnly ? "Official packages" : "Folio catalog"}</h3>
       <p>Folio Nooir owns the authoritative resource catalog, compatibility metadata and approved download assets. This view consumes that catalog and keeps manual file handoff separate from direct device installation.</p>
-      <span className="resource-pending">{isReviewOnly ? "PR #50 is review-only. No production catalog or approved download endpoint is available; resource downloads and direct device installation remain disabled." : `Approved Folio catalog revision ${catalog.revision}. Manual downloads follow the catalog's accepted trust policy; direct device installation remains disabled.`}</span>
+      <span className="resource-pending">{isReviewOnly ? "Folio stable and RC catalogs are unpopulated. The pinned inventory is review-only; resource downloads and direct device installation remain disabled." : `Approved Folio catalog revision ${catalog.revision}. Manual downloads follow the catalog's accepted trust policy; direct device installation remains disabled.`}</span>
     </article>
     <section className="resource-review" aria-labelledby="resource-review-title">
       <div className="resource-review-heading">

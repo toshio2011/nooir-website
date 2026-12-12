@@ -40,7 +40,7 @@ describe("Folio review resource inventory", () => {
       return new Response(JSON.stringify(inventory), { status: 200 });
     };
     const loaded = await loadReviewInventory(fetcher as typeof fetch);
-    expect(requested).toContain("/5c088a759a51152e30c83a3867ce97dc0eb3f333/");
+    expect(requested).toContain("/a8f0123ce6d9858a5cff071d604407d35c434b36/");
     expect(loaded.entries).toHaveLength(1);
     expect(loaded.sourceState).toBe("network");
   });

@@ -1,6 +1,6 @@
 export const folioReviewInventoryUrl =
-  "https://raw.githubusercontent.com/toshio2011/folio-nooir/5c088a759a51152e30c83a3867ce97dc0eb3f333/resources/catalogs/review/inventory.json";
-export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:5c088a759a51152e30c83a3867ce97dc0eb3f333";
+  "https://raw.githubusercontent.com/toshio2011/folio-nooir/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json";
+export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:a8f0123ce6d9858a5cff071d604407d35c434b36";
 
 export type ReviewResource = {
   kind: string;

@@ -313,8 +313,9 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Resources" }).click();
   await expect(page.getByText(/Official Folio Nooir resource catalog/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Review PR #50" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/pull/50");
-  await expect(page.getByText(/PR #50 is review-only/i)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Catalog contract" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/README.md");
+  await expect(page.getByRole("link", { name: "Pinned review inventory" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json");
+  await expect(page.getByText(/Folio stable and RC catalogs are unpopulated/i)).toBeVisible();
   await expect(page.locator(".resource-pack")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry matches the x3 candidate hint.");
   await expect(page.getByText("languages/fr.yaml")).toBeVisible();
