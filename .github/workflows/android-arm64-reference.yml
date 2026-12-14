@@ -33,6 +33,7 @@ jobs:
   api35-raster:
     strategy:
       fail-fast: false
+      max-parallel: 1
       matrix:
         include:
           - runner: ubuntu-24.04
@@ -71,11 +72,13 @@ jobs:
         run: |
           echo "workspace=$GITHUB_WORKSPACE arch=$(uname -m)"
           find "$GITHUB_WORKSPACE/tests/android-raster/target/generated" -type f -printf '%P %s bytes\n' 2>/dev/null | head -100 || true
+          mkdir -p "$RUNNER_TEMP/android-api35-evidence"
+          cp -a "$GITHUB_WORKSPACE/tests/android-raster/target/generated/." "$RUNNER_TEMP/android-api35-evidence/" 2>/dev/null || true
       - name: Archive ARM64 reference evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-api35-raster-${{ matrix.arch }}-${{ github.sha }}
-          path: ${{ github.workspace }}/tests/android-raster/target/generated/
+          path: ${{ runner.temp }}/android-api35-evidence/
           if-no-files-found: warn
           retention-days: 30

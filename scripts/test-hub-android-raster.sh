@@ -45,6 +45,10 @@ from xml.sax.saxutils import escape
 path = sys.argv[1]
 proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
 proxy_xml = ""
+mirror_xml = (
+    "<mirrors><mirror><id>central-repo1</id><mirrorOf>central</mirrorOf>"
+    "<url>https://repo1.maven.org/maven2/</url></mirror></mirrors>"
+)
 if proxy:
     parsed = urllib.parse.urlsplit(proxy)
     if not parsed.scheme or not parsed.hostname or not parsed.port:
@@ -59,7 +63,7 @@ if proxy:
         "</proxy></proxies>"
     )
 with open(path, "w", encoding="utf-8") as target:
-    target.write("<settings xmlns=\"http://maven.apache.org/SETTINGS/1.2.0\">" + proxy_xml + "</settings>\n")
+    target.write("<settings xmlns=\"http://maven.apache.org/SETTINGS/1.2.0\">" + proxy_xml + mirror_xml + "</settings>\n")
 PY
 
 MAVEN_USER_HOME="$work/maven-home" "$wrapper" \
