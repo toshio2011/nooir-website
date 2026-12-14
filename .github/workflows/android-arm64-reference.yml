@@ -1,0 +1,68 @@
+name: Android API 35 ARM64 raster reference
+
+on:
+  push:
+    branches: [main, codex/nooir-tools-parity]
+    paths:
+      - "src/**"
+      - "tests/fixtures/**"
+      - "tests/parity/HubAndroidRasterGolden.kt"
+      - "tests/parity/HubAndroidCompressionGolden.kt"
+      - "tests/android-raster/**"
+      - "scripts/test-hub-android-raster.sh"
+      - ".github/workflows/android-arm64-reference.yml"
+  pull_request:
+    paths:
+      - "src/**"
+      - "tests/fixtures/**"
+      - "tests/parity/HubAndroidRasterGolden.kt"
+      - "tests/parity/HubAndroidCompressionGolden.kt"
+      - "tests/android-raster/**"
+      - "scripts/test-hub-android-raster.sh"
+      - ".github/workflows/android-arm64-reference.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-arm64-reference-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api35-raster:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    env:
+      NOOIR_HUB_SOURCE_ROOT: ${{ github.workspace }}/hub-reference
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: toshio2011/folio-nooir
+          ref: b5edb30235bdf7bb431b03434e708ee856158dbb
+          path: hub-reference
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install pinned Kotlin compiler
+        run: |
+          mkdir -p /tmp/nooir-toolchain
+          curl --fail --location --retry 3 \
+            https://github.com/JetBrains/kotlin/releases/download/v2.2.20/kotlin-compiler-2.2.20.zip \
+            --output /tmp/nooir-toolchain/kotlin-compiler.zip
+          unzip -q /tmp/nooir-toolchain/kotlin-compiler.zip -d /tmp/nooir-toolchain
+          echo "runner_arch=$(uname -m)"
+          java -version
+          /tmp/nooir-toolchain/kotlinc/bin/kotlinc -version
+      - name: Run pinned Android API 35 raster and compression goldens
+        run: bash scripts/test-hub-android-raster.sh
+      - name: Archive ARM64 reference evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-api35-arm64-raster-${{ github.sha }}
+          path: tests/android-raster/target/generated/
+          if-no-files-found: warn
+          retention-days: 30
