@@ -33,11 +33,13 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 
 /** Executes the pinned Android adapter with Robolectric's native Android Bitmap/Canvas runtime. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [35], manifest = Config.NONE)
 class HubAndroidRasterGolden {
     private val websiteRoot = File(System.getProperty("nooir.website.root", "..")).canonicalFile

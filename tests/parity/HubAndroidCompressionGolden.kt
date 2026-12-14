@@ -26,11 +26,13 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 
 /** Synthetic Android PNG/JPEG candidate matrix from the pinned Hub SmartArchiveEncoder. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
+@ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [35], manifest = Config.NONE)
 class HubAndroidCompressionGolden {
     private val websiteRoot = File(System.getProperty("nooir.website.root", "..")).canonicalFile
