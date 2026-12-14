@@ -31,7 +31,15 @@ concurrency:
 
 jobs:
   api35-raster:
-    runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     env:
       NOOIR_HUB_SOURCE_ROOT: ${{ github.workspace }}/hub-reference
@@ -58,11 +66,16 @@ jobs:
           /tmp/nooir-toolchain/kotlinc/bin/kotlinc -version
       - name: Run pinned Android API 35 raster and compression goldens
         run: bash scripts/test-hub-android-raster.sh
+      - name: List generated Android evidence
+        if: always()
+        run: |
+          echo "workspace=$GITHUB_WORKSPACE arch=$(uname -m)"
+          find "$GITHUB_WORKSPACE/tests/android-raster/target/generated" -type f -printf '%P %s bytes\n' 2>/dev/null | head -100 || true
       - name: Archive ARM64 reference evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: android-api35-arm64-raster-${{ github.sha }}
-          path: tests/android-raster/target/generated/
+          name: android-api35-raster-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ github.workspace }}/tests/android-raster/target/generated/
           if-no-files-found: warn
           retention-days: 30
