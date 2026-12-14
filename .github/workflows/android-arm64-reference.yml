@@ -72,13 +72,14 @@ jobs:
         run: |
           echo "workspace=$GITHUB_WORKSPACE arch=$(uname -m)"
           find "$GITHUB_WORKSPACE/tests/android-raster/target/generated" -type f -printf '%P %s bytes\n' 2>/dev/null | head -100 || true
-          mkdir -p "$RUNNER_TEMP/android-api35-evidence"
-          cp -a "$GITHUB_WORKSPACE/tests/android-raster/target/generated/." "$RUNNER_TEMP/android-api35-evidence/" 2>/dev/null || true
+          mkdir -p "$GITHUB_WORKSPACE/android-api35-evidence"
+          cp -a "$GITHUB_WORKSPACE/tests/android-raster/target/generated/." "$GITHUB_WORKSPACE/android-api35-evidence/" 2>/dev/null || true
+          find "$GITHUB_WORKSPACE/android-api35-evidence" -type f -printf '%P %s bytes\n' 2>/dev/null | head -100 || true
       - name: Archive ARM64 reference evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: android-api35-raster-${{ matrix.arch }}-${{ github.sha }}
-          path: ${{ runner.temp }}/android-api35-evidence/
+          path: android-api35-evidence/
           if-no-files-found: warn
           retention-days: 30

@@ -47,7 +47,7 @@ proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.env
 proxy_xml = ""
 mirror_xml = (
     "<mirrors><mirror><id>central-repo1</id><mirrorOf>central</mirrorOf>"
-    "<url>https://repo1.maven.org/maven2/</url></mirror></mirrors>"
+    "<url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors>"
 )
 if proxy:
     parsed = urllib.parse.urlsplit(proxy)
