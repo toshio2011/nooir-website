@@ -1,0 +1,33 @@
+{
+  "format": "nooir-android-raster-arch-deltas-v1",
+  "hubCommit": "b5edb30235bdf7bb431b03434e708ee856158dbb",
+  "androidApi": 35,
+  "androidAll": "15-robolectric-14663667-2",
+  "robolectric": "4.18.1",
+  "graphicsMode": "NATIVE",
+  "runtime": "Java 21",
+  "architecture": "aarch64",
+  "runner": "ubuntu-24.04-arm",
+  "runId": 49421353303,
+  "referenceArtifactSha256": {
+    "hub-android-inner-recovery-rendered-frame-2-v1.png": "8d743884c25dfc6fca550ece287c08fee79b5bb98ac2aa2a727c260367a5b102",
+    "hub-android-page-levels-line-art-480x800-landscape-v1.bin": "52e07f0ff221bd6f970bb3f6d23b66ca4f7bbdd714cb67b5591c2e7c65766d69",
+    "hub-android-page-levels-line-art-528x792-landscape-v1.bin": "622ec7b575e172c2b6b63103b583a9f0601c1233506fc157494ba51eda5a52d6",
+    "hub-android-panel-book-xtch-x4-v1.bin": "e34950fc8804074d9b2c835d81470cbe40af73c71f8d484ca3360eb632c4d3bc",
+    "hub-android-row-inner-recovery-x4-xtch-rendered-frame-1-v1.png": "5ce64986a8995708eedfcfe183a33362fc046485ab7e616a30eb0e252e2842fa"
+  },
+  "comparison": {
+    "commonOutputFiles": 59,
+    "changedOutputFiles": 5,
+    "decodedSourceRgbaHashesMatch": true,
+    "landscape528ChangedPixels": 112684,
+    "landscape528MaxGrayDelta": 1,
+    "landscape480ChangedPixels": 114835,
+    "landscape480MaxGrayDelta": 1,
+    "panelBookChangedBytes": 2942,
+    "innerRecoveryFrame2ChangedPixels": 24832,
+    "innerRecoveryFrame2MaxChannelDelta": 8,
+    "rowRecoveryFrame1ChangedPixels": 22328,
+    "rowRecoveryFrame1MaxChannelDelta": 12
+  }
+}

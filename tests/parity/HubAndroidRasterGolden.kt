@@ -837,7 +837,9 @@ class HubAndroidRasterGolden {
 
     private fun saveOrCompare(filename: String, actual: ByteArray) {
         File(output, filename).writeBytes(actual)
-        val expected = File(fixtures, filename)
+        val arm64Expected = File(File(fixtures, "hub-android-arm64-v1"), filename)
+        val isArm64 = System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")
+        val expected = if (isArm64 && arm64Expected.isFile) arm64Expected else File(fixtures, filename)
         if (updateGoldens) expected.writeBytes(actual)
         else assertArrayEquals("Android reference golden differs: $filename", expected.readBytes(), actual)
     }

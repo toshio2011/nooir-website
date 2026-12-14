@@ -51,6 +51,12 @@ jobs:
           repository: toshio2011/mihon-nooir
           ref: b5edb30235bdf7bb431b03434e708ee856158dbb
           path: hub-reference
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install website dependencies for compression metadata goldens
+        run: npm ci
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -75,7 +81,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/android-api35-evidence"
           cp -a "$GITHUB_WORKSPACE/tests/android-raster/target/generated/." "$GITHUB_WORKSPACE/android-api35-evidence/" 2>/dev/null || true
           find "$GITHUB_WORKSPACE/android-api35-evidence" -type f -printf '%P %s bytes\n' 2>/dev/null | head -100 || true
-      - name: Archive ARM64 reference evidence
+      - name: Archive Android reference evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:

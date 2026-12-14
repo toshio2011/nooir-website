@@ -46,7 +46,7 @@ path = sys.argv[1]
 proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("https_proxy") or os.environ.get("HTTP_PROXY") or os.environ.get("http_proxy")
 proxy_xml = ""
 mirror_xml = (
-    "<mirrors><mirror><id>central-repo1</id><mirrorOf>central</mirrorOf>"
+    "<mirrors><mirror><id>central-google-mirror</id><mirrorOf>central</mirrorOf>"
     "<url>https://maven-central.storage-download.googleapis.com/maven2/</url></mirror></mirrors>"
 )
 if proxy:
