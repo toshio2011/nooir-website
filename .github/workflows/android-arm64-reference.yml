@@ -39,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
         with:
-          repository: toshio2011/folio-nooir
+          repository: toshio2011/mihon-nooir
           ref: b5edb30235bdf7bb431b03434e708ee856158dbb
           path: hub-reference
       - uses: actions/setup-java@v4
