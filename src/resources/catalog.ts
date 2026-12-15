@@ -62,7 +62,7 @@ function entryAssetPath(revision: string, kind: ResourceKind, sha256: string): s
 export function parseResourceCatalog(value: unknown, options: CatalogOptions): ResourceCatalog {
   const path = catalogRelativePath(options);
   const root = new URL(options.resourcesRoot);
-  if (!root.pathname.endsWith("/resources/")) throw new Error("Nooir resources root is invalid.");
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) throw new Error("Nooir resources root is invalid.");
   if (!isRecord(value)) throw new Error("C3 resource catalog must be a JSON object.");
   const requiredRoot = ["schema", "kind", "channel", "revision", "format", "requires", "notices", "sources", "entries"];
   const allowedRoot = new Set([...requiredRoot, "source", "keyset"]);
@@ -121,10 +121,13 @@ export function parseResourceCatalog(value: unknown, options: CatalogOptions): R
 }
 
 export async function loadResourceCatalog(options: CatalogOptions, fetcher: typeof fetch = fetch): Promise<ResourceCatalog | null> {
-  const base = new URL(import.meta.env.BASE_URL, globalThis.location?.origin ?? "https://nooir.invalid");
-  const root = new URL("resources/", base);
+  const root = new URL(options.resourcesRoot);
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) {
+    throw new Error("C3 resource catalog root must be a clean HTTPS canonical resources path.");
+  }
   const url = new URL(catalogRelativePath(options), root);
-  const response = await fetcher(url, { credentials: "omit", cache: "no-cache" });
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) throw new Error("C3 catalog path escaped the configured canonical resource root.");
+  const response = await fetcher(url, { credentials: "omit", cache: "no-cache", redirect: "error", referrerPolicy: "no-referrer" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`C3 resource catalog request failed (${response.status}).`);
   const text = await readBoundedUtf8(response, 8192, "C3 resource catalog");
@@ -139,6 +142,9 @@ export async function loadResourceCatalog(options: CatalogOptions, fetcher: type
 
 export function resourceAssetUrl(resource: ResourceEntry, resourcesRoot: string): string {
   const root = new URL(resourcesRoot);
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) {
+    throw new Error("Nooir resources root is invalid.");
+  }
   const asset = new URL(resource.assetPath, root);
   if (asset.origin !== root.origin || !asset.pathname.startsWith(new URL("snapshots/", root).pathname) || asset.search || asset.hash) {
     throw new Error("C3 resource asset URL must remain under the same-origin immutable snapshot path.");
