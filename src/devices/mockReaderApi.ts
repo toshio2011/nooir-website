@@ -739,6 +739,15 @@ export class MockReaderApi {
     return new Blob([JSON.stringify({ source: "synthetic-demo", generatedAt: new Date().toISOString(), books: this.state.books, days: this.state.days, clips: this.state.clips, todos: this.state.todos }, null, 2)], { type: "application/json" });
   }
 
+  exportUnreadableLocalSnapshot(): Blob {
+    if (!this.invalidLocalSnapshot || !this.storage) throw new Error("There is no unreadable local snapshot to recover.");
+    let source: string | null;
+    try { source = this.storage.getItem(MOCK_READER_STORAGE_KEY); }
+    catch { throw new Error("The browser could not read the original local snapshot for download."); }
+    if (source === null) throw new Error("The original local snapshot is no longer available in browser storage.");
+    return new Blob([source], { type: "application/json" });
+  }
+
   clearLocalData(): void {
     try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); }
     catch { throw new Error("The browser could not clear this mock reader data locally."); }

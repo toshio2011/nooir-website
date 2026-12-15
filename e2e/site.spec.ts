@@ -2031,6 +2031,14 @@ test("invalid saved demo state is reported and not overwritten by simulated edit
   await editor.getByRole("button", { name: "Save reader metadata" }).click();
   await expect(shelf.getByRole("status")).toContainText("paused to preserve it");
   expect(await page.evaluate(() => localStorage.getItem("nooir-reader-companion-demo-v2"))).toBe(damaged);
+  await page.getByRole("tab", { name: "Settings" }).click();
+  const settings = page.getByRole("region", { name: "Simulated reader settings" });
+  const recoveryDownload = page.waitForEvent("download");
+  await settings.getByRole("button", { name: "Download unreadable local data" }).click();
+  const downloaded = await recoveryDownload;
+  expect(downloaded.suggestedFilename()).toBe("nooir-local-state-recovery.json");
+  expect(await readFile(await downloaded.path(), "utf8")).toBe(damaged);
+  expect(await page.evaluate(() => localStorage.getItem("nooir-reader-companion-demo-v2"))).toBe(damaged);
 });
 
 test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
