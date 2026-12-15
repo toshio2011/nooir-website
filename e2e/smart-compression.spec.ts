@@ -1492,7 +1492,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline", "skia-api35-rasterpipeline-separate"] as const) {
+          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline", "skia-api35-rasterpipeline-separate", "skia-api35-rasterpipeline-fixed-highp"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
             let pipelineValues: Float32Array | undefined;
@@ -1528,22 +1528,53 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
                 const y0 = clamp(Math.floor(sourceY - 0.5), sourceBitmap.height - 1), y1 = clamp(y0 + 1, sourceBitmap.height - 1);
                 const fx = f(frac(f(sourceX + 0.5))), fy = f(frac(f(sourceY + 0.5)));
                 const at = (py * 480 + px) * 4;
-                for (let channel = 0; channel < 3; channel++) {
-                  let value = f(0);
-                  for (const [tapY, sy] of [[y0, f(1 - fy)], [y1, fy]] as const) {
-                    for (const [tapX, sx] of [[x0, f(1 - fx)], [x1, fx]] as const) {
-                      const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! * f(1 / 255));
-                      const area = f(sx * sy);
-                      // Compare ARM64's possible FMA contraction against
-                      // separately rounded float multiply/add, as the pinned
-                      // C++ stage writes `sum += color * area` without an
-                      // explicit fma intrinsic.
-                      const product = f(color * area);
-                      value = f(value + (quality.endsWith("-separate") ? product : color * area));
-                    }
+                if (quality.endsWith("-fixed-highp")) {
+                  // Source-faithful Android 15 SkRasterPipeline highp path:
+                  // quantize coordinates to 16.16, derive Q15 interpolation
+                  // weights, then apply its rounded horizontal and vertical
+                  // constrained-add stages. This is diagnostic only.
+                  const qx = Math.floor(f(f(65536 * sourceX) + 0.5)) - 32768;
+                  const qy = Math.floor(f(f(65536 * sourceY) + 0.5)) - 32768;
+                  const ix = qx >> 16, iy = qy >> 16;
+                  const txRaw = (qx ^ 0x8000) & 0xffff, tyRaw = (qy ^ 0x8000) & 0xffff;
+                  const tx = (txRaw << 16) >> 16, ty = (tyRaw << 16) >> 16;
+                  const leftX = clamp(ix, sourceBitmap.width - 1), rightX = clamp(ix + 1, sourceBitmap.width - 1);
+                  const topY = clamp(iy, sourceBitmap.height - 1), bottomY = clamp(iy + 1, sourceBitmap.height - 1);
+                  const scaledMult = (a: number, b: number) => (a * b + (1 << 14)) >> 15;
+                  const lerpX = (left: number, right: number) => {
+                    const width = (right - left) << 7;
+                    const middle = ((right + left) << 7) & 0xffff;
+                    const product = scaledMult(tx, width);
+                    return (((middle + (product & 0xffff) + 1) & 0xffff) >>> 1);
+                  };
+                  const lerpY = (top: number, bottom: number) => {
+                    const width = bottom - top;
+                    const middle = (bottom + top) & 0xffff;
+                    const product = scaledMult(ty, width);
+                    return (((middle + (product & 0xffff) + 0x80) & 0xffff) >>> 8);
+                  };
+                  for (let channel = 0; channel < 3; channel++) {
+                    const a = pixels[(topY * sourceBitmap.width + leftX) * 4 + channel]!;
+                    const b = pixels[(topY * sourceBitmap.width + rightX) * 4 + channel]!;
+                    const c = pixels[(bottomY * sourceBitmap.width + leftX) * 4 + channel]!;
+                    const d = pixels[(bottomY * sourceBitmap.width + rightX) * 4 + channel]!;
+                    output[at + channel] = lerpY(lerpX(a, b), lerpX(c, d));
                   }
-                  if (channel === 0) pipelineValues[py * 480 + px] = f(value * 255);
-                  output[at + channel] = Math.max(0, Math.min(255, Math.round(f(value * 255))));
+                  pipelineValues[py * 480 + px] = output[at]!;
+                } else {
+                  for (let channel = 0; channel < 3; channel++) {
+                    let value = f(0);
+                    for (const [tapY, sy] of [[y0, f(1 - fy)], [y1, fy]] as const) {
+                      for (const [tapX, sx] of [[x0, f(1 - fx)], [x1, fx]] as const) {
+                        const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! * f(1 / 255));
+                        const area = f(sx * sy);
+                        const product = f(color * area);
+                        value = f(value + (quality.endsWith("-separate") ? product : color * area));
+                      }
+                    }
+                    if (channel === 0) pipelineValues[py * 480 + px] = f(value * 255);
+                    output[at + channel] = Math.max(0, Math.min(255, Math.round(f(value * 255))));
+                  }
                 }
                 output[at + 3] = 255;
               }
@@ -1610,7 +1641,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
   console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
   console.info(`Android API 35 RasterPipeline sample points (${browserName}): ${JSON.stringify(rasterPipelineSamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length * 6);
+  expect(result).toHaveLength(golden.outputPages.length * 7);
   if (browserName === "chromium") {
     const low = result.filter((frame) => frame.quality === "low");
     expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);
