@@ -34,7 +34,8 @@
     "measure:conversion-memory:compression": "NOOIR_MEMORY_MODE=compression node scripts/measure-conversion-memory.mjs",
     "measure:conversion-memory:mobile-compression": "NOOIR_MEMORY_MODE=mobile-compression node scripts/measure-conversion-memory.mjs",
     "measure:conversion-memory:mobile-compression-cancel": "NOOIR_MEMORY_MODE=mobile-compression-cancel node scripts/measure-conversion-memory.mjs",
-    "measure:conversion-memory:cancel": "NOOIR_MEMORY_MODE=mobile-cancel node scripts/measure-conversion-memory.mjs"
+    "measure:conversion-memory:cancel": "NOOIR_MEMORY_MODE=mobile-cancel node scripts/measure-conversion-memory.mjs",
+    "dev:relay": "node scripts/start-dev-relay.mjs"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",

@@ -1,0 +1,106 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createServer, request as httpsRequest, type Server } from "node:https";
+import { generateKeyPairSync, createHash, sign } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { canonicalJson } from "./canonicalJson";
+import { createDevRelayMiddleware } from "./devRelayFixture";
+import { SYNC_SCHEMA } from "./syncProtocol";
+import type { DeviceIdentity } from "./sessionProtocol";
+
+const identity: DeviceIdentity = { deviceId: "sim-x4-fixture", family: "folio-nooir", model: "x4-simulator", boardRevision: "test", firmwareVersion: "1.6.8-dev", buildId: "test-run" };
+const capabilities = [{ name: "sync.push", version: 1 }, { name: "device.read", version: 1 }];
+let dir = "", server: Server, port = 0, origin = "", ca = Buffer.alloc(0);
+let devicePrivateKey: ReturnType<typeof generateKeyPairSync>["privateKey"], devicePublicKey = "", storePath = "";
+
+function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST") {
+  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {
+    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    const req = httpsRequest({
+      hostname: "127.0.0.1", servername: "localhost", port, path: `/api/dev/v1${path}`, method, ca,
+      headers: { host: `localhost:${port}`, origin: requestOrigin, ...(payload ? { "content-type": "application/json", "content-length": payload.length } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    }, (res) => {
+      const chunks: Buffer[] = []; res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
+      res.on("end", () => { let body: any; try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { body = undefined; } resolve({ status: res.statusCode ?? 0, headers: res.headers, body }); });
+    });
+    req.on("error", reject); if (payload) req.write(payload); req.end();
+  });
+}
+
+async function startRelay(beforePersist?: () => void) {
+  const reservation = createServer();
+  await new Promise<void>((resolve, reject) => { reservation.once("error", reject); reservation.listen(0, "127.0.0.1", resolve); });
+  port = (reservation.address() as { port: number }).port;
+  await new Promise<void>((resolve) => reservation.close(() => resolve()));
+  origin = `https://localhost:${port}`;
+  const middleware = createDevRelayMiddleware({ expectedOrigin: origin, storagePath: storePath, devices: { [identity.deviceId]: { identity, publicKeyPem: devicePublicKey, capabilities } }, ...(beforePersist ? { beforePersist } : {}) });
+  server = createServer({ key: await readFile(join(dir, "server-key.pem")), cert: await readFile(join(dir, "server-cert.pem")) }, (req, res) => { void middleware(req, res); });
+  await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
+}
+async function stopRelay() { await new Promise<void>((resolve) => server.close(() => resolve())); }
+async function pair() {
+  const challengeResponse = await request("/pair/challenges", {});
+  expect(challengeResponse.status).toBe(200);
+  const challenge = challengeResponse.body;
+  const keyId = createHash("sha256").update(Buffer.from(devicePublicKey.replace(/-----[^-]+-----|\s/g, ""), "base64")).digest("hex");
+  const proof = canonicalJson({ schema: "nooir-pairing-proof/1", challengeId: challenge.challengeId, nonce: challenge.nonce, origin, identity, keyId });
+  const signature = sign("sha256", Buffer.from(proof), devicePrivateKey).toString("base64url");
+  const session = await request("/pair/sessions", { challengeId: challenge.challengeId, deviceId: identity.deviceId, origin, identity, keyId, signature });
+  expect(session.status).toBe(201);
+  expect(session.body.schema).toBe("nooir-device-session/1");
+  return String(session.headers.authorization).replace(/^Bearer /, "");
+}
+function syncRequest(requestId: string, baseRevision: string | null) {
+  return { schema: SYNC_SCHEMA, clientId: "browser-fixture", deviceId: identity.deviceId, requestId, cursor: null, changes: [{ changeId: `change-${requestId}`, kind: "annotation", entityId: "book-1:note-1", baseRevision, changedAt: "2026-12-15T00:00:00.000Z", payload: { text: "synthetic note" } }] };
+}
+
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "nooir-relay-test-")); storePath = join(dir, "state.json");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", join(dir, "ca-key.pem"), "-out", join(dir, "ca.pem"), "-subj", "/CN=Nooir Ephemeral Test CA", "-days", "1", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-new", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", join(dir, "server-key.pem"), "-out", join(dir, "server.csr"), "-subj", "/CN=localhost"], { stdio: "ignore" });
+  await writeFile(join(dir, "server.ext"), `[server]\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nsubjectAltName=DNS:localhost,IP:127.0.0.1\n`);
+  execFileSync("openssl", ["x509", "-req", "-in", join(dir, "server.csr"), "-CA", join(dir, "ca.pem"), "-CAkey", join(dir, "ca-key.pem"), "-CAcreateserial", "-out", join(dir, "server-cert.pem"), "-days", "1", "-extfile", join(dir, "server.ext"), "-extensions", "server"], { stdio: "ignore" });
+  ca = await readFile(join(dir, "ca.pem"));
+  const pairKeys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  devicePrivateKey = pairKeys.privateKey; devicePublicKey = pairKeys.publicKey.export({ type: "spki", format: "pem" }).toString();
+  await startRelay();
+}, 30000);
+
+afterAll(async () => { if (server?.listening) await stopRelay(); if (dir) await rm(dir, { recursive: true, force: true }); });
+
+describe("authenticated loopback relay fixture", () => {
+  it("requires the exact website origin and signed one-use device proof; sessions can be revoked", async () => {
+    expect((await request("/pair/challenges", {}, undefined, "https://attacker.invalid")).status).toBe(403);
+    const token = await pair();
+    expect((await request("/device", undefined, token)).body.identity).toEqual(identity);
+    expect((await request("/session/revoke", {}, token, origin, "POST")).body.revoked).toBe(true);
+    expect((await request("/device", undefined, token)).status).toBe(401);
+  });
+
+  it("persists revisions and idempotency receipts across restart and reports conflicts without overwriting", async () => {
+    const token = await pair(), first = syncRequest("request-1", null);
+    const accepted = await request("/sync/changes", first, token);
+    expect(accepted.body.acceptedChangeIds).toEqual(["change-request-1"]);
+    const replay = await request("/sync/changes", first, token);
+    expect(replay.headers["x-nooir-replayed"]).toBe("true"); expect(replay.body).toEqual(accepted.body);
+    expect((await request("/sync/changes", syncRequest("request-1", "different"), token)).status).toBe(409);
+    const conflict = await request("/sync/changes", syncRequest("request-2", null), token);
+    expect(conflict.body.conflicts[0]).toMatchObject({ serverRevision: "r1", serverPayload: { text: "synthetic note" } });
+
+    await stopRelay(); await startRelay();
+    const afterRestart = await pair();
+    expect((await request("/sync/changes", first, afterRestart)).headers["x-nooir-replayed"]).toBe("true");
+    expect((await request("/sync/changes", syncRequest("request-3", "r1"), afterRestart)).body.acceptedChangeIds).toEqual(["change-request-3"]);
+  });
+
+  it("does not commit a failed persistence write and accepts a safe retry", async () => {
+    await stopRelay(); await startRelay(() => { throw new Error("synthetic interrupted commit"); });
+    const token = await pair(), candidate = syncRequest("request-failure", null);
+    expect((await request("/sync/changes", candidate, token)).status).toBe(503);
+    await stopRelay(); await startRelay();
+    expect((await request("/sync/changes", candidate, await pair())).body.acceptedChangeIds).toEqual(["change-request-failure"]);
+  });
+});
+
