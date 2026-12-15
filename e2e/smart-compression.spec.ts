@@ -1596,7 +1596,8 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
               context.putImageData(new ImageData(rotated, 480, 800), 0, 0);
             } else {
               context.fillStyle = "white"; context.fillRect(0, 0, 480, 800);
-              context.imageSmoothingEnabled = true; context.imageSmoothingQuality = quality;
+              context.imageSmoothingEnabled = true;
+              context.imageSmoothingQuality = quality === "medium" || quality === "high" ? quality : "low";
               context.save(); context.translate(480, 0); context.rotate(Math.PI / 2);
               context.drawImage(sourceBitmap, left, top, right - left, bottom - top, x, y, drawWidth, drawHeight);
               context.restore();
