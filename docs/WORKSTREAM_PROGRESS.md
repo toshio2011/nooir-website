@@ -1,10 +1,10 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-14
+- **Updated:** 2026-12-15
 - **Current task/phase:** Resolve Android API 35 backend differences using exact x86_64/ARM64 references, without changing the production renderer or relaxing comparisons.
-- **Published source:** `ee2d862` on `codex/nooir-tools-parity`; the remaining two ARM64 outputs are being captured. No deployment, live device operation, or firmware write.
-- **New evidence:** Run [49423818265](https://github.com/toshio2011/nooir-website/actions/runs/49423818265) used the pinned Hub commit, API 35 artifacts, Robolectric 4.18.1 and Java 21 on both architectures. x86_64 passed **23/23**; ARM64 exposed **10** differing files among 64 common outputs. Source hashes, panel regions/order and recovery coordinates match; platform raster bytes propagate into rendered frames and XTCH outputs. Ten ARM64 exact references are staged. No renderer or quality threshold changed.
-- **Validation/workflow:** On run 49423818265, x86_64 passed 23/23; ARM64 had two remaining golden mismatches after the earlier overrides. Ten exact ARM64 references now capture the measured output deltas and are queued for a focused rerun. CI installs lockfile dependencies and archives generated evidence outside ignored Maven `target/`. Previous run [48976723920](https://github.com/toshio2011/nooir-website/actions/runs/48976723920) still passes mobile WebKit and offline PWA checks but fails row conversion and Android candidate parity. No PWA code changed.
+- **Published source:** `219c4ed` on `codex/nooir-tools-parity`; one further ARM64 frame reference and this update are being prepared. No deployment, live device operation, or firmware write.
+- **New evidence:** Run [49424741885](https://github.com/toshio2011/nooir-website/actions/runs/49424741885) passed x86_64 **23/23**; ARM64 has one remaining exact rendered-frame mismatch after eleven measured architecture-specific outputs were captured. Panel regions/order and source coordinates match. This does not change production rendering or relax comparisons.
+- **Validation/workflow:** On run 49424741885, x86_64 passed 23/23; ARM64 had one remaining row-frame mismatch. Eleven exact ARM64 references are staged for a focused rerun. CI installs lockfile dependencies and archives generated evidence outside ignored Maven `target/`. No PWA or production conversion code changed in this checkpoint.
 - **Remaining blockers:** WebKit row conversion and Android browser raster acceptance remain open; Robolectric ARM64 is not physical-device acceptance. Folio stable/RC catalogs at `a8f0123` still have no manifests; signing/trust, live transport, device-origin backup and physical reader acceptance remain owner-gated.
 - **Resource ownership:** Folio's merged catalog contract/inventory remains the sole source. Website contains no resource packages; unapproved production download and direct installation stay disabled.
 - **Companion/safety:** Bookshelf, metadata, journal, local Sync staging and transfer simulation remain browser-local and visibly simulated. The 1.6.8 manual-handoff boundary stays in force. Firmware writes, restore/recovery and public deployment remain disabled.
@@ -105,7 +105,7 @@
 
 ## Current checkpoint
 
-- **Source:** `ee2d862` on `codex/nooir-tools-parity`; two additional ARM64 references and report update are unpublished. No live device, firmware write, resource publication or deployment.
+- **Source:** `219c4ed` on `codex/nooir-tools-parity`; one additional ARM64 rendered frame and this report update are unpublished. No live device, firmware write, resource publication or deployment.
 - **Next:** Run the revised x86_64/ARM64 job; then continue only with independently testable EPUB/CBZ and browser-local companion work. Keep WebKit row and cross-browser raster failures open unless new validated evidence resolves them.
-- **Validation statuses:** Android API 35 Robolectric x86_64 **23/23 passed**; the latest run leaves two newly exposed exact-golden mismatches after the ten captured platform outputs. ARM64 focused rerun pending. Previous mobile WebKit and offline PWA evidence remains accepted; the WebKit conversion row remains failed.
+- **Validation statuses:** Android API 35 Robolectric x86_64 **23/23 passed**; the latest run leaves one newly exposed row-frame mismatch after eleven exact ARM64 references. Focused rerun pending. WebKit run [49422842460](https://github.com/toshio2011/nooir-website/actions/runs/49422842460) passes offline PWA but retains the known row-frame mismatch and 15 Android candidate parity failures; failures include ORIGINAL mode, so codec changes cannot resolve them before raster parity.
 - **Blockers:** Physical Android reader acceptance, direct browser/device connectivity, signed Folio resource catalogs and live firmware operations remain gated. No physical-device acceptance is claimed.
