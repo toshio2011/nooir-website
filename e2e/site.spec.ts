@@ -993,6 +993,8 @@ test("mobile orientation setting exports the Android landscape X3 and X4 goldens
   await page.locator("button.mobile-settings-launch").click();
   const settings = page.getByRole("dialog", { name: "Conversion settings" });
   await settings.locator("details").first().locator("summary").click();
+  await expect(settings.getByLabel("Page orientation").locator("option[value=LANDSCAPE]")).toContainText("Chromium raster checked · WebKit pending");
+  await expect(settings.getByText(/WebKit raster parity remains open, including row conversion/)).toBeVisible();
   await settings.getByLabel("Page orientation").selectOption("LANDSCAPE");
   await expect(settings.getByLabel("Page orientation")).toHaveValue("LANDSCAPE");
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem("nooir-panel-settings-v1") || "{}").orientation)).toBe("LANDSCAPE");
