@@ -41,12 +41,25 @@ export default function LocalResourceImport({ selectedDevice }: { selectedDevice
     finally { setBusy(false); }
   }
 
-  function exportResource(resource: LocalResource) {
-    const url = URL.createObjectURL(resource.content);
-    const anchor = document.createElement("a");
-    anchor.href = url; anchor.download = resource.filename; anchor.rel = "noopener";
-    document.body.append(anchor); anchor.click(); anchor.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  async function exportResource(resource: LocalResource) {
+    setBusy(true); setError("");
+    try {
+      const content = await vault.getContent(resource.id);
+      const url = URL.createObjectURL(content);
+      const anchor = document.createElement("a");
+      anchor.href = url; anchor.download = resource.filename; anchor.rel = "noopener";
+      document.body.append(anchor); anchor.click(); anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "The saved resource could not be verified."); }
+    finally { setBusy(false); }
+  }
+
+  async function removeResource(resource: LocalResource) {
+    if (!window.confirm(`Remove ${resource.filename} from this browser?`)) return;
+    setBusy(true); setError("");
+    try { await vault.remove(resource.id); setMessage(`${resource.filename} was removed from this browser.`); await refresh(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : "The local resource could not be removed."); }
+    finally { setBusy(false); }
   }
 
   return <section className="local-resource-import" aria-labelledby="local-resource-heading">
@@ -78,10 +91,8 @@ export default function LocalResourceImport({ selectedDevice }: { selectedDevice
         <span><strong>{kindLabels[resource.kind]}</strong><code>{resource.filename}</code>
           <small>{resource.bytes.toLocaleString()} bytes · checksum recorded · user-assigned profile label</small>
           <code>SHA-256 {resource.sha256}</code></span>
-        <span className="local-resource-actions"><button type="button" onClick={() => exportResource(resource)}>Save for manual handoff</button>
-          <button type="button" aria-label={`Remove ${resource.filename}`} onClick={() => {
-            if (window.confirm(`Remove ${resource.filename} from this browser?`)) void vault.remove(resource.id).then(refresh);
-          }}>Remove</button></span>
+        <span className="local-resource-actions"><button type="button" disabled={busy} onClick={() => void exportResource(resource)}>Save for manual handoff</button>
+          <button type="button" disabled={busy} aria-label={`Remove ${resource.filename}`} onClick={() => void removeResource(resource)}>Remove</button></span>
       </li>)}
     </ul>}
   </section>;
