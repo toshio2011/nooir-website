@@ -109,6 +109,31 @@ describe("local mock reader API", () => {
     });
   });
 
+  it("discards a malformed local snapshot as a whole instead of exposing invalid dates or partial records", () => {
+    const storage = memoryStorage();
+    const source = new MockReaderApi(storage);
+    source.updateBookMetadata("/Books/Synthetic Sample.epub", { title: "Known good" });
+    const valid = JSON.parse(storage.getItem(MOCK_READER_STORAGE_KEY) ?? "null");
+    const badCases = [
+      { ...valid, books: valid.books.map((book: { path: string; startDate: number }) => book.path === "/Books/Synthetic Sample.epub" ? { ...book, startDate: 20260230 } : book) },
+      { ...valid, books: valid.books.map((book: { path: string; progress: number }) => book.path === "/Books/Synthetic Sample.epub" ? { ...book, progress: 101 } : book) },
+      { ...valid, days: [{ date: 20261205, seconds: -1, sessions: 1, pages: 1 }] },
+      { ...valid, books: [...valid.books, valid.books[0]] },
+    ];
+    for (const malformed of badCases) {
+      storage.setItem(MOCK_READER_STORAGE_KEY, JSON.stringify(malformed));
+      const recovered = new MockReaderApi(storage);
+      expect(recovered.hasInvalidLocalSnapshot()).toBe(true);
+      expect(recovered.getBook("/Books/Synthetic Sample.epub")?.title).toBe("A Field Note");
+      expect(recovered.listDays().every((day) => day.seconds >= 0)).toBe(true);
+      expect(() => recovered.updateBookMetadata("/Books/Synthetic Sample.epub", { title: "Overwrite attempt" })).toThrow("paused to preserve it");
+      expect(storage.getItem(MOCK_READER_STORAGE_KEY)).toBe(JSON.stringify(malformed));
+      recovered.clearLocalData();
+      expect(recovered.hasInvalidLocalSnapshot()).toBe(false);
+      expect(recovered.getBook("/Books/Synthetic Sample.epub")?.title).toBe("A Field Note");
+    }
+  });
+
   it("rolls back metadata and reading-state edits when browser storage rejects the write", () => {
     const failingStorage = { getItem: () => null, setItem: () => { throw new Error("Quota exceeded"); }, removeItem: () => undefined };
     const api = new MockReaderApi(failingStorage);

@@ -2016,6 +2016,23 @@ test("companion reports local storage failures without applying partial edits", 
   await expect(restored.getByRole("button", { name: /Persisted before storage fault/ })).toBeVisible();
 });
 
+test("invalid saved demo state is reported and not overwritten by simulated edits", async ({ page }) => {
+  const damaged = JSON.stringify({ version: 3, books: [{ path: "/Books/broken.epub", title: "Broken" }], days: [], clips: [], todos: [], settings: {} });
+  await page.addInitScript(({ key, value }) => localStorage.setItem(key, value), { key: "nooir-reader-companion-demo-v2", value: damaged });
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: "Load synthetic X4 fixture" }).click();
+  await page.getByRole("tab", { name: "Bookshelf" }).click();
+  const shelf = page.getByRole("region", { name: "Simulated bookshelf" });
+  await expect(shelf.getByRole("alert")).toContainText("edits are paused to preserve the saved bytes");
+  await shelf.getByRole("button", { name: /A Field Note/ }).click();
+  const editor = shelf.getByRole("region", { name: "Edit A Field Note" });
+  await editor.getByLabel("Title").fill("Do not overwrite recovery source");
+  await editor.getByRole("button", { name: "Save reader metadata" }).click();
+  await expect(shelf.getByRole("status")).toContainText("paused to preserve it");
+  expect(await page.evaluate(() => localStorage.getItem("nooir-reader-companion-demo-v2"))).toBe(damaged);
+});
+
 test("Nooir Tools can enqueue converted output in the shared metadata-only transfer simulation", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];

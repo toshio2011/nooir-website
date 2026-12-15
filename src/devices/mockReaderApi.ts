@@ -242,6 +242,65 @@ function validDateKey(value: number): boolean {
   return date.getUTCFullYear() === Number(year) && date.getUTCMonth() === Number(month) - 1 && date.getUTCDate() === Number(day);
 }
 
+function isBoundedText(value: unknown, maximum: number, allowEmpty = true): value is string {
+  return typeof value === "string" && value.length <= maximum && (allowEmpty || value.trim().length > 0);
+}
+
+function isDateOrUnset(value: unknown): value is number {
+  return value === 0 || (typeof value === "number" && validDateKey(value));
+}
+
+function isStringList(value: unknown, maxItems: number, maxLength: number): value is string[] {
+  return Array.isArray(value) && value.length <= maxItems && value.every((item) => isBoundedText(item, maxLength, false));
+}
+
+/** Reject corrupt or stale local state before any UI consumes it. Never partly apply a damaged snapshot. */
+function isPersistedDemoState(value: unknown): value is PersistedDemoState {
+  if (!value || typeof value !== "object") return false;
+  const state = value as Partial<PersistedDemoState>;
+  if (![2, 3].includes(state.version as number) || !Array.isArray(state.books) || state.books.length > MAX_MOCK_BOOKS ||
+      !Array.isArray(state.days) || state.days.length > 730 || !Array.isArray(state.clips) || state.clips.length > 500 ||
+      !Array.isArray(state.todos) || state.todos.length > 100 || !state.settings || typeof state.settings !== "object") return false;
+  const paths = new Set<string>();
+  for (const item of state.books) {
+    if (!item || typeof item !== "object") return false;
+    const book = item as MockBook;
+    if (!isBoundedText(book.path, 1024, false) || !book.path.startsWith("/") || paths.has(book.path) ||
+        !isBoundedText(book.title, 160, false) || !isBoundedText(book.author, 120) || !isBoundedText(book.synopsis, 2000) ||
+        !["New", "Reading", "On Hold", "Finished"].includes(book.status) || !Number.isInteger(book.progress) || book.progress < 0 || book.progress > 100 ||
+        !isDateOrUnset(book.startDate) || !isDateOrUnset(book.finishDate) || !isDateOrUnset(book.lastOpenedDate) ||
+        !(book.rating === null || (Number.isInteger(book.rating) && book.rating >= 1 && book.rating <= 5)) || typeof book.favorite !== "boolean" ||
+        !isStringList(book.tags, 20, 32) || !isStringList(book.collections, 20, 48) || !isBoundedText(book.review, 2000) ||
+        !Number.isSafeInteger(book.currentPage) || book.currentPage < 0 || !Number.isSafeInteger(book.totalPages) || book.totalPages < 0 ||
+        book.currentPage > book.totalPages || !Number.isSafeInteger(book.readingSeconds) || book.readingSeconds < 0 ||
+        !Number.isSafeInteger(book.sessions) || book.sessions < 0 || !Number.isSafeInteger(book.pagesTurned) || book.pagesTurned < 0 ||
+        !Number.isInteger(book.coverTone) || book.coverTone < 1 || book.coverTone > 4 ||
+        (book.coverDataUrl !== undefined && (!isBoundedText(book.coverDataUrl, MAX_LOCAL_COVER_DATA_URL_LENGTH, false) || !/^data:image\/(?:jpeg|png);base64,/.test(book.coverDataUrl)))) return false;
+    paths.add(book.path);
+  }
+  const dayKeys = new Set<number>();
+  for (const item of state.days) {
+    if (!item || !isDateOrUnset(item.date) || item.date === 0 || dayKeys.has(item.date) ||
+        !Number.isSafeInteger(item.seconds) || item.seconds < 0 || !Number.isSafeInteger(item.sessions) || item.sessions < 0 ||
+        !Number.isSafeInteger(item.pages) || item.pages < 0) return false;
+    dayKeys.add(item.date);
+  }
+  const clipIds = new Set<string>();
+  for (const item of state.clips) {
+    if (!item || !isBoundedText(item.id, 100, false) || clipIds.has(item.id) || !isBoundedText(item.bookPath, 1024, false) ||
+        !isBoundedText(item.quote, 4000, false) || !isBoundedText(item.note, 2000) || !isDateOrUnset(item.date) || item.date === 0 ||
+        !Number.isSafeInteger(item.page) || item.page < 0) return false;
+    clipIds.add(item.id);
+  }
+  const todoIds = new Set<string>();
+  for (const item of state.todos) {
+    if (!item || !isBoundedText(item.id, 100, false) || todoIds.has(item.id) || !isBoundedText(item.title, 200, false) ||
+        typeof item.done !== "boolean" || !Number.isInteger(item.priority) || item.priority < 0 || item.priority > 100) return false;
+    todoIds.add(item.id);
+  }
+  return true;
+}
+
 export function deviceDateKeyFromInput(value: string): DeviceDateKey {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new Error("Choose a valid calendar date.");
   const key = Number(value.replaceAll("-", ""));
@@ -270,6 +329,7 @@ export class MockReaderApi {
   readonly capabilities: readonly DeviceCapability[] = firmwareProfiles.find((profile) => profile.id === this.profileId)!.capabilities;
   readonly files: MockFileSystem;
   private state: PersistedDemoState;
+  private invalidLocalSnapshot = false;
   private readonly storage?: StorageLike;
   private readonly listeners = new Set<() => void>();
   private revision = 0;
@@ -288,6 +348,7 @@ export class MockReaderApi {
   hasCapability(capability: DeviceCapability): boolean { return this.capabilities.includes(capability); }
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   getRevision = (): number => this.revision;
+  hasInvalidLocalSnapshot = (): boolean => this.invalidLocalSnapshot;
 
   async connect(): Promise<DeviceSnapshot> {
     const profile = firmwareProfiles.find((item) => item.id === this.profileId)!;
@@ -682,6 +743,7 @@ export class MockReaderApi {
     try { this.storage?.removeItem(MOCK_READER_STORAGE_KEY); }
     catch { throw new Error("The browser could not clear this mock reader data locally."); }
     this.state = seedState(this.syntheticLibraryCount);
+    this.invalidLocalSnapshot = false;
     this.transferJobs = [];
     this.activeTransferId = null;
     this.notify();
@@ -691,19 +753,22 @@ export class MockReaderApi {
     if (!this.storage) return seedState(this.syntheticLibraryCount);
     try {
       const parsed: unknown = JSON.parse(this.storage.getItem(MOCK_READER_STORAGE_KEY) ?? "null");
-      if (!parsed || typeof parsed !== "object" || ![2, 3].includes((parsed as PersistedDemoState).version)) return seedState(this.syntheticLibraryCount);
-      const candidate = parsed as Partial<PersistedDemoState>;
-      if (!Array.isArray(candidate.books) || candidate.books.length > MAX_MOCK_BOOKS || !Array.isArray(candidate.days) || candidate.days.length > 730 || !Array.isArray(candidate.clips) || candidate.clips.length > 500 || !Array.isArray(candidate.todos) || candidate.todos.length > 100 || !candidate.settings || typeof candidate.settings !== "object") return seedState(this.syntheticLibraryCount);
+      if (!isPersistedDemoState(parsed)) {
+        if (parsed !== null) this.invalidLocalSnapshot = true;
+        return seedState(this.syntheticLibraryCount);
+      }
+      const candidate = parsed;
       const seed = seedState(this.syntheticLibraryCount);
       const settings = { ...seed.settings };
       for (const [key, value] of Object.entries(candidate.settings)) {
         if (settingKeys.includes(key as keyof MockReaderSettings) && isValidSettingValue(key as keyof MockReaderSettings, value)) Object.assign(settings, { [key]: value });
       }
       return { version: 3, books: copy(candidate.books), days: copy(candidate.days), clips: copy(candidate.clips), todos: copy(candidate.todos), settings };
-    } catch { return seedState(this.syntheticLibraryCount); }
+    } catch { this.invalidLocalSnapshot = true; return seedState(this.syntheticLibraryCount); }
   }
 
   private persistState(): void {
+    if (this.invalidLocalSnapshot) throw new Error("Saved browser-local demo data could not be read. Editing is paused to preserve it; clear the local demo data explicitly to start again.");
     try { this.storage?.setItem(MOCK_READER_STORAGE_KEY, JSON.stringify(this.state)); }
     catch { throw new Error("The browser could not save this mock reader data locally."); }
   }
