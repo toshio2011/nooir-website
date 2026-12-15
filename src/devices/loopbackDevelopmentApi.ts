@@ -2,6 +2,7 @@
 import { canonicalJson, parseJsonNoDuplicateKeys } from "./canonicalJson";
 import { DeviceSessionClient, parseDeviceSessionEnvelope, type DeviceSessionEnvelope, type PairingChallenge, type SessionTransport } from "./sessionProtocol";
 import { parseSyncRequest, parseSyncResponse, type SyncResponse } from "./syncProtocol";
+import { parseSyncV1Response, verifySyncV1Request, type SyncV1Response } from "./syncV1Protocol";
 
 const MAX_API_RESPONSE_BYTES = 256 * 1024;
 type FetchLike = typeof fetch;
@@ -104,6 +105,14 @@ class LoopbackSessionTransport implements SessionTransport {
     return parseSyncResponse(raw, checked);
   }
 
+  async sendSyncV1(request: unknown, deviceId: string): Promise<SyncV1Response> {
+    if (!this.token) throw new Error("Pair with the development fixture before requesting Sync v1.");
+    const checked = await verifySyncV1Request(request);
+    if (checked.deviceId !== deviceId) throw new Error("Sync v1 device identity does not match the paired fixture.");
+    const raw = await this.request("/api/v1/sync/changes", { method: "POST", body: canonicalJson(checked) }, true);
+    return parseSyncV1Response(raw, checked);
+  }
+
   async revoke(): Promise<void> {
     if (this.token) await this.request("/v1/session", { method: "DELETE" }, true);
     this.clearSession();
@@ -159,5 +168,10 @@ export class LoopbackDevelopmentApiClient {
     const state = this.sessions.state;
     if (state.kind !== "paired" || !this.sessions.authorize("sync.write")) throw new Error("Pair with the local fixture first.");
     return this.transport.sendSync(request, state.identity.deviceId);
+  }
+  async sendSyncV1(request: unknown): Promise<SyncV1Response> {
+    const state = this.sessions.state;
+    if (state.kind !== "paired" || !this.sessions.authorize("sync.write")) throw new Error("Pair with the local fixture first.");
+    return this.transport.sendSyncV1(request, state.identity.deviceId);
   }
 }

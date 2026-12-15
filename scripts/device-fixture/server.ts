@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { canonicalJson, parseJsonNoDuplicateKeys } from "../../src/devices/canonicalJson.ts";
+import { parseSyncV1Request } from "../../src/devices/syncV1Protocol.ts";
 
 const MAX_BODY = 256 * 1024;
 const MAX_STORE = 4 * 1024 * 1024;
@@ -16,7 +17,8 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 type StoredEntity = { revision: string; payload: Record<string, unknown> };
-type State = { schema: 1; cursor: number; entities: Record<string, StoredEntity>; receipts: Record<string, { digest: string; response: unknown }> };
+type SyncV1State = { cursor: string; entities: Record<string, StoredEntity>; receipts: Record<string, { digest: string; response: unknown }> };
+type State = { schema: 1; cursor: number; entities: Record<string, StoredEntity>; receipts: Record<string, { digest: string; response: unknown }>; syncV1: SyncV1State };
 
 function validateRequest(value: unknown): Record<string, unknown> {
   if (!record(value) || Object.keys(value).sort().join(",") !== "changes,clientId,cursor,deviceId,requestId,schema" ||
@@ -40,14 +42,21 @@ function validateRequest(value: unknown): Record<string, unknown> {
   return value;
 }
 
-function emptyState(): State { return { schema: 1, cursor: 0, entities: {}, receipts: {} }; }
+function emptyState(): State { return { schema: 1, cursor: 0, entities: {}, receipts: {}, syncV1: { cursor: "0", entities: {}, receipts: {} } }; }
 
 function validState(value: unknown): value is State {
   if (!record(value) || value.schema !== 1 || !Number.isSafeInteger(value.cursor) || Number(value.cursor) < 0 ||
     !record(value.entities) || !record(value.receipts)) return false;
   if (Object.keys(value.entities).length > 10_000 || Object.keys(value.receipts).length > 2_000) return false;
-  return Object.entries(value.entities).every(([key, item]) => text(key, 512) && record(item) && text(item.revision, 128) && record(item.payload)) &&
+  const legacyValid = Object.entries(value.entities).every(([key, item]) => text(key, 512) && record(item) && text(item.revision, 128) && record(item.payload)) &&
     Object.entries(value.receipts).every(([key, item]) => text(key, 128) && record(item) && /^[a-f0-9]{64}$/.test(String(item.digest)) && "response" in item);
+  if (!legacyValid) return false;
+  if (!("syncV1" in value)) return true;
+  const syncV1 = value.syncV1;
+  return record(syncV1) && /^(0|[1-9]\d{0,19})$/.test(String(syncV1.cursor)) && record(syncV1.entities) && record(syncV1.receipts) &&
+    Object.keys(syncV1.entities).length <= 10_000 && Object.keys(syncV1.receipts).length <= 2_000 &&
+    Object.entries(syncV1.entities).every(([key, item]) => text(key, 512) && record(item) && text(item.revision, 20) && record(item.payload)) &&
+    Object.entries(syncV1.receipts).every(([key, item]) => /^[a-f0-9]{32}$/.test(key) && record(item) && /^[a-f0-9]{64}$/.test(String(item.digest)) && "response" in item);
 }
 
 async function atomicWrite(path: string, contents: string): Promise<void> {
@@ -100,7 +109,7 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
   try {
     const saved = parseJsonNoDuplicateKeys(await readFile(statePath, "utf8"));
     if (!validState(saved)) throw new Error("Development Sync journal is malformed or outside its bounds.");
-    state = saved;
+    state = { ...saved, syncV1: saved.syncV1 ?? emptyState().syncV1 };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") { await rm(directory, { recursive: true, force: true }); throw error; }
   }
@@ -141,7 +150,7 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
       try {
         if (origin !== expectedOrigin) { send(403, { error: "origin-denied" }); return; }
         if (request.headers.host !== expectedHost && request.headers.host !== expectedHost.replace("127.0.0.1", "localhost")) { send(421, { error: "host-denied" }); return; }
-        if (request.url !== "/v1/challenge" && request.url !== "/v1/pair" && request.url !== "/v1/sync" && request.url !== "/v1/session") {
+        if (request.url !== "/v1/challenge" && request.url !== "/v1/pair" && request.url !== "/v1/sync" && request.url !== "/api/v1/sync/changes" && request.url !== "/v1/session") {
           send(404, { error: "not-found" }); return;
         }
         if (request.method === "OPTIONS") {
@@ -202,6 +211,48 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
           const current = session();
           if (!current) { send(401, { error: "session-required" }); return; }
           sessions.delete(current.token); send(200, { revoked: true }); return;
+        }
+        if (request.method === "POST" && request.url === "/api/v1/sync/changes") {
+          await serializeSync(async () => {
+            const current = session();
+            if (!current?.grant.capabilities.has("sync.write")) { send(401, { error: "sync-write-session-required" }); return; }
+            const parsed = parseSyncV1Request(await readBody());
+            if (parsed.deviceId !== deviceId) { send(403, { error: "device-identity-mismatch" }); return; }
+            for (const change of parsed.changes) {
+              if (createHash("sha256").update(canonicalJson(change.payload)).digest("hex") !== change.payloadSha256) { send(400, { error: "payload-digest-mismatch" }); return; }
+            }
+            const digest = createHash("sha256").update(canonicalJson(parsed)).digest("hex");
+            const journal = state.syncV1;
+            const receipt = Object.hasOwn(journal.receipts, parsed.requestId) ? journal.receipts[parsed.requestId] : undefined;
+            if (receipt) { if (receipt.digest !== digest) { send(409, { error: "request-id-content-mismatch" }); return; } send(200, receipt.response); return; }
+            const currentCursor = journal.cursor === "0" ? null : journal.cursor;
+            if (parsed.sinceCursor !== currentCursor) { send(409, { error: "cursor-conflict", currentCursor }); return; }
+            const candidate = structuredClone(state);
+            const nextRevision = (BigInt(candidate.syncV1.cursor) + 1n).toString();
+            const results: Array<Record<string, unknown>> = [];
+            let applied = 0;
+            for (const change of parsed.changes) {
+              const key = `${change.entityType}:${change.entityId}`;
+              const stored = candidate.syncV1.entities[key];
+              if ((stored?.revision ?? null) !== change.baseRevision) {
+                results.push({ operationId: change.operationId, status: "conflict", remoteRevision: stored?.revision ?? "0", remotePayload: stored?.payload ?? {} });
+              } else {
+                candidate.syncV1.entities[key] = { revision: nextRevision, payload: change.payload };
+                results.push({ operationId: change.operationId, status: "applied" });
+                applied++;
+              }
+            }
+            if (applied) candidate.syncV1.cursor = nextRevision;
+            const nextCursor = candidate.syncV1.cursor === "0" ? null : candidate.syncV1.cursor;
+            const answer = { requestId: parsed.requestId, requestDigest: digest, serverRevision: candidate.syncV1.cursor, results, nextCursor,
+              snapshot: { revision: candidate.syncV1.cursor, cursor: nextCursor } };
+            Object.defineProperty(candidate.syncV1.receipts, parsed.requestId, { value: { digest, response: answer }, enumerable: true, configurable: true, writable: true });
+            if (Object.keys(candidate.syncV1.receipts).length > 2_000) { send(507, { error: "fixture-receipt-limit" }); return; }
+            await atomicWrite(statePath, JSON.stringify(candidate));
+            state = candidate;
+            send(200, answer);
+          });
+          return;
         }
         if (request.method === "POST" && request.url === "/v1/sync") {
           await serializeSync(async () => {

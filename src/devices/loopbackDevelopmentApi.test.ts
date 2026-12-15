@@ -4,6 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { LoopbackDevelopmentApiClient } from "./loopbackDevelopmentApi";
 
@@ -70,6 +71,13 @@ const request = (deviceId: string, requestId: string, cursor: string | null, bas
     changedAt: "2026-12-16T12:00:00.000Z", payload: { text } }],
 });
 
+const requestV1 = (deviceId: string, requestId: string, operationId: string, sinceCursor: string | null, baseRevision: string | null, text: string) => {
+  const payload = { text };
+  const payloadSha256 = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  return { schema: "nooir-sync/1", deviceId, requestId, sinceCursor,
+    changes: [{ operationId, entityType: "annotation", entityId: "fixture-note-v1", operation: "upsert", baseRevision, payloadSha256, payload }] };
+};
+
 describe("approved loopback development device API", () => {
   it("refuses insecure or non-loopback API addresses before making any request", () => {
     const options = { websiteOrigin: origin, pinnedDeviceSpkiBase64: "AA==", fetcher: fetch };
@@ -103,6 +111,15 @@ describe("approved loopback development device API", () => {
     const unauthorized = await trustedFetch(first.ready)(new URL("/v1/session", first.ready.url));
     expect(unauthorized.status).toBe(401);
 
+    const v1InitialRequest = requestV1(first.ready.deviceId, "a".repeat(32), "b".repeat(32), null, null, "v1 local note");
+    const [v1Initial, v1Replay] = await Promise.all([client.sendSyncV1(v1InitialRequest), client.sendSyncV1(v1InitialRequest)]);
+    expect(v1Initial).toMatchObject({ requestId: "a".repeat(32), results: [{ operationId: "b".repeat(32), status: "applied" }], nextCursor: "1" });
+    expect(v1Replay).toEqual(v1Initial);
+    const v1ConflictRequest = requestV1(first.ready.deviceId, "c".repeat(32), "d".repeat(32), "1", null, "stale v1 note");
+    const v1Conflict = await client.sendSyncV1(v1ConflictRequest);
+    expect(v1Conflict).toMatchObject({ results: [{ status: "conflict", remoteRevision: "1", remotePayload: { text: "v1 local note" } }], nextCursor: "1" });
+    await expect(client.sendSyncV1(requestV1(first.ready.deviceId, "a".repeat(32), "b".repeat(32), null, null, "altered v1 content"))).rejects.toThrow(/409/);
+
     const initialRequest = request(first.ready.deviceId, "request-1", null, null, "local note");
     const [initial, initialReplay] = await Promise.all([client.sendSync(initialRequest), client.sendSync(initialRequest)]);
     expect(initial).toMatchObject({ acceptedChangeIds: ["change-request-1"], conflicts: [], nextCursor: "1" });
@@ -122,6 +139,7 @@ describe("approved loopback development device API", () => {
     expect(restarted.ready.deviceId).toBe(first.ready.deviceId);
     expect(restarted.ready.publicKeySpki).toBe(first.ready.publicKeySpki);
     expect(await resumed.sendSync(conflictRequest)).toEqual(conflict);
+    expect(await resumed.sendSyncV1(v1InitialRequest)).toEqual(v1Initial);
     await resumed.revoke();
     await expect(resumed.sendSync(request(restarted.ready.deviceId, "request-3", "1", "1", "after revoke"))).rejects.toThrow(/Pair with the local fixture first/);
   });

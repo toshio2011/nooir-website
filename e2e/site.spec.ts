@@ -383,6 +383,49 @@ test("resource download UI verifies bounded synthetic packages before saving the
   expect(JSON.parse(new TextDecoder().decode(offline["manifest.json"]))).toMatchObject({ fixtureOnly: true, complete: false, installable: false });
 });
 
+test("local resource import persists in browser storage and filters five device profiles for manual handoff", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#resources");
+  const importPanel = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(importPanel.getByText(/does not authenticate the source/i)).toBeVisible();
+  for (const name of ["XTEINK X3", "Original XTEINK X4", "XTEINK X4 Pro", "XTEINK X4 Classic", "BOOX Picco"]) {
+    await expect(importPanel.getByLabel(name)).toBeVisible();
+  }
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await importPanel.getByLabel("Resource type").selectOption("hyphenation");
+  await importPanel.getByLabel("XTEINK X3").uncheck();
+  await importPanel.getByLabel("Original XTEINK X4").check();
+  await importPanel.getByLabel("BOOX Picco").check();
+  await importPanel.locator('input[name="resource-file"]').setInputFiles({
+    name: "local-review.cphyph", mimeType: "application/octet-stream", buffer: Buffer.from("local synthetic resource"),
+  });
+  await importPanel.getByRole("button", { name: "Import to this browser" }).click();
+  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/);
+  await expect(importPanel.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.reload();
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  const persisted = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x3");
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  const downloadWait = page.waitForEvent("download");
+  await persisted.getByRole("button", { name: "Save for manual handoff" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("local-review.cphyph");
+  expect(await readFile((await download.path())!)).toEqual(Buffer.from("local synthetic resource"));
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await persisted.getByRole("button", { name: "Remove" }).click();
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
+});
+
 test("device workspace remembers local addresses and uses its synthetic adapter without contacting a reader", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));

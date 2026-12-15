@@ -1,4 +1,5 @@
 import { folioReviewInventoryUrl, loadReviewInventory, type LoadedReviewInventory, type ReviewInventory, type ReviewResource } from "./reviewInventory";
+import type { DeviceId } from "../deviceCatalog";
 
 /** Stable UI model so the display can switch data sources without changing its layout. */
 export type WebsiteCatalogEntry = {
@@ -58,15 +59,17 @@ export function reviewInventoryToWebsiteFeed(inventory: ReviewInventory & Partia
   };
 }
 
-export function entriesForWebsiteProfile(feed: WebsiteCatalogFeed, profileId: string): WebsiteCatalogEntry[] {
+export function entriesForWebsiteProfile(feed: WebsiteCatalogFeed, profileId: DeviceId): WebsiteCatalogEntry[] {
   const profile = folioProfileForWebsiteDevice(profileId);
   return feed.entries.filter((entry) => entry.profiles.includes(profile) &&
     (feed.status === "review-only" ? entry.compatibility === "candidate-hint" : entry.compatibility === "validated"));
 }
 
-export function folioProfileForWebsiteDevice(profileId: string): string {
-  return profileId === "x4pro" ? "x4-pro" : profileId === "x4classic" ? "x4-classic" : profileId;
-}
+const folioProfileIds: Record<DeviceId, string> = {
+  x3: "x3", x4: "x4", x4pro: "x4-pro", x4classic: "x4-classic", picco: "picco",
+};
+
+export function folioProfileForWebsiteDevice(profileId: DeviceId): string { return folioProfileIds[profileId]; }
 
 export type FontFamilyGroup = { kind: "bitmap-font" | "native-font"; family: string; entries: WebsiteCatalogEntry[] };
 

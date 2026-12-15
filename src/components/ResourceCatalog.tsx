@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useState } from "react";
-import { deviceProfiles } from "../deviceCatalog";
+import { deviceProfiles, type DeviceId } from "../deviceCatalog";
 import { entriesForWebsiteProfile, folioProfileForWebsiteDevice, folioResourceContractUrl, folioReviewInventoryPageUrl, groupFontFamilies, loadWebsiteCatalogFeed, type WebsiteCatalogFeed } from "../resources/catalogFeed";
+import LocalResourceImport from "./LocalResourceImport";
 
 const DevelopmentResourceFixtures = import.meta.env.DEV
   ? lazy(() => import("./DevelopmentResourceFixtures"))
@@ -88,6 +89,7 @@ export default function ResourceCatalog() {
         </section>}
       </>}
     </section>
+    <LocalResourceImport selectedDevice={selectedDevice as DeviceId} />
     {DevelopmentResourceFixtures && <Suspense fallback={<p className="quiet">Loading synthetic local resource fixtures…</p>}>
       <DevelopmentResourceFixtures />
     </Suspense>}

@@ -28,6 +28,22 @@ describe("Website resource catalog presentation adapter", () => {
     expect(entriesForWebsiteProfile(accepted, "x3")).toEqual([]);
   });
 
+  it("maps and filters only the five catalog device profiles", () => {
+    const profiles = [
+      ["x3", "x3"], ["x4", "x4"], ["x4pro", "x4-pro"], ["x4classic", "x4-classic"], ["picco", "picco"],
+    ] as const;
+    const allProfiles: WebsiteCatalogFeed = {
+      ...reviewInventoryToWebsiteFeed({ entries: profiles.map(([, profile], index) => ({
+        kind: "translation", path: `languages/${index}.yaml`, bytes: 10, sha256: String(index + 1).repeat(64),
+        status: "review-only", candidateProfiles: [profile], format: "review YAML",
+      })) }),
+    };
+    for (const [websiteId, folioId] of profiles) {
+      expect(folioProfileForWebsiteDevice(websiteId)).toBe(folioId);
+      expect(entriesForWebsiteProfile(allProfiles, websiteId).map(({ path }) => path)).toEqual([`languages/${profiles.findIndex(([id]) => id === websiteId)}.yaml`]);
+    }
+  });
+
   it("groups any number of bitmap families/sizes and native font styles from catalog metadata", () => {
     const fonts = parseReviewInventory({
       schema: "nooir-review-inventory-v1", status: "unsigned-review-only",
