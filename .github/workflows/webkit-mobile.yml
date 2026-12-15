@@ -94,6 +94,8 @@ jobs:
       - name: Install npm dependencies
         id: npm_dependencies
         run: npm ci
+      - name: Test authenticated local relay fixture
+        run: npm run test -- src/devices/devRelayFixture.test.ts
       - name: Install supported WebKit browser
         id: webkit_browser
         run: npx playwright install --with-deps webkit
