@@ -1492,11 +1492,11 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
           const drawHeight = Math.max(1, Math.min(viewHeight, Math.trunc(Math.fround((bottom - top) * scale))));
           const x = Math.floor((viewWidth - drawWidth) / 2), y = Math.floor((viewHeight - drawHeight) / 2);
           const expected = expectedContext.getImageData(0, 0, 480, 800).data;
-          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline"] as const) {
+          for (const quality of ["low", "medium", "high", "low-staged-rotation", "skia-api35-rasterpipeline", "skia-api35-rasterpipeline-separate"] as const) {
             const canvas = new OffscreenCanvas(480, 800), context = canvas.getContext("2d", { willReadFrequently: true });
             if (!context) throw new Error("Android row compare canvas is unavailable.");
             let pipelineValues: Float32Array | undefined;
-            if (quality === "skia-api35-rasterpipeline") {
+            if (quality.startsWith("skia-api35-rasterpipeline")) {
               // Android 15's active SkImageShader path has a clamp 8888
               // RasterPipeline sampler. Model its lowp bilerp: device pixel
               // centers, inverse CTM*RectToRect map, +/-0.5 taps, area weights,
@@ -1534,10 +1534,12 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
                     for (const [tapX, sx] of [[x0, f(1 - fx)], [x1, fx]] as const) {
                       const color = f(pixels[(tapY * sourceBitmap.width + tapX) * 4 + channel]! * f(1 / 255));
                       const area = f(sx * sy);
-                      // Skia's ARM64 lowp stage may contract `sum += color*area`
-                      // into FMA. A double intermediate plus one f32 round
-                      // models that contraction without a JS Math.fma API.
-                      value = f(value + color * area);
+                      // Compare ARM64's possible FMA contraction against
+                      // separately rounded float multiply/add, as the pinned
+                      // C++ stage writes `sum += color * area` without an
+                      // explicit fma intrinsic.
+                      const product = f(color * area);
+                      value = f(value + (quality.endsWith("-separate") ? product : color * area));
                     }
                   }
                   if (channel === 0) pipelineValues[py * 480 + px] = f(value * 255);
@@ -1608,7 +1610,7 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
   console.info(`Android oversized-row low-quality sample points (${browserName}): ${JSON.stringify(lowQualitySamples)}`);
   console.info(`Android API 35 RasterPipeline sample points (${browserName}): ${JSON.stringify(rasterPipelineSamples)}`);
   await testInfo.attach("android-oversized-row-render-comparison.json", { body: Buffer.from(JSON.stringify(result, null, 2)), contentType: "application/json" });
-  expect(result).toHaveLength(golden.outputPages.length * 5);
+  expect(result).toHaveLength(golden.outputPages.length * 6);
   if (browserName === "chromium") {
     const low = result.filter((frame) => frame.quality === "low");
     expect(low.map((frame) => frame.differingChannels)).toEqual([0, 0, 0]);

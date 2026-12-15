@@ -1,8 +1,8 @@
 # Nooir Website workstream progress
 
 - **Updated:** 2026-12-15
-- **Current task/phase:** Complete independent local-first companion reliability while keeping exact Android/WebKit raster acceptance open.
-- **Published source:** `c29603a` on `codex/nooir-tools-parity`. No deployment, live device operation or firmware write.
+- **Current task/phase:** Isolate the Android API 35 sampling arithmetic and continue the conversion pipeline; compare the pinned lowp sampler's FMA and separate float operations without changing production output.
+- **Published source:** `965c445` on `codex/nooir-tools-parity`. No deployment, live device operation or firmware write.
 - **New completion checklist (1.6.8):**
   - **COMPLETE — Local snapshot damage protection:** browser-persisted Bookshelf/Journal/settings snapshots are schema-validated; corrupted state is surfaced, downloadable byte-for-byte and protected from overwrite pending explicit reset. Unit and Chromium E2E evidence recorded below.
   - **PARTIAL — Hub conversion parity:** EPUB/CBZ/XTC/XTCH and compression paths exist with pinned writer and Android raster references; WebKit row conversion and 15 Android browser raster comparisons remain failing. No rendering threshold is relaxed.
@@ -11,7 +11,9 @@
   - **BLOCKED — Production resource catalog:** Folio Nooir is canonical and Website contains no duplicate packs. Stable/RC packages, accepted signature trust and device compatibility have not passed owner gates; direct installation stays disabled.
   - **PARTIAL — Read-only Device Toolkit and backup foundations:** serial console, partition inspection, checksummed local containers and inspector paths are implemented; exact hardware capture/backup validation remains unaccepted.
   - **BLOCKED — Live device mutation, backup capture/restore, firmware writes and public deployment:** require approved shared contracts, per-device plans and separate acceptance; no unsafe fallback is enabled.
-- **Unpublished changes:** None.
+- **Unpublished changes:** Test-only CI comparison of fused versus separately rounded bilerp arithmetic. WebKit-specific result is pending.
+- **Raster differential:** Latest WebKit CI source RGBA SHA matches Android (`cf20596a…42157e`) and the Android-rendered PNG quantizes to exact page bytes. This new focused Chromium comparison found both FMA and separate float multiply/add versions retain the same one-level errors (**260/357/490** pixels) on oversized-row fixtures; neither is a valid correction. Production renderer and thresholds remain unchanged. First divergence remains the Canvas sampling stage; page/writer errors occur downstream after quantization/dithering.
+- **Latest focused validation:** Chromium diagnostic `isolates WebKit sampling from Android quantization on oversized row views` passed **1/1** after adding the second source-derived arithmetic candidate. Existing WebKit row output hashes and PWA evidence are reused; no full suite rerun.
 - **Local recovery implementation:** persisted snapshots now validate every bounded book record, unique path, valid calendar date, page counters, cover payload bounds, reading-day aggregate, clipping/note, task and setting before use. Malformed snapshots fall back to generated fixtures with a visible warning; writes are blocked so edits cannot destroy the source bytes. Users can download the original corrupt bytes before choosing the explicit “Clear local demo data” reset.
 - **Latest validation:** focused `src/devices/mockReaderApi.test.ts` **22/22**; Chromium E2E `invalid saved demo state is reported and not overwritten by simulated edits` **1/1**; production build and `git diff --check` passed. The E2E confirms a rejected edit leaves localStorage unchanged and the recovery download matches the original bytes exactly. No full converter suite or raster experiment was repeated.
 - **Environment:** initial `npm ci` failed because the runner's default cache directory `/home/agent/.npm` was unavailable; rerun with `npm_config_cache=/tmp/nooir-npm-cache` succeeded. Dependencies are lockfile-pinned; no dependency manifest changed.
