@@ -1389,9 +1389,9 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             const f = Math.fround;
             const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
             const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
-            const determinant = scaleX * scaleY;
-            const invX = f(scaleY / determinant), invY = f(-scaleX / determinant);
-            const invTx = f((-scaleY * tx) / determinant), invTy = f((scaleX * f(480 - ty)) / determinant);
+            const determinant = scaleX * scaleY, invDeterminant = 1 / determinant;
+            const invX = f(scaleY * invDeterminant), invY = f(-scaleX * invDeterminant);
+            const invTx = f((-scaleY * tx) * invDeterminant), invTy = f((scaleX * f(480 - ty)) * invDeterminant);
             const matrixQ15 = new Uint8ClampedArray(480 * 800 * 4);
             for (let i = 0; i < 480 * 800; i++) matrixQ15.set([255, 255, 255, 255], i * 4);
             for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
@@ -1630,9 +1630,9 @@ test("isolates WebKit sampling from Android quantization on oversized row views"
               const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
               // Match SkMatrix's general affine inverse: double determinant
               // and cofactors, then one conversion of each coefficient to f32.
-              const totalTx = f(480 - ty), determinant = scaleX * scaleY;
-              const invX = f(scaleY / determinant), invY = f(-scaleX / determinant);
-              const invTx = f((-scaleY * tx) / determinant), invTy = f((scaleX * totalTx) / determinant);
+              const totalTx = f(480 - ty), determinant = scaleX * scaleY, invDeterminant = 1 / determinant;
+              const invX = f(scaleY * invDeterminant), invY = f(-scaleX * invDeterminant);
+              const invTx = f((-scaleY * tx) * invDeterminant), invTy = f((scaleX * totalTx) * invDeterminant);
               const clamp = (value: number, max: number) => Math.max(0, Math.min(max, value));
               const frac = (value: number) => value - Math.floor(value);
               for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
