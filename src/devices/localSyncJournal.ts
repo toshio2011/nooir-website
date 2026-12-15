@@ -7,6 +7,7 @@ import {
   type SyncRequest,
   type SyncResponse,
 } from "./syncProtocol";
+import { canonicalJson } from "./canonicalJson";
 
 export const LOCAL_SYNC_DB = "nooir-browser-sync-staging-v1";
 export const MAX_LOCAL_SYNC_DRAFTS = 50;
@@ -39,17 +40,6 @@ export type SyncJournalOptions = {
 type CursorRecord = { deviceId: string; cursor: string; updatedAt: number };
 type ReceiptRecord = { requestId: string; responseJson: string; processedAt: number };
 type DraftRecord = StagedSyncDraft & { requestId: string };
-
-function stableJson(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
-  if (value && typeof value === "object") {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
-  }
-  const json = JSON.stringify(value);
-  if (json === undefined) throw new Error("Sync JSON contains an unsupported value.");
-  return json;
-}
 
 function resultOf<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -86,7 +76,7 @@ function safeDraft(raw: unknown): StagedSyncDraft {
   if (!raw || typeof raw !== "object") throw new Error("Stored sync draft is malformed.");
   const value = raw as Partial<StagedSyncDraft>;
   const request = parseSyncRequest(value.request);
-  const json = JSON.stringify(request);
+  const json = canonicalJson(request);
   if (new TextEncoder().encode(json).length > MAX_IMPORTED_SYNC_BYTES || !Number.isSafeInteger(value.createdAt) || !Number.isSafeInteger(value.updatedAt)) {
     throw new Error("Stored sync draft is outside the supported bounds.");
   }
@@ -130,7 +120,7 @@ export function createLocalSyncJournal(options: SyncJournalOptions = {}) {
     async stageRequest(raw: unknown): Promise<StagedSyncDraft> {
       const request = parseSyncRequest(raw);
       if (request.changes.length === 0) throw new Error("A Sync staging draft must contain at least one change.");
-      const json = JSON.stringify(request);
+      const json = canonicalJson(request);
       const byteLength = new TextEncoder().encode(json).length;
       if (byteLength > MAX_IMPORTED_SYNC_BYTES) throw new Error("Sync request file exceeds the local staging size limit.");
       const database = await db();
@@ -142,7 +132,7 @@ export function createLocalSyncJournal(options: SyncJournalOptions = {}) {
       existingRequest.onsuccess = () => {
         const existing = existingRequest.result as DraftRecord | undefined;
         if (existing) {
-          if (JSON.stringify(existing.request) !== json) {
+          if (canonicalJson(existing.request) !== json) {
             failure = new Error("This request ID already stores different content.");
             transaction.abort();
             return;
@@ -221,13 +211,13 @@ export function createLocalSyncJournal(options: SyncJournalOptions = {}) {
     async applyResponse(requestId: string, rawResponse: unknown): Promise<{ response: SyncResponse; replayed: boolean }> {
       const receipt = await getReceipt(requestId);
       if (receipt) {
-        if (receipt.responseJson !== stableJson(rawResponse)) throw new Error("A different response was already committed for this request ID.");
+        if (receipt.responseJson !== canonicalJson(rawResponse)) throw new Error("A different response was already committed for this request ID.");
         return { response: JSON.parse(receipt.responseJson) as SyncResponse, replayed: true };
       }
       const staged = await getDraft(requestId);
       if (!staged) throw new Error("Import a matching staged Sync request before applying its response.");
       const response = parseSyncResponse(rawResponse, staged.request);
-      const responseJson = stableJson(response);
+      const responseJson = canonicalJson(response);
       const database = await db();
       const transaction = database.transaction(["drafts", "conflicts", "cursors", "receipts"], "readwrite");
       const drafts = transaction.objectStore("drafts");

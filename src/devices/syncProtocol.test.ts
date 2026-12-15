@@ -21,6 +21,7 @@ describe("draft local-first Sync protocol", () => {
     expect(() => request(Array.from({ length: MAX_SYNC_CHANGES + 1 }, (_, i) => ({ ...one, changeId: `x${i}` })))).toThrow(/100-change/);
     expect(() => request([{ ...one, changedAt: "yesterday" }])).toThrow(/timestamp/);
     expect(() => request([{ ...one, payload: { text: "x".repeat(33 * 1024) } }])).toThrow(/32 KiB/);
+    expect(() => request([{ ...one, payload: { invalid: Number.NaN } }])).toThrow(/non-finite/);
     expect(() => parseSyncRequest({ ...request(), schema: "nooir-sync/2" })).toThrow(/schema/);
   });
 

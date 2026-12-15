@@ -44,6 +44,33 @@ test.describe("local-first Sync staging", () => {
     expect(recovered).toMatchObject({ count: 1, request: { requestId: "request-reload", changes: [{ payload: { currentPage: 18 } }] } });
   });
 
+  test("canonicalizes object key order for durable request-idempotency checks", async ({ page }) => {
+    await page.goto("/");
+    const databaseName = await page.evaluate(() => `sync-canonical-${crypto.randomUUID()}`);
+    const result = await page.evaluate(async (name) => {
+      const loadSourceModule = (specifier: string) => import(specifier);
+      const { createLocalSyncJournal } = await loadSourceModule("/src/devices/localSyncJournal.ts") as typeof import("../src/devices/localSyncJournal");
+      const journal = createLocalSyncJournal({ databaseName: name, now: () => 1_800_000_000_000 });
+      const base = {
+        schema: "nooir-sync/1", clientId: "synthetic-browser", deviceId: "synthetic-reader", requestId: "stable-request-id",
+        cursor: null, changes: [{ changeId: "stable-change-id", kind: "annotation", entityId: "book-fixture", baseRevision: null,
+          changedAt: "2026-12-10T12:00:00.000Z", payload: { locator: "epubcfi(/6/4)", text: "A note", color: "yellow" } }],
+      };
+      const first = await journal.stageRequest(base);
+      const reordered = structuredClone(base);
+      reordered.changes[0]!.payload = { color: "yellow", text: "A note", locator: "epubcfi(/6/4)" };
+      const replay = await journal.stageRequest(reordered);
+      const changed = structuredClone(reordered);
+      changed.changes[0]!.payload.text = "Different note";
+      let changedContentRejected = false;
+      try { await journal.stageRequest(changed); } catch (error) { changedContentRejected = error instanceof Error && error.message.includes("different content"); }
+      const count = (await journal.listDrafts()).length;
+      journal.close();
+      return { first: first.byteLength, replay: replay.byteLength, changedContentRejected, count };
+    }, databaseName);
+    expect(result).toEqual({ first: result.first, replay: result.first, changedContentRejected: true, count: 1 });
+  });
+
   test("commits acknowledgments and cursors atomically, retains conflicts, and persists explicit resolution", async ({ page }) => {
     await page.goto("/");
     const databaseName = await page.evaluate(() => `sync-test-${crypto.randomUUID()}`);

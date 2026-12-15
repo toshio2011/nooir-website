@@ -1,4 +1,6 @@
 /** Draft, transport-neutral Sync wire contract. No persistence or network writes are implemented. */
+import { canonicalJson } from "./canonicalJson";
+
 export const SYNC_SCHEMA = "nooir-sync/1" as const;
 export const MAX_SYNC_CHANGES = 100;
 export const MAX_SYNC_BATCH_BYTES = 256 * 1024;
@@ -61,7 +63,7 @@ function object(value: unknown, name: string): Record<string, unknown> {
 
 function validatePayload(value: unknown, name: string): Record<string, unknown> {
   const payload = object(value, name);
-  if (encoder.encode(JSON.stringify(payload)).length > MAX_SYNC_CHANGE_BYTES) throw new Error(`${name} exceeds the 32 KiB payload limit.`);
+  if (encoder.encode(canonicalJson(payload)).length > MAX_SYNC_CHANGE_BYTES) throw new Error(`${name} exceeds the 32 KiB payload limit.`);
   return payload;
 }
 
@@ -78,7 +80,7 @@ export function parseSyncRequest(value: unknown): SyncRequest {
   });
   if (new Set(changes.map((change) => change.changeId)).size !== changes.length) throw new Error("Sync request repeats a change ID.");
   const request = { schema: SYNC_SCHEMA, clientId: root.clientId, deviceId: root.deviceId, requestId: root.requestId, cursor: root.cursor, changes } as const;
-  if (encoder.encode(JSON.stringify(request)).length > MAX_SYNC_BATCH_BYTES) throw new Error("Sync request exceeds the 256 KiB batch limit.");
+  if (encoder.encode(canonicalJson(request)).length > MAX_SYNC_BATCH_BYTES) throw new Error("Sync request exceeds the 256 KiB batch limit.");
   return request;
 }
 
@@ -86,7 +88,7 @@ export function parseSyncRequest(value: unknown): SyncRequest {
 export function parseSyncResponse(value: unknown, request: SyncRequest): SyncResponse {
   const root = object(value, "Sync response");
   if (Object.keys(root).sort().join(",") !== "acceptedChangeIds,conflicts,nextCursor,requestId,schema" || root.schema !== SYNC_SCHEMA || root.requestId !== request.requestId || !Array.isArray(root.acceptedChangeIds) || !Array.isArray(root.conflicts) || !(root.nextCursor === null || text(root.nextCursor, 512))) throw new Error("Sync response has unsupported fields or does not match its request.");
-  if (encoder.encode(JSON.stringify(root)).length > MAX_SYNC_BATCH_BYTES || root.conflicts.length > request.changes.length) throw new Error("Sync response exceeds the bounded response size.");
+  if (encoder.encode(canonicalJson(root)).length > MAX_SYNC_BATCH_BYTES || root.conflicts.length > request.changes.length) throw new Error("Sync response exceeds the bounded response size.");
   const submitted = new Set(request.changes.map((change) => change.changeId));
   const accepted = root.acceptedChangeIds;
   if (accepted.length > request.changes.length || accepted.some((id) => !text(id, 128) || !submitted.has(id)) || new Set(accepted).size !== accepted.length) throw new Error("Sync response acknowledges an unknown or duplicate change.");

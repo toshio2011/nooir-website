@@ -1,8 +1,12 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-15
-- **Current task/phase:** Close the two remaining rotated-frame Android API 35 sample-coordinate deltas before any production sampler integration.
-- **Published source:** `ca31517` on `codex/nooir-tools-parity`. No deployment, live device operation or firmware write.
+- **Updated:** 2026-12-16
+- **Current task/phase:** Harden browser-local Sync staging idempotency while the shared authenticated Sync/Nearby contract is under Master review; keep raster changes diagnostic-only until exact parity is demonstrated.
+- **Published source:** `1618e7a` on `codex/nooir-tools-parity`; this checkpoint has local changes pending. No deployment, live device operation or firmware write.
+- **Latest implementation checkpoint:** Local Sync request/receipt identity now uses strict deterministic JSON (sorted keys; rejects unsupported values, accessors, sparse/custom arrays, and non-plain objects). Request size accounting and replay checks use the same encoding. This remains local staging, not a live transport.
+- **Latest validation:** focused Vitest **11/11**, local Sync staging Chromium E2E **7/7**, production build and `git diff --check` passed. One initial focused test caught sparse-array classification; corrected before the passing run.
+- **Shared contract:** Folio PR #67 remains open. Website review requested exact JSON names/enum values, integer cursor representation, canonical payload digest, conflict response fields and snapshot pagination semantics. Do not bind the local journal to an unfinalized wire schema.
+- **Raster:** preserved Android references; no renderer change. The rotated-frame diagnostic remains two one-level pixel differences (six channels), and WebKit row conversion plus 15 Android browser profile comparisons remain unaccepted. No threshold reduction or speculative production sampling change.
 - **New completion checklist (1.6.8):**
   - **COMPLETE — Local snapshot damage protection:** browser-persisted Bookshelf/Journal/settings snapshots are schema-validated; corrupted state is surfaced, downloadable byte-for-byte and protected from overwrite pending explicit reset. Unit and Chromium E2E evidence recorded below.
   - **PARTIAL — Hub conversion parity:** EPUB/CBZ/XTC/XTCH and compression paths exist with pinned writer and Android raster references; WebKit row conversion and 15 Android browser raster comparisons remain failing. No rendering threshold is relaxed.
