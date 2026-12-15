@@ -1225,7 +1225,7 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   const comparisons = await page.evaluate(async ({ sourceBase64, frames, androidFormat, androidDither, androidRenderAlgorithm }) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
-    const result: Array<{ index: number; sourceRgbaSha256: string; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; scaleThenRotateRgbaDifferences: number; scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
+    const result: Array<{ index: number; sourceRgbaSha256: string; skiaRgbaDifferences: number; canvasRgbaDifferences: number; canvasDifferenceBounds: [number, number, number, number] | null; firstCanvasDifferences: Array<{ x: number; y: number; expected: number[]; actual: number[] }>; differingRowCount: number; differingColumnCount: number; mostAffectedRows: Array<{ y: number; channels: number }>; mostAffectedColumns: Array<{ x: number; channels: number }>; smoothingVariantDifferences: Array<{ quality: string; rgbaChannels: number }>; canvasPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; skiaPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; androidFramePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> }; highPrecisionRgbaDifferences: number; highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; matrixQ15RgbaDifferences: number; matrixQ15PageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; matrixQ15PixelDeltas: Array<{ x: number; y: number; source: [number, number]; expected: number[]; actual: number[]; taps: number[] }>; matrixLowpRgbaDifferences: number; matrixLowpPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; matrixLowpSeparateRgbaDifferences: number; matrixLowpSeparatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; scaleThenRotateRgbaDifferences: number; scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null; skiaPageSha256: string; canvasPageSha256: string; geometrySelectedPageSha256: string }> = [];
     try {
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height);
       const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
@@ -1346,6 +1346,13 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
           };
           let highPrecisionRgbaDifferences = 0;
           let highPrecisionPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
+          let matrixQ15RgbaDifferences = 0;
+          let matrixQ15PageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
+          let matrixQ15PixelDeltas: Array<{ x: number; y: number; source: [number, number]; expected: number[]; actual: number[]; taps: number[] }> = [];
+          let matrixLowpRgbaDifferences = 0;
+          let matrixLowpPageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
+          let matrixLowpSeparateRgbaDifferences = 0;
+          let matrixLowpSeparatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
           let scaleThenRotateRgbaDifferences = 0;
           let scaleThenRotatePageDiffs: { differingBytes: number; samples: Array<{ offset: number; expected: number; actual: number }> } | null = null;
           if (frame.landscape) {
@@ -1374,6 +1381,112 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             }
             const highPrecisionPage = encodeXtcPage(quantizeGray(480, 800, highPrecisionGray, depth, algorithm, androidDither), androidFormat);
             highPrecisionPageDiffs = pageDiffs(highPrecisionPage);
+
+            // Reproduce SkMatrix::setRectToRect + affine inverse before the
+            // Android 15 Q15 sampler. Direct ratio interpolation above is a
+            // separate candidate; the reference maps device pixel centers
+            // through its rounded inverse matrix.
+            const f = Math.fround;
+            const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
+            const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
+            const determinant = scaleX * scaleY;
+            const invX = f(scaleY / determinant), invY = f(-scaleX / determinant);
+            const invTx = f((-scaleY * tx) / determinant), invTy = f((scaleX * f(480 - ty)) / determinant);
+            const matrixQ15 = new Uint8ClampedArray(480 * 800 * 4);
+            for (let i = 0; i < 480 * 800; i++) matrixQ15.set([255, 255, 255, 255], i * 4);
+            for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+              const deviceX = f(px + 0.5), deviceY = f(py + 0.5);
+              const virtualX = deviceY, virtualY = f(480 - deviceX);
+              if (virtualX < x || virtualX >= x + drawWidth || virtualY < y || virtualY >= y + drawHeight) continue;
+              const sourceX = f(deviceY * invX + invTx), sourceY = f(deviceX * invY + invTy);
+              const qx = Math.floor(f(f(65536 * sourceX) + 0.5)) - 32768;
+              const qy = Math.floor(f(f(65536 * sourceY) + 0.5)) - 32768;
+              const sx = qx >> 16, sy = qy >> 16;
+              const qtx = ((qx ^ 0x8000) << 16) >> 16, qty = ((qy ^ 0x8000) << 16) >> 16;
+              const x0 = Math.max(0, Math.min(bitmap.width - 1, sx)), x1 = Math.max(0, Math.min(bitmap.width - 1, sx + 1));
+              const y0 = Math.max(0, Math.min(bitmap.height - 1, sy)), y1 = Math.max(0, Math.min(bitmap.height - 1, sy + 1));
+              const scaledMult = (a: number, b: number) => (a * b + (1 << 14)) >> 15;
+              const lerpX = (a: number, b: number) => {
+                const product = scaledMult(qtx, (b - a) << 7);
+                return (((((a + b) << 7) + product + 1) & 0xffff) >>> 1);
+              };
+              const lerpY = (a: number, b: number) => {
+                const product = scaledMult(qty, b - a);
+                return ((((a + b) + product + 0x80) & 0xffff) >>> 8);
+              };
+              const out = (py * 480 + px) * 4;
+              for (let channel = 0; channel < 3; channel++) {
+                const a = sourcePixels[(y0 * bitmap.width + x0) * 4 + channel]!;
+                const b = sourcePixels[(y0 * bitmap.width + x1) * 4 + channel]!;
+                const c = sourcePixels[(y1 * bitmap.width + x0) * 4 + channel]!;
+                const d = sourcePixels[(y1 * bitmap.width + x1) * 4 + channel]!;
+                matrixQ15[out + channel] = lerpY(lerpX(a, b), lerpX(c, d));
+              }
+              matrixQ15[out + 3] = 255;
+              if (matrixQ15PixelDeltas.length < 8 && [0, 1, 2].some((channel) => matrixQ15[out + channel] !== expected[out + channel])) {
+                matrixQ15PixelDeltas.push({ x: px, y: py, source: [sourceX, sourceY],
+                  expected: Array.from(expected.subarray(out, out + 4)), actual: Array.from(matrixQ15.subarray(out, out + 4)),
+                  taps: [y0 * bitmap.width + x0, y0 * bitmap.width + x1, y1 * bitmap.width + x0, y1 * bitmap.width + x1] });
+              }
+            }
+            const matrixQ15Gray = new Uint8Array(480 * 800);
+            for (let i = 0; i < matrixQ15Gray.length; i++) {
+              const at = i * 4;
+              matrixQ15Gray[i] = Math.trunc((matrixQ15[at]! * 299 + matrixQ15[at + 1]! * 587 + matrixQ15[at + 2]! * 114) / 1000);
+            }
+            const matrixQ15Page = encodeXtcPage(quantizeGray(480, 800, matrixQ15Gray, depth, algorithm, androidDither), androidFormat);
+            matrixQ15PageDiffs = pageDiffs(matrixQ15Page);
+            for (let pixel = 0; pixel < 480 * 800; pixel++) for (let channel = 0; channel < 3; channel++) {
+              if (matrixQ15[pixel * 4 + channel] !== expected[pixel * 4 + channel]) matrixQ15RgbaDifferences++;
+            }
+            const matrixLowp = new Uint8ClampedArray(480 * 800 * 4);
+            const matrixLowpSeparate = new Uint8ClampedArray(480 * 800 * 4);
+            for (let i = 0; i < 480 * 800; i++) matrixLowp.set([255, 255, 255, 255], i * 4);
+            for (let i = 0; i < 480 * 800; i++) matrixLowpSeparate.set([255, 255, 255, 255], i * 4);
+            for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
+              const deviceX = f(px + 0.5), deviceY = f(py + 0.5);
+              const virtualX = deviceY, virtualY = f(480 - deviceX);
+              if (virtualX < x || virtualX >= x + drawWidth || virtualY < y || virtualY >= y + drawHeight) continue;
+              const cx = f(deviceY * invX + invTx), cy = f(deviceX * invY + invTy);
+              const fx = f(f(cx + 0.5) - Math.floor(f(cx + 0.5)));
+              const fy = f(f(cy + 0.5) - Math.floor(f(cy + 0.5)));
+              const xIndices = [Math.max(0, Math.min(bitmap.width - 1, Math.floor(f(cx - 0.5)))), Math.max(0, Math.min(bitmap.width - 1, Math.floor(f(cx + 0.5))))];
+              const yIndices = [Math.max(0, Math.min(bitmap.height - 1, Math.floor(f(cy - 0.5)))), Math.max(0, Math.min(bitmap.height - 1, Math.floor(f(cy + 0.5))))];
+              const out = (py * 480 + px) * 4;
+              for (let channel = 0; channel < 3; channel++) {
+                let value = f(0), separate = f(0);
+                for (let iy = 0; iy < 2; iy++) for (let ix = 0; ix < 2; ix++) {
+                  const sampleX = xIndices[ix]!, sampleY = yIndices[iy]!;
+                  const sourceValue = f(sourcePixels[(sampleY * bitmap.width + sampleX) * 4 + channel]! * f(1 / 255));
+                  const wx = ix ? fx : f(1 - fx), wy = iy ? fy : f(1 - fy);
+                  const area = f(wx * wy);
+                  value = f(value + sourceValue * area);
+                  separate = f(separate + f(sourceValue * area));
+                }
+                matrixLowp[out + channel] = Math.max(0, Math.min(255, Math.round(f(value * 255))));
+                matrixLowpSeparate[out + channel] = Math.max(0, Math.min(255, Math.round(f(separate * 255))));
+              }
+              matrixLowp[out + 3] = 255;
+              matrixLowpSeparate[out + 3] = 255;
+            }
+            const matrixLowpGray = new Uint8Array(480 * 800);
+            for (let i = 0; i < matrixLowpGray.length; i++) {
+              const at = i * 4;
+              matrixLowpGray[i] = Math.trunc((matrixLowp[at]! * 299 + matrixLowp[at + 1]! * 587 + matrixLowp[at + 2]! * 114) / 1000);
+            }
+            const matrixLowpPage = encodeXtcPage(quantizeGray(480, 800, matrixLowpGray, depth, algorithm, androidDither), androidFormat);
+            matrixLowpPageDiffs = pageDiffs(matrixLowpPage);
+            const matrixLowpSeparateGray = new Uint8Array(480 * 800);
+            for (let i = 0; i < matrixLowpSeparateGray.length; i++) {
+              const at = i * 4;
+              matrixLowpSeparateGray[i] = Math.trunc((matrixLowpSeparate[at]! * 299 + matrixLowpSeparate[at + 1]! * 587 + matrixLowpSeparate[at + 2]! * 114) / 1000);
+            }
+            const matrixLowpSeparatePage = encodeXtcPage(quantizeGray(480, 800, matrixLowpSeparateGray, depth, algorithm, androidDither), androidFormat);
+            matrixLowpSeparatePageDiffs = pageDiffs(matrixLowpSeparatePage);
+            for (let pixel = 0; pixel < 480 * 800; pixel++) for (let channel = 0; channel < 3; channel++) {
+              if (matrixLowp[pixel * 4 + channel] !== expected[pixel * 4 + channel]) matrixLowpRgbaDifferences++;
+              if (matrixLowpSeparate[pixel * 4 + channel] !== expected[pixel * 4 + channel]) matrixLowpSeparateRgbaDifferences++;
+            }
 
             // Android draws into the rotated virtual landscape page. This
             // diagnostic splits the operation into filtering first and a
@@ -1413,6 +1526,8 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             mostAffectedColumns: index === 1 ? differingColumns.sort((a, b) => b.channels - a.channels).slice(0, 8) : [],
             smoothingVariantDifferences,
             canvasPageDiffs, skiaPageDiffs, androidFramePageDiffs, highPrecisionRgbaDifferences, highPrecisionPageDiffs,
+            matrixQ15RgbaDifferences, matrixQ15PageDiffs, matrixQ15PixelDeltas,
+            matrixLowpRgbaDifferences, matrixLowpPageDiffs, matrixLowpSeparateRgbaDifferences, matrixLowpSeparatePageDiffs,
             scaleThenRotateRgbaDifferences, scaleThenRotatePageDiffs,
             skiaPageSha256: await hex(skiaPage), canvasPageSha256: await hex(canvasPage), geometrySelectedPageSha256: await hex(geometrySelectedPage) });
         } finally { expectedBitmap.close(); }
