@@ -1,3 +1,6 @@
+import { parseJsonNoDuplicateKeys } from "../devices/canonicalJson";
+import { readBoundedUtf8 } from "./readBoundedUtf8";
+
 export const folioReviewInventoryUrl =
   "https://raw.githubusercontent.com/toshio2011/folio-nooir/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json";
 export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:a8f0123ce6d9858a5cff071d604407d35c434b36";
@@ -80,10 +83,9 @@ export async function loadReviewInventory(fetcher: typeof fetch = fetch, cache?:
   }
   if (response && !response.ok) networkError = new Error(`Folio review inventory request failed (${response.status}).`);
   if (response?.ok) {
-    const text = await response.text();
-    if (new TextEncoder().encode(text).byteLength > 128 * 1024) throw new Error("Folio review inventory exceeds its size limit.");
+    const text = await readBoundedUtf8(response, 128 * 1024, "Folio review inventory");
     let value: unknown;
-    try { value = JSON.parse(text); } catch { throw new Error("Folio review inventory is not valid JSON."); }
+    try { value = parseJsonNoDuplicateKeys(text); } catch { throw new Error("Folio review inventory is not valid JSON/UTF-8 or repeats an object field."); }
     const inventory = parseReviewInventory(value);
     try { storage?.setItem(folioReviewInventoryCacheKey, text); } catch { /* Browser storage may be disabled or full. */ }
     return { ...inventory, sourceState: "network" };
@@ -91,7 +93,7 @@ export async function loadReviewInventory(fetcher: typeof fetch = fetch, cache?:
   try {
     const cached = storage?.getItem(folioReviewInventoryCacheKey);
     if (cached && new TextEncoder().encode(cached).byteLength <= 128 * 1024) {
-      return { ...parseReviewInventory(JSON.parse(cached)), sourceState: "offline-cache" };
+      return { ...parseReviewInventory(parseJsonNoDuplicateKeys(cached)), sourceState: "offline-cache" };
     }
   } catch { /* Invalid or inaccessible cached data is ignored. */ }
   throw networkError;

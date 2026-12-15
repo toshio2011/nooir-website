@@ -32,4 +32,10 @@ describe("canonical JSON", () => {
     expect(() => parseJsonNoDuplicateKeys('{"outer":{"id":1,"\\u0069d":2}}')).toThrow(/repeats/);
     expect(parseJsonNoDuplicateKeys('{"items":[{"id":1},{"id":2}]}')).toEqual({ items: [{ id: 1 }, { id: 2 }] });
   });
+
+  it("rejects malformed Unicode so independent signers cannot hash different encodings", () => {
+    expect(() => canonicalJson("\ud800")).toThrow(/unpaired Unicode/);
+    expect(() => parseJsonNoDuplicateKeys('{"label":"\\ud800"}')).toThrow(/unpaired Unicode/);
+    expect(canonicalJson("Nooir 📖")).toBe('"Nooir 📖"');
+  });
 });

@@ -45,6 +45,11 @@ describe("Folio review resource inventory", () => {
     expect(loaded.sourceState).toBe("network");
   });
 
+  it("rejects duplicate fields from the canonical inventory response", async () => {
+    const duplicate = JSON.stringify(inventory).replace('"schema":"nooir-review-inventory-v1"', '"schema":"nooir-review-inventory-v1","schema":"nooir-review-inventory-v1"');
+    await expect(loadReviewInventory(async () => new Response(duplicate, { status: 200 }) as Response, null)).rejects.toThrow(/repeats an object field/i);
+  });
+
   it("falls back to validated metadata only after network loss", async () => {
     const values = new Map<string, string>();
     const cache = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); } };

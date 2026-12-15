@@ -1,4 +1,5 @@
 import { parseJsonNoDuplicateKeys } from "../devices/canonicalJson";
+import { readBoundedUtf8 } from "./readBoundedUtf8";
 
 export type ResourceKind = "hyphenation" | "translation";
 export type ResourceChannel = "stable" | "rc";
@@ -126,8 +127,7 @@ export async function loadResourceCatalog(options: CatalogOptions, fetcher: type
   const response = await fetcher(url, { credentials: "omit", cache: "no-cache" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`C3 resource catalog request failed (${response.status}).`);
-  const text = await response.text();
-  if (encoder.encode(text).length > 8192) throw new Error("C3 resource catalog exceeds its 8 KiB limit.");
+  const text = await readBoundedUtf8(response, 8192, "C3 resource catalog");
   let value: unknown;
   try { value = parseJsonNoDuplicateKeys(text); }
   catch (error) {
