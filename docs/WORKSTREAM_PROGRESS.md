@@ -2,9 +2,9 @@
 
 - **Updated:** 2026-12-16
 - **Current task/phase:** Harden browser-local Sync staging idempotency while the shared authenticated Sync/Nearby contract is under Master review; keep raster changes diagnostic-only until exact parity is demonstrated.
-- **Published source:** `6f7706e` on `codex/nooir-tools-parity`. No deployment, live device operation or firmware write.
+- **Published source:** `c53f377` on `codex/nooir-tools-parity`. No deployment, live device operation or firmware write.
 - **Latest implementation checkpoint:** Local Sync request/receipt identity now uses strict deterministic JSON (sorted keys; rejects unsupported values, accessors, sparse/custom arrays, and non-plain objects). Request size accounting and replay checks use the same encoding. This remains local staging, not a live transport.
-- **Latest validation:** published commit `6f7706e`; focused Vitest **11/11**, local Sync staging Chromium E2E **7/7**, production build and `git diff --check` passed. One initial focused test caught sparse-array classification; corrected before the passing run.
+- **Latest validation:** published commit `c53f377`; focused Vitest **11/11**, local Sync staging Chromium E2E **7/7**, reordered durable response replay E2E **1/1**, production build and `git diff --check` passed. One initial focused test caught sparse-array classification; corrected before the passing run.
 - **Shared contract:** Folio PR #67 remains open. Website review requested exact JSON names/enum values, integer cursor representation, canonical payload digest, conflict response fields and snapshot pagination semantics. Do not bind the local journal to an unfinalized wire schema.
 - **Raster:** preserved Android references; no renderer change. The rotated-frame diagnostic remains two one-level pixel differences (six channels), and WebKit row conversion plus 15 Android browser profile comparisons remain unaccepted. No threshold reduction or speculative production sampling change.
 - **New completion checklist (1.6.8):**
