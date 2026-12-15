@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin, ViteDevServer } from "vite";
 import { canonicalJson } from "./canonicalJson";
 import { parseDeviceSessionEnvelope, DEVICE_SESSION_SCHEMA, type DeviceCapabilityGrant, type DeviceIdentity } from "./sessionProtocol";
-import { parseSyncRequest, SYNC_SCHEMA, MAX_SYNC_BATCH_BYTES, type SyncResponse } from "./syncProtocol";
+import { parseSyncRequest, SYNC_SCHEMA, MAX_SYNC_BATCH_BYTES, type SyncRequest, type SyncResponse } from "./syncProtocol";
 
 const MAX_BODY = MAX_SYNC_BATCH_BYTES;
 const MAX_STORE = 4 * 1024 * 1024;
@@ -56,7 +56,7 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 
 function loadStore(raw: string): RelayStore {
   const value = JSON.parse(raw) as Partial<RelayStore>;
-  if (value.schema !== "nooir-local-relay-store/1" || !Number.isSafeInteger(value.sequence) || !value.records || !value.receipts ||
+  if (value.schema !== "nooir-local-relay-store/1" || !Number.isSafeInteger(value.sequence) || Number(value.sequence) < 0 || !value.records || !value.receipts ||
       Object.keys(value.records).length > MAX_RECORDS || Object.keys(value.receipts).length > MAX_RECEIPTS) throw new Error("Local relay store is invalid; it was left untouched.");
   return value as RelayStore;
 }
@@ -115,6 +115,8 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
     try {
       const path = url.pathname.slice(API.length);
       if (req.method === "POST" && path === "/pair/challenges") {
+        const input = await readBody(req);
+        if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0) { json(res, 400, { error: "challenge-request-invalid" }); return; }
         const challengeId = randomBytes(24).toString("base64url");
         const challenge = { nonce: randomBytes(32).toString("base64url"), expiresAt: now() + CHALLENGE_MS };
         for (const [id, value] of challenges) if (value.expiresAt <= now()) challenges.delete(id);
@@ -155,12 +157,14 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
         sessions.delete(token!); json(res, 200, { revoked: true }); return;
       }
       if (req.method === "GET" && path === "/device") {
+        if (!session.capabilities.some((grant) => grant.name === "device.read" && grant.version === 1)) { json(res, 403, { error: "scope-denied" }); return; }
         const device = options.devices[session.deviceId]; json(res, 200, { identity: device.identity, capabilities: session.capabilities }); return;
       }
       if (req.method === "POST" && path === "/sync/changes") {
         if (!session.capabilities.some((grant) => grant.name === "sync.push" && grant.version === 1)) { json(res, 403, { error: "scope-denied" }); return; }
-        let request;
-        try { request = parseSyncRequest(await readBody(req)); }
+        const rawRequest = await readBody(req);
+        let request: SyncRequest;
+        try { request = parseSyncRequest(rawRequest); }
         catch { throw Object.assign(new Error("Sync v1 request is invalid."), { status: 400 }); }
         if (request.deviceId !== session.deviceId) { json(res, 403, { error: "device-mismatch" }); return; }
         const digest = createHash("sha256").update(canonicalJson(request)).digest("hex");
@@ -197,7 +201,8 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
     } catch (error) {
       const tagged = typeof (error as { status?: unknown }).status === "number";
       const status = tagged ? Number((error as { status: number }).status) : 500;
-      json(res, status, { error: tagged && error instanceof Error ? error.message : "request-failed" });
+      const message = tagged && error instanceof Error ? error.message : status === 500 ? "request-failed" : "request-invalid";
+      json(res, status, { error: message });
     }
   };
 }

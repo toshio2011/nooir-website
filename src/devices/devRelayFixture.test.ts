@@ -52,8 +52,8 @@ async function pair() {
   expect(session.body.schema).toBe("nooir-device-session/1");
   return String(session.headers.authorization).replace(/^Bearer /, "");
 }
-function syncRequest(requestId: string, baseRevision: string | null) {
-  return { schema: SYNC_SCHEMA, clientId: "browser-fixture", deviceId: identity.deviceId, requestId, cursor: null, changes: [{ changeId: `change-${requestId}`, kind: "annotation", entityId: "book-1:note-1", baseRevision, changedAt: "2026-12-15T00:00:00.000Z", payload: { text: "synthetic note" } }] };
+function syncRequest(requestId: string, baseRevision: string | null, entityId = "book-1:note-1") {
+  return { schema: SYNC_SCHEMA, clientId: "browser-fixture", deviceId: identity.deviceId, requestId, cursor: null, changes: [{ changeId: `change-${requestId}`, kind: "annotation", entityId, baseRevision, changedAt: "2026-12-15T00:00:00.000Z", payload: { text: "synthetic note" } }] };
 }
 
 beforeAll(async () => {
@@ -97,7 +97,7 @@ describe("authenticated loopback relay fixture", () => {
 
   it("does not commit a failed persistence write and accepts a safe retry", async () => {
     await stopRelay(); await startRelay(() => { throw new Error("synthetic interrupted commit"); });
-    const token = await pair(), candidate = syncRequest("request-failure", null);
+    const token = await pair(), candidate = syncRequest("request-failure", null, "book-2:note-2");
     expect((await request("/sync/changes", candidate, token)).status).toBe(503);
     await stopRelay(); await startRelay();
     expect((await request("/sync/changes", candidate, await pair())).body.acceptedChangeIds).toEqual(["change-request-failure"]);
