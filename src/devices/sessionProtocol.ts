@@ -24,7 +24,7 @@ export type DeviceSessionEnvelope = {
   authorization: { sessionId: string; expiresAt: number; capabilities: readonly DeviceCapabilityGrant[] };
 };
 
-export type SessionTransportTrust = "owner-approved" | "mock" | "legacy-insecure";
+export type SessionTransportTrust = "owner-approved" | "development-fixture" | "mock" | "legacy-insecure";
 
 /** Only a future Master-approved transport may claim owner-approved trust. */
 export interface SessionTransport {
@@ -121,6 +121,7 @@ export class DeviceSessionClient {
 
   async pair(): Promise<SessionState> {
     if (this.transport.trust === "legacy-insecure") throw new Error("Legacy HTTP/WebSocket connections cannot establish a trusted device session.");
+    if (this.transport.trust === "development-fixture" && !this.transport.simulated) throw new Error("A development fixture must be explicitly marked simulated.");
     if (this.transport.trust === "mock" && !this.transport.simulated) throw new Error("Mock transport must be explicitly marked simulated.");
     if (this.current.kind === "forgotten") throw new Error("This local pairing was forgotten; clear it before pairing again.");
     const previousIdentity = this.current.kind === "paired" || this.current.kind === "disconnected" ? this.current.identity : undefined;

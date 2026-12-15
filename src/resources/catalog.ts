@@ -1,3 +1,5 @@
+import { parseJsonNoDuplicateKeys } from "../devices/canonicalJson";
+
 export type ResourceKind = "hyphenation" | "translation";
 export type ResourceChannel = "stable" | "rc";
 export type ResourceEntry = {
@@ -39,37 +41,6 @@ const allowedHyphenationCodes = new Set(["de", "es", "fi", "fr", "it", "pl", "ru
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isHash = (value: unknown, chars: number): value is string => typeof value === "string" && new RegExp(`^[a-f0-9]{${chars}}$`).test(value);
 const encoder = new TextEncoder();
-
-function skipSpace(text: string, from: number): number {
-  while (from < text.length && /\s/.test(text[from]!)) from++;
-  return from;
-}
-
-/** JSON.parse accepts duplicate object members; C3's streaming parser rejects them. */
-function assertNoDuplicateKeys(text: string): void {
-  const objects: Array<Set<string> | null> = [];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "{") { objects.push(new Set()); continue; }
-    if (ch === "[") { objects.push(null); continue; }
-    if (ch === "}" || ch === "]") { objects.pop(); continue; }
-    if (ch !== '"') continue;
-    const start = i;
-    i++;
-    while (i < text.length) {
-      if (text[i] === "\\") { i += 2; continue; }
-      if (text[i] === '"') break;
-      i++;
-    }
-    if (i >= text.length) return; // JSON.parse will report the truncated string.
-    if (skipSpace(text, i + 1) >= text.length || text[skipSpace(text, i + 1)] !== ":") continue;
-    const keys = objects.at(-1);
-    if (!keys) continue;
-    const key = JSON.parse(text.slice(start, i + 1)) as string;
-    if (keys.has(key)) throw new Error("C3 resource catalog repeats an object field.");
-    keys.add(key);
-  }
-}
 
 function catalogRelativePath(options: CatalogOptions): string {
   if (options.kind === "hyphenation") {
@@ -157,9 +128,12 @@ export async function loadResourceCatalog(options: CatalogOptions, fetcher: type
   if (!response.ok) throw new Error(`C3 resource catalog request failed (${response.status}).`);
   const text = await response.text();
   if (encoder.encode(text).length > 8192) throw new Error("C3 resource catalog exceeds its 8 KiB limit.");
-  assertNoDuplicateKeys(text);
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error("C3 resource catalog is not valid UTF-8 JSON."); }
+  try { value = parseJsonNoDuplicateKeys(text); }
+  catch (error) {
+    if (error instanceof Error && error.message.includes("repeats an object field")) throw new Error("C3 resource catalog repeats an object field.");
+    throw new Error("C3 resource catalog is not valid UTF-8 JSON.");
+  }
   return parseResourceCatalog(value, { ...options, resourcesRoot: root.toString() });
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canonicalJson } from "./canonicalJson";
+import { canonicalJson, parseJsonNoDuplicateKeys } from "./canonicalJson";
 
 describe("canonical JSON", () => {
   it("sorts object keys recursively while preserving array order", () => {
@@ -26,5 +26,10 @@ describe("canonical JSON", () => {
     expect(() => canonicalJson({ [Symbol("hidden")]: 1 })).toThrow(/symbol/);
     const customized = [1] as number[] & { hidden?: number }; customized.hidden = 2;
     expect(() => canonicalJson(customized)).toThrow(/extra array properties/);
+  });
+
+  it("rejects repeated JSON member names, including escaped-equivalent names", () => {
+    expect(() => parseJsonNoDuplicateKeys('{"outer":{"id":1,"\\u0069d":2}}')).toThrow(/repeats/);
+    expect(parseJsonNoDuplicateKeys('{"items":[{"id":1},{"id":2}]}')).toEqual({ items: [{ id: 1 }, { id: 2 }] });
   });
 });

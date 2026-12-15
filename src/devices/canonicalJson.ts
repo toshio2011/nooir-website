@@ -1,4 +1,30 @@
 /** Canonical UTF-8 JSON text used for durable local request/response identity. */
+export function parseJsonNoDuplicateKeys(text: string): unknown {
+  const objects: Array<Set<string> | null> = [];
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i]!;
+    if (ch === "{") { objects.push(new Set()); continue; }
+    if (ch === "[") { objects.push(null); continue; }
+    if (ch === "}" || ch === "]") { objects.pop(); continue; }
+    if (ch !== '"') continue;
+    const start = i;
+    i += 1;
+    while (i < text.length) {
+      if (text[i] === "\\") { i += 2; continue; }
+      if (text[i] === '"') break;
+      i += 1;
+    }
+    if (i >= text.length) break; // JSON.parse reports malformed strings.
+    const after = text.slice(i + 1).match(/^\s*:/);
+    const keys = objects.at(-1);
+    if (!after || !keys) continue;
+    const key = JSON.parse(text.slice(start, i + 1)) as string;
+    if (keys.has(key)) throw new Error("JSON repeats an object field.");
+    keys.add(key);
+  }
+  return JSON.parse(text) as unknown;
+}
+
 export function canonicalJson(value: unknown): string {
   const active = new WeakSet<object>();
 
