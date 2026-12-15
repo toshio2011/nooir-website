@@ -8,7 +8,7 @@
   "runtime": "Java 21",
   "architecture": "aarch64",
   "runner": "ubuntu-24.04-arm",
-  "runId": 49426695254,
+  "runId": 49428059825,
   "referenceArtifactSha256": {
     "hub-android-inner-recovery-rendered-frame-2-v1.png": "8d743884c25dfc6fca550ece287c08fee79b5bb98ac2aa2a727c260367a5b102",
     "hub-android-page-levels-line-art-480x800-landscape-v1.bin": "52e07f0ff221bd6f970bb3f6d23b66ca4f7bbdd714cb67b5591c2e7c65766d69",
@@ -22,11 +22,15 @@
     "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-0-v1.png": "a03a4dd4b5cdf0ffe1b79a41b2c79f5b3be1b55495ff3ad136e2437d303fac64",
     "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-1-v1.png": "fbe3468f4d313372899eda39019ab6ce83ca756e53ff144966cfd1658610a0f9",
     "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-2-v1.png": "d42de179a53bc85f020fae39126ba4c6b2ae318ffcc44dcaed8c615d885f1df5",
-    "hub-android-oversized-row-x4-xtch-landscape-enlarge-book-v1.bin": "d65eb25f9f4a3d56b607f85b7c9c2fbf007cbe2ce7f4659dbdb83d6565650541"
+    "hub-android-oversized-row-x4-xtch-landscape-enlarge-book-v1.bin": "d65eb25f9f4a3d56b607f85b7c9c2fbf007cbe2ce7f4659dbdb83d6565650541",
+    "hub-android-oversized-row-x4-xtch-landscape-no-enlarge-rendered-frame-0-v1.png": "5eecb34d91b44091633f3fa182288103bd65d303f7fb41af960009424092e15d",
+    "hub-android-oversized-row-x4-xtch-landscape-no-enlarge-rendered-frame-1-v1.png": "d42de179a53bc85f020fae39126ba4c6b2ae318ffcc44dcaed8c615d885f1df5",
+    "hub-android-oversized-row-x4-xtch-landscape-no-enlarge-book-v1.bin": "48b52f192978be92cf4274d57e629d6a1b2436dabe35348c658375de6c019945",
+    "hub-android-writer-parity-matrix-v1.json": "8092f2ec49cc686a77f7bc2c36a9235eb67a3220db474872b19c3fcdb03c7257"
   },
   "comparison": {
-    "commonOutputFiles": 67,
-    "changedOutputFiles": 13,
+    "commonOutputFiles": 71,
+    "changedOutputFiles": 17,
     "decodedSourceRgbaHashesMatch": true,
     "landscape528ChangedPixels": 112684,
     "landscape528MaxGrayDelta": 1,
@@ -40,7 +44,7 @@
     "panelExportCoordinatesMatchX86": true,
     "innerRecoveryBookChangedBytes": 290,
     "rowRecoveryBookChangedBytes": 47824,
-    "note": "All panel/source coordinates and detection order match; platform-specific native raster bytes propagate into rendered frames, checksummed page exports, and XTCH book containers. Exact output comparison remains enforced per architecture.",
+    "note": "The architecture-specific capture set is complete for the checked synthetic suite: source hashes, panel regions/order and recovery coordinates match, while native raster deltas propagate into page rasters and XTC/XTCH writer hashes. Exact comparison remains enforced per architecture.",
     "innerRecoveryExportCoordinatesMatchX86": true,
     "oversizedLandscapeFrame0ChangedPixels": 167381,
     "oversizedLandscapeFrame0ChangedChannels": 502143,
