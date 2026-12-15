@@ -22,7 +22,11 @@ try {
   run(["x509", "-req", "-in", csr, "-CA", ca, "-CAkey", caKey, "-CAcreateserial", "-out", cert, "-days", "1", "-extfile", ext, "-extensions", "server"]);
   run(["genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-out", simulatorKey]);
   run(["pkey", "-in", simulatorKey, "-pubout", "-out", simulatorPublic]);
-  if (process.platform !== "win32") {\n    await chmod(key, 0o600); await chmod(caKey, 0o600); await chmod(simulatorKey, 0o600);\n  }
+  if (process.platform !== "win32") {
+    await chmod(key, 0o600);
+    await chmod(caKey, 0o600);
+    await chmod(simulatorKey, 0o600);
+  }
   const identity = { deviceId: "sim-x4-local", family: "folio-nooir", model: "x4-simulator", boardRevision: "development", firmwareVersion: "1.6.8-dev", buildId: "local-relay" };
   const device = join(temp, "simulator-device.json");
   await writeFile(device, JSON.stringify({ identity, capabilities: [{ name: "device.read", version: 1 }, { name: "sync.push", version: 1 }] }, null, 2), { mode: 0o600 });
