@@ -86,6 +86,9 @@ test("updates the local app shell and reopens offline without caching user conte
   expect(manifest).toMatchObject({ short_name: "Nooir", display: "standalone", start_url: "./", scope: "./" });
 });
 
+test.describe("update prompt UI", () => {
+test.use({ serviceWorkers: "block" });
+
 test("keeps a waiting PWA update until the reader explicitly requests reload", async ({ page }) => {
   await page.goto("./");
   await expect(page).toHaveTitle(/Nooir/);
@@ -104,6 +107,7 @@ test("keeps a waiting PWA update until the reader explicitly requests reload", a
   await notice.getByRole("button", { name: "Reload to update" }).click();
   expect(await workerMessages()).toEqual([{ type: "NOOIR_ACTIVATE_UPDATE" }]);
   await expect(notice.getByRole("button")).toHaveText("Updating…");
+});
 });
 
 test.describe("update prompt timeout", () => {
