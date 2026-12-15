@@ -216,7 +216,7 @@ export function nooirDevRelayPlugin(): Plugin {
   const publicKeyPath = process.env.NOOIR_DEV_DEVICE_PUBLIC_KEY, devicePath = process.env.NOOIR_DEV_DEVICE_JSON;
   if (!certPath || !keyPath || !publicKeyPath || !devicePath) throw new Error("Set NOOIR_DEV_TLS_CERT, NOOIR_DEV_TLS_KEY, NOOIR_DEV_DEVICE_PUBLIC_KEY and NOOIR_DEV_DEVICE_JSON for the explicit simulator fixture.");
   const cert = readFileSync(certPath), key = readFileSync(keyPath);
-  if (statSync(keyPath).mode & 0o077) throw new Error("Development TLS private-key file permissions must be owner-only.");
+  if (process.platform !== "win32" && (statSync(keyPath).mode & 0o077)) throw new Error("Development TLS private-key file permissions must be owner-only.");
   const certificate = new X509Certificate(cert), privateKey = createPrivateKey(key);
   const certPublic = certificate.publicKey.export({ type: "spki", format: "der" });
   const keyPublic = createPublicKey(privateKey).export({ type: "spki", format: "der" });
