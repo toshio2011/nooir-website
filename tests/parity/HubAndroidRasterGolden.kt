@@ -22,7 +22,9 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
+import java.util.Collections
 import java.util.zip.ZipFile
+import org.junit.AfterClass
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +44,23 @@ import org.robolectric.annotation.GraphicsMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @Config(sdk = [35], manifest = Config.NONE)
 class HubAndroidRasterGolden {
+    companion object {
+        private val collectedArchitectureDeltas = Collections.synchronizedList(mutableListOf<JSONObject>())
+
+        @AfterClass @JvmStatic fun writeAndAssertCollectedArchitectureDeltas() {
+            if (System.getProperty("nooir.collectAndroidRasterDeltas") != "true") return
+            val deltas = synchronized(collectedArchitectureDeltas) { collectedArchitectureDeltas.toList() }
+            val report = JSONObject()
+                .put("format", "nooir-android-raster-delta-report-v1")
+                .put("architecture", System.getProperty("os.arch"))
+                .put("deltas", org.json.JSONArray().apply { deltas.forEach { put(it) } })
+            val output = File(System.getProperty("nooir.android.output", "target/android-reference")).canonicalFile
+            output.mkdirs()
+            File(output, "android-raster-delta-report-v1.json").writeText(report.toString(2) + "\n")
+            assertTrue("Android exact-reference mismatches: ${deltas.joinToString { it.optString("file") }}", deltas.isEmpty())
+        }
+    }
+
     private val websiteRoot = File(System.getProperty("nooir.website.root", "..")).canonicalFile
     private val fixtures = File(websiteRoot, "tests/fixtures")
     private val output = File(System.getProperty("nooir.android.output", "target/android-reference")).canonicalFile
@@ -841,7 +860,19 @@ class HubAndroidRasterGolden {
         val isArm64 = System.getProperty("os.arch").lowercase() in setOf("aarch64", "arm64")
         val expected = if (isArm64 && arm64Expected.isFile) arm64Expected else File(fixtures, filename)
         if (updateGoldens) expected.writeBytes(actual)
-        else assertArrayEquals("Android reference golden differs: $filename", expected.readBytes(), actual)
+        else {
+            val expectedBytes = expected.readBytes()
+            if (System.getProperty("nooir.collectAndroidRasterDeltas") == "true") {
+                if (!expectedBytes.contentEquals(actual)) synchronized(collectedArchitectureDeltas) {
+                    collectedArchitectureDeltas.add(JSONObject()
+                        .put("file", filename)
+                        .put("expectedBytes", expectedBytes.size)
+                        .put("actualBytes", actual.size)
+                        .put("expectedSha256", sha256(expectedBytes))
+                        .put("actualSha256", sha256(actual)))
+                }
+            } else assertArrayEquals("Android reference golden differs: $filename", expectedBytes, actual)
+        }
     }
 
     private fun ensureLargePanelGridFixture() {

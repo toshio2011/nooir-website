@@ -121,6 +121,7 @@ java \
   -Drobolectric.usePreinstrumentedJars=true \
   -Dnooir.website.root="$website_root" \
   -Dnooir.android.output="$work/generated" \
+  -Dnooir.collectAndroidRasterDeltas=true \
   -Dnooir.updateGoldens="${UPDATE_HUB_ANDROID_GOLDENS:-false}" \
   -Dnooir.updateCompressionGoldens="${UPDATE_HUB_COMPRESSION_GOLDENS:-false}" \
   -cp "$test_jar:$dependency_cp:$website_root/tests/android-raster/src/test/resources" \
