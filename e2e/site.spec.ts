@@ -2739,13 +2739,17 @@ test("mobile Activity Queue can save an actual conversion result without switchi
   await expect(queueBar.getByRole("button", { name: "Process queued jobs" })).toBeVisible();
   await queueBar.getByRole("button", { name: "Process queued jobs" }).click();
   await expect(queueBar.getByText("Converted file is ready. Save it or share it with an installed app.")).toBeVisible({ timeout: 20_000 });
+  await expect(queueBar.getByText(/Manual device handoff.*does not upload files or perform remote installation\./)).toBeVisible();
+  await expect(queueBar.getByRole("link", { name: "Open saved reader pages" })).toHaveAttribute("href", "#devices");
   const downloadWait = page.waitForEvent("download");
   await queueBar.getByRole("button", { name: "Save converted file" }).click();
   const download = await downloadWait;
   expect(download.suggestedFilename()).toBe("queue-save.xtch");
   const output = new Uint8Array(await readFile((await download.path())!));
   expect(inspectXtcBook(output, 1)).toMatchObject({ format: "XTCH", pageCount: 1, width: 480, height: 800 });
-  await expect(page.locator(".activity-list li").first()).toContainText("Downloaded");
+  const completedJob = page.locator(".activity-list li").first();
+  await expect(completedJob).toContainText("Downloaded");
+  await expect(completedJob.getByRole("link", { name: "Open reader pages for manual transfer" })).toHaveAttribute("href", "#devices");
 });
 
 test("mobile Activity Queue discard releases output and allows a retry", async ({ page }) => {

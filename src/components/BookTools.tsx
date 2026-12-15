@@ -27,6 +27,13 @@ type PanelPrefs = {
 };
 type WorkflowStep = "input" | "device" | "output" | "settings" | "preview" | "convert" | "queue";
 
+function ManualHandoffInstructions() {
+  return <div className="manual-handoff-note">
+    <p><strong>Manual device handoff.</strong> Save the converted file, then open your reader’s built-in Files page and choose it there. This website does not upload files or perform remote installation.</p>
+    <a className="text-link" href="#devices">Open saved reader pages</a>
+  </div>;
+}
+
 const MAX_MOBILE_QUEUE_BYTES = 128 * 1024 * 1024;
 const MAX_QUEUE_ITEMS = 12;
 const workflowSteps: Array<{ id: WorkflowStep; label: string }> = [
@@ -617,6 +624,7 @@ export default function BookTools() {
             <button type="button" className="button button-secondary full-width" onClick={cancel}>Cancel conversion</button>
           </div> : lastExport ? <div className="mobile-export-actions">
             <p role="status">Converted file is ready. Save it or share it with an installed app.</p>
+            <ManualHandoffInstructions />
             <button type="button" className="button button-primary full-width" onClick={saveLastExport}>Save converted file</button>
             {shareSupported && <button type="button" className="button button-secondary full-width" onClick={() => void shareLastExport()}>Share file…</button>}
             <button type="button" className="text-link" onClick={discardLastExport}>Discard temporary export</button>
@@ -656,6 +664,7 @@ export default function BookTools() {
           <div className="activity-line"><strong>{item.file.name}</strong><span>{item.state}</span></div>
           <progress max="1" value={item.progress} aria-label={item.file.name + " conversion progress"} />
           <small>{item.message || (item.state === "Queued" ? "Waiting for conversion." : item.state)}</small>
+          {item.state === "Downloaded" && <a className="text-link activity-handoff-link" href="#devices">Open reader pages for manual transfer</a>}
           {!busy && (item.state === "Error" || item.state === "Cancelled" || item.state === "Discarded") && <button className="button button-secondary" type="button" aria-label={`Retry conversion of ${item.file.name}`} onClick={() => retryConversion(item.id)}>Retry conversion</button>}
         </li>)}</ul>}
         <div className="tool-actions"><button className="button button-primary" type="button" disabled={busy || queuedCount === 0} onClick={() => void processQueue()}>Process queued jobs</button>{busy && <button className="button button-secondary" type="button" onClick={cancel}>Cancel processing</button>}</div>
@@ -666,6 +675,7 @@ export default function BookTools() {
             <button type="button" className="button button-secondary full-width" onClick={cancel}>Cancel conversion</button>
           </div> : lastExport ? <div className="mobile-export-actions">
             <p role="status">Converted file is ready. Save it or share it with an installed app.</p>
+            <ManualHandoffInstructions />
             <button type="button" className="button button-primary full-width" onClick={saveLastExport}>Save converted file</button>
             {shareSupported && <button type="button" className="button button-secondary full-width" onClick={() => void shareLastExport()}>Share file…</button>}
             <button type="button" className="text-link" onClick={discardLastExport}>Discard temporary export</button>

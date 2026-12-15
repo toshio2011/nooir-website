@@ -8,7 +8,7 @@
   "runtime": "Java 21",
   "architecture": "aarch64",
   "runner": "ubuntu-24.04-arm",
-  "runId": 49424741885,
+  "runId": 49425475999,
   "referenceArtifactSha256": {
     "hub-android-inner-recovery-rendered-frame-2-v1.png": "8d743884c25dfc6fca550ece287c08fee79b5bb98ac2aa2a727c260367a5b102",
     "hub-android-page-levels-line-art-480x800-landscape-v1.bin": "52e07f0ff221bd6f970bb3f6d23b66ca4f7bbdd714cb67b5591c2e7c65766d69",
@@ -20,11 +20,12 @@
     "hub-android-row-inner-recovery-x4-xtch-book-v1.bin": "3c553465084e04345e58ab81e79b6dcf575caadce3b9d9a5985a9a787eb5f63f",
     "hub-android-inner-recovery-export-v1.json": "65fdd0e5f89df377dc0edc935b258a0dbbe1e2cd3ba92913eb0d2a9925c2746c",
     "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-0-v1.png": "a03a4dd4b5cdf0ffe1b79a41b2c79f5b3be1b55495ff3ad136e2437d303fac64",
-    "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-1-v1.png": "fbe3468f4d313372899eda39019ab6ce83ca756e53ff144966cfd1658610a0f9"
+    "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-1-v1.png": "fbe3468f4d313372899eda39019ab6ce83ca756e53ff144966cfd1658610a0f9",
+    "hub-android-oversized-row-x4-xtch-landscape-enlarge-rendered-frame-2-v1.png": "d42de179a53bc85f020fae39126ba4c6b2ae318ffcc44dcaed8c615d885f1df5"
   },
   "comparison": {
-    "commonOutputFiles": 65,
-    "changedOutputFiles": 11,
+    "commonOutputFiles": 66,
+    "changedOutputFiles": 12,
     "decodedSourceRgbaHashesMatch": true,
     "landscape528ChangedPixels": 112684,
     "landscape528MaxGrayDelta": 1,
@@ -45,6 +46,9 @@
     "oversizedLandscapeFrame0MaxChannelDelta": 22,
     "oversizedLandscapeFrame1ChangedPixels": 158602,
     "oversizedLandscapeFrame1ChangedChannels": 475806,
-    "oversizedLandscapeFrame1MaxChannelDelta": 23
+    "oversizedLandscapeFrame1MaxChannelDelta": 23,
+    "oversizedLandscapeFrame2ChangedPixels": 224130,
+    "oversizedLandscapeFrame2ChangedChannels": 672390,
+    "oversizedLandscapeFrame2MaxChannelDelta": 22
   }
 }

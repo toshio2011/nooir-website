@@ -60,6 +60,9 @@
 .activity-line strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .activity-list progress { width: 100%; height: 7px; accent-color: var(--moss-deep); }
 .activity-list small { color: var(--ink-muted); font-size: 10px; }
+.manual-handoff-note { display: grid; gap: 5px; border-inline-start: 2px solid var(--moss); padding-inline-start: 10px; }
+.manual-handoff-note p { margin: 0; color: var(--ink-muted); font-size: 10px; line-height: 1.55; }
+.manual-handoff-note a, .activity-handoff-link { display: inline-flex; align-items: center; min-height: 44px; color: var(--moss-deep); font-size: 11px; }
 .inspection-card { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 17px; }
 .inspection-card > strong { font: 500 20px Georgia, serif; }
 .inspection-card > p { margin: 6px 0 15px; color: var(--ink-soft); font-size: 11px; }
