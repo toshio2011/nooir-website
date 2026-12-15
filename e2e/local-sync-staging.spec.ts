@@ -95,7 +95,14 @@ test.describe("local-first Sync staging", () => {
         ],
       };
       const committed = await journal.applyResponse(request.requestId, response);
-      const duplicate = await journal.applyResponse(request.requestId, response);
+      const reorderedResponse = structuredClone(response);
+      reorderedResponse.conflicts = reorderedResponse.conflicts.map((conflict) => ({
+        serverPayload: conflict.serverPayload, serverRevision: conflict.serverRevision, changeId: conflict.changeId,
+      }));
+      const duplicate = await journal.applyResponse(request.requestId, {
+        conflicts: reorderedResponse.conflicts, nextCursor: reorderedResponse.nextCursor,
+        acceptedChangeIds: reorderedResponse.acceptedChangeIds, requestId: reorderedResponse.requestId, schema: reorderedResponse.schema,
+      });
       const conflicts = await journal.listConflicts();
       const keepLocal = await journal.resolveConflict("request-conflict:local-position", "local");
       const useRemote = await journal.resolveConflict("request-conflict:local-note", "server");
