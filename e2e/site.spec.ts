@@ -426,6 +426,52 @@ test("local resource import persists in browser storage and filters five device 
   await expect(persisted.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
 });
 
+test("local resource vault v2 migrates an existing v1 package without changing its bytes", async ({ page }) => {
+  await page.route("**/resource-v1-seed.html", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>synthetic storage seed</title>" }));
+  await page.goto("/resource-v1-seed.html");
+  const legacyBytes = Buffer.from("synthetic legacy package");
+  const legacyHash = createHash("sha256").update(legacyBytes).digest("hex");
+  await page.evaluate(async ({ bytes, hash }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("nooir-local-resources-v1", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("resources", { keyPath: "id" });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("resources", "readwrite");
+      transaction.objectStore("resources").put({ id: "legacy-resource", filename: "legacy.cphyph", kind: "hyphenation", bytes: bytes.length,
+        sha256: hash, profiles: ["x4"], importedAt: 1, content: new Blob([new Uint8Array(bytes)]) });
+      transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+  }, { bytes: [...legacyBytes], hash: legacyHash });
+
+  await page.goto("/#resources");
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  const imported = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(imported.getByText("legacy.cphyph", { exact: true })).toBeVisible();
+  const migrated = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("nooir-local-resources-v1"); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
+    });
+    const transaction = db.transaction(["resources", "contents"], "readonly");
+    const [metadata, content] = await Promise.all([
+      new Promise<Record<string, unknown>>((resolve, reject) => { const request = transaction.objectStore("resources").get("legacy-resource"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }),
+      new Promise<Blob>((resolve, reject) => { const request = transaction.objectStore("contents").get("legacy-resource"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }),
+    ]);
+    const bytes = await content.arrayBuffer();
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (value) => value.toString(16).padStart(2, "0")).join("");
+    db.close();
+    return { metadataHasInlineContent: "content" in metadata, bytes: content.size, digest };
+  });
+  expect(migrated).toEqual({ metadataHasInlineContent: false, bytes: legacyBytes.length, digest: legacyHash });
+  const downloadWait = page.waitForEvent("download");
+  await imported.getByRole("button", { name: "Save for manual handoff" }).click();
+  const download = await downloadWait;
+  expect(await readFile((await download.path())!)).toEqual(legacyBytes);
+});
+
 test("device workspace remembers local addresses and uses its synthetic adapter without contacting a reader", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
