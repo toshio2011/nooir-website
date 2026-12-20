@@ -313,8 +313,8 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Resources" }).click();
   await expect(page.getByText(/Official Folio Nooir resource catalog/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Catalog contract" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/README.md");
-  await expect(page.getByRole("link", { name: "Pinned review inventory" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json");
+  await expect(page.getByRole("link", { name: "Catalog contract" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/resources/catalogs/README.md");
+  await expect(page.getByRole("link", { name: "Pinned review inventory" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/resources/catalogs/review/inventory.json");
   await expect(page.getByText(/Folio stable and RC catalogs are unpopulated/i)).toBeVisible();
   await expect(page.locator(".resource-pack")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry matches the x3 candidate hint.");
@@ -534,6 +534,27 @@ test("device workspace remembers local addresses and uses its synthetic adapter 
 
   await page.getByRole("button", { name: "Remove saved address" }).click();
   await expect(page.getByText("Saved readers will appear here.")).toBeVisible();
+});
+
+test("CrossPoint-compatible plugin executes a local action inside the isolated mobile host", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const picker = page.getByLabel("Select local plugin files");
+  await picker.setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Local host: '+api.name;host.append(heading);api.registerAction('hello',async args=>({message:'hello from local plugin',value:args.value}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Fixture plugin","description":"Synthetic local fixture"}') },
+    { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("local fixture asset") },
+  ]);
+  const frame = page.frameLocator('iframe[title="Fixture plugin local plugin"]');
+  await expect(frame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
+  await page.getByRole("button", { name: "Run hello" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('"message":"hello from local plugin"');
+  expect(requests.some((url) => /192\.168\.|localhost:\d+/.test(url))).toBe(false);
+  await expect(page.getByText("No device connection", { exact: true })).toBeVisible();
 });
 
 test("defers local tools until approached and avoids loading PDF.js for image conversion", async ({ page }) => {

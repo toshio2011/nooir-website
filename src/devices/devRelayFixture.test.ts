@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createServer, request as httpsRequest, type Server } from "node:https";
-import { generateKeyPairSync, createHash, sign } from "node:crypto";
+import { generateKeyPairSync, createHash, sign, type KeyObject } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -13,7 +13,7 @@ import type { DeviceIdentity } from "./sessionProtocol";
 const identity: DeviceIdentity = { deviceId: "sim-x4-fixture", family: "folio-nooir", model: "x4-simulator", boardRevision: "test", firmwareVersion: "1.6.8-dev", buildId: "test-run" };
 const capabilities = [{ name: "sync.push", version: 1 }, { name: "device.read", version: 1 }];
 let dir = "", server: Server, port = 0, origin = "", ca = Buffer.alloc(0);
-let devicePrivateKey: ReturnType<typeof generateKeyPairSync>["privateKey"], devicePublicKey = "", storePath = "";
+let devicePrivateKey: KeyObject, devicePublicKey = "", storePath = "";
 
 function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST") {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {

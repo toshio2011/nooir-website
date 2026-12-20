@@ -2,8 +2,8 @@ import { parseJsonNoDuplicateKeys } from "../devices/canonicalJson";
 import { readBoundedUtf8 } from "./readBoundedUtf8";
 
 export const folioReviewInventoryUrl =
-  "https://raw.githubusercontent.com/toshio2011/folio-nooir/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json";
-export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:a8f0123ce6d9858a5cff071d604407d35c434b36";
+  "https://raw.githubusercontent.com/toshio2011/folio-nooir/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/resources/catalogs/review/inventory.json";
+export const folioReviewInventoryCacheKey = "nooir:folio-resource-review:5fa605e48f6ddabed12b2c24d6c6ad4623293ae6";
 
 export type ReviewResource = {
   kind: string;
@@ -23,7 +23,7 @@ export type ReviewResource = {
 export type ReviewInventory = { entries: ReviewResource[] };
 export type LoadedReviewInventory = ReviewInventory & { sourceState: "network" | "offline-cache" };
 
-const allowedKinds = new Set(["translation", "hyphenation", "bitmap-font", "native-font", "license"]);
+const allowedKinds = new Set(["translation", "hyphenation", "bitmap-font", "native-font", "dictionary", "license"]);
 const allowedProfiles = new Set(["x3", "x4", "x4-pro", "x4-classic", "picco"]);
 const hashPattern = /^[a-f0-9]{64}$/;
 

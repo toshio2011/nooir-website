@@ -2,7 +2,7 @@
 import { canonicalJson, parseJsonNoDuplicateKeys } from "./canonicalJson";
 import { DeviceSessionClient, parseDeviceSessionEnvelope, type DeviceSessionEnvelope, type PairingChallenge, type SessionTransport } from "./sessionProtocol";
 import { parseSyncRequest, parseSyncResponse, type SyncResponse } from "./syncProtocol";
-import { parseSyncV1Response, verifySyncV1Request, type SyncV1Response } from "./syncV1Protocol";
+import { parseSyncV1Response, parseSyncV1Snapshot, prepareSyncV1Request, type SyncV1Response, type SyncV1SnapshotPage } from "./syncV1Protocol";
 
 const MAX_API_RESPONSE_BYTES = 256 * 1024;
 type FetchLike = typeof fetch;
@@ -54,7 +54,7 @@ class LoopbackSessionTransport implements SessionTransport {
       if (!this.token) throw new Error("Pair with the development fixture before requesting a capability.");
       headers.set("Authorization", `Bearer ${this.token}`);
     }
-    if (init.body !== undefined) headers.set("Content-Type", "application/json");
+    if (init.body !== undefined && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
     const response = await this.fetcher(new URL(path, this.baseUrl), { ...init, headers, credentials: "omit", cache: "no-store", redirect: "error", signal: init.signal ?? AbortSignal.timeout(5_000) });
     if (!response.ok) throw new Error(`Development device API request failed (${response.status}).`);
     const declaredLength = response.headers.get("content-length");
@@ -107,10 +107,21 @@ class LoopbackSessionTransport implements SessionTransport {
 
   async sendSyncV1(request: unknown, deviceId: string): Promise<SyncV1Response> {
     if (!this.token) throw new Error("Pair with the development fixture before requesting Sync v1.");
-    const checked = await verifySyncV1Request(request);
-    if (checked.deviceId !== deviceId) throw new Error("Sync v1 device identity does not match the paired fixture.");
-    const raw = await this.request("/api/v1/sync/changes", { method: "POST", body: canonicalJson(checked) }, true);
-    return parseSyncV1Response(raw, checked);
+    const prepared = await prepareSyncV1Request(request);
+    if (prepared.request.deviceId !== deviceId) throw new Error("Sync v1 device identity does not match the paired fixture.");
+    const raw = await this.request("/api/v1/sync/changes", { method: "POST", body: prepared.body,
+      headers: { "Content-Type": "application/vnd.nooir.sync.v1+json" } }, true);
+    return parseSyncV1Response(raw, prepared.request, prepared.bodySha256);
+  }
+
+  async getSyncV1Snapshot(cursor: string, limit: number): Promise<SyncV1SnapshotPage> {
+    if (!this.token) throw new Error("Pair with the development fixture before requesting Sync v1 snapshot data.");
+    if (!/^(0|[1-9]\d{0,19})$/.test(cursor) || BigInt(cursor) > 18_446_744_073_709_551_615n || !Number.isInteger(limit) || limit < 1 || limit > 16) {
+      throw new Error("Sync v1 snapshot cursor or page limit is invalid.");
+    }
+    const query = new URLSearchParams({ cursor, limit: String(limit) });
+    const raw = await this.request(`/api/v1/sync/snapshot?${query.toString()}`, { headers: { Accept: "application/vnd.nooir.sync.v1+json" } }, true);
+    return parseSyncV1Snapshot(raw, cursor, limit);
   }
 
   async revoke(): Promise<void> {
@@ -173,5 +184,10 @@ export class LoopbackDevelopmentApiClient {
     const state = this.sessions.state;
     if (state.kind !== "paired" || !this.sessions.authorize("sync.write")) throw new Error("Pair with the local fixture first.");
     return this.transport.sendSyncV1(request, state.identity.deviceId);
+  }
+  async getSyncV1Snapshot(cursor: string, limit = 16): Promise<SyncV1SnapshotPage> {
+    const state = this.sessions.state;
+    if (state.kind !== "paired" || !this.sessions.authorize("sync.read")) throw new Error("Pair with the local fixture first.");
+    return this.transport.getSyncV1Snapshot(cursor, limit);
   }
 }

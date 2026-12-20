@@ -74,8 +74,8 @@ const request = (deviceId: string, requestId: string, cursor: string | null, bas
 const requestV1 = (deviceId: string, requestId: string, operationId: string, sinceCursor: string | null, baseRevision: string | null, text: string) => {
   const payload = { text };
   const payloadSha256 = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
-  return { schema: "nooir-sync/1", deviceId, requestId, sinceCursor,
-    changes: [{ operationId, entityType: "annotation", entityId: "fixture-note-v1", operation: "upsert", baseRevision, payloadSha256, payload }] };
+  return { schema: "nooir.sync.changes.v1", deviceId, requestId, sinceCursor: sinceCursor ?? "0",
+    changes: [{ operationId, entity: "annotation", entityId: "fixture-note-v1", mutation: "upsert", baseRevision: baseRevision ?? "0", payloadSha256, payload }] };
 };
 
 describe("approved loopback development device API", () => {
@@ -90,7 +90,16 @@ describe("approved loopback development device API", () => {
     const directory = await mkdtemp(join(tmpdir(), "nooir-loopback-test-")); tempDirs.push(directory);
     const journalPath = join(directory, "sync-journal.json");
     const first = await startFixture(journalPath);
-    const client = new LoopbackDevelopmentApiClient({ baseUrl: first.ready.url, websiteOrigin: origin, pinnedDeviceSpkiBase64: first.ready.publicKeySpki, fetcher: trustedFetch(first.ready) });
+    const sentV1Bodies: Array<{ body: string; bearer: string }> = [];
+    const baseFetch = trustedFetch(first.ready);
+    const recordingFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : input.toString());
+      if (url.pathname === "/api/v1/sync/changes" && typeof init?.body === "string") {
+        sentV1Bodies.push({ body: init.body, bearer: new Headers(init.headers).get("Authorization") ?? "" });
+      }
+      return baseFetch(input, init);
+    }) as typeof fetch;
+    const client = new LoopbackDevelopmentApiClient({ baseUrl: first.ready.url, websiteOrigin: origin, pinnedDeviceSpkiBase64: first.ready.publicKeySpki, fetcher: recordingFetch });
 
     await expect(client.pair("000000")).rejects.toThrow(/403/);
     expect(client.state.kind).not.toBe("paired");
@@ -113,11 +122,22 @@ describe("approved loopback development device API", () => {
 
     const v1InitialRequest = requestV1(first.ready.deviceId, "a".repeat(32), "b".repeat(32), null, null, "v1 local note");
     const [v1Initial, v1Replay] = await Promise.all([client.sendSyncV1(v1InitialRequest), client.sendSyncV1(v1InitialRequest)]);
-    expect(v1Initial).toMatchObject({ requestId: "a".repeat(32), results: [{ operationId: "b".repeat(32), status: "applied" }], nextCursor: "1" });
+    expect(v1Initial).toMatchObject({ schema: "nooir.sync.ack.v1", requestId: "a".repeat(32), results: [{ operationId: "b".repeat(32), status: "applied", entityRevision: "1" }], cursor: "1" });
     expect(v1Replay).toEqual(v1Initial);
-    const v1ConflictRequest = requestV1(first.ready.deviceId, "c".repeat(32), "d".repeat(32), "1", null, "stale v1 note");
+    const sent = sentV1Bodies[0]!;
+    expect(v1Initial.requestSha256).toBe(createHash("sha256").update(sent.body, "utf8").digest("hex"));
+    const whitespaceReplay = await baseFetch(new URL("/api/v1/sync/changes", first.ready.url), { method: "POST",
+      headers: { Authorization: sent.bearer, "Content-Type": "application/vnd.nooir.sync.v1+json" }, body: `${sent.body} ` });
+    expect(whitespaceReplay.status).toBe(409);
+    const snapshot = await client.getSyncV1Snapshot("0", 16);
+    expect(snapshot).toMatchObject({ schema: "nooir.sync.snapshot.v1", fromCursor: "0", cursor: "1", hasMore: false,
+      changes: [{ entity: "annotation", entityId: "fixture-note-v1", payload: { text: "v1 local note" } }] });
+    const v1ConflictRequest = requestV1(first.ready.deviceId, "c".repeat(32), "d".repeat(32), "1", "0", "stale v1 note");
     const v1Conflict = await client.sendSyncV1(v1ConflictRequest);
-    expect(v1Conflict).toMatchObject({ results: [{ status: "conflict", remoteRevision: "1", remotePayload: { text: "v1 local note" } }], nextCursor: "1" });
+    expect(v1Conflict).toMatchObject({ results: [{ operationId: "d".repeat(32), status: "conflict", code: "stale-base", entityRevision: "1" }], cursor: "1" });
+    const operationReplay = await client.sendSyncV1(requestV1(first.ready.deviceId, "e".repeat(32), "b".repeat(32), "1", "0", "v1 local note"));
+    expect(operationReplay).toMatchObject({ results: [{ operationId: "b".repeat(32), status: "replayed", entityRevision: "1" }] });
+    await expect(client.sendSyncV1(requestV1(first.ready.deviceId, "f".repeat(32), "b".repeat(32), "1", "0", "changed operation"))).rejects.toThrow(/409/);
     await expect(client.sendSyncV1(requestV1(first.ready.deviceId, "a".repeat(32), "b".repeat(32), null, null, "altered v1 content"))).rejects.toThrow(/409/);
 
     const initialRequest = request(first.ready.deviceId, "request-1", null, null, "local note");
@@ -140,6 +160,7 @@ describe("approved loopback development device API", () => {
     expect(restarted.ready.publicKeySpki).toBe(first.ready.publicKeySpki);
     expect(await resumed.sendSync(conflictRequest)).toEqual(conflict);
     expect(await resumed.sendSyncV1(v1InitialRequest)).toEqual(v1Initial);
+    expect(await resumed.getSyncV1Snapshot("0", 16)).toEqual(snapshot);
     await resumed.revoke();
     await expect(resumed.sendSync(request(restarted.ready.deviceId, "request-3", "1", "1", "after revoke"))).rejects.toThrow(/Pair with the local fixture first/);
   });

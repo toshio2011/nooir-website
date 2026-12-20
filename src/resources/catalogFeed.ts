@@ -27,7 +27,7 @@ export type WebsiteCatalogFeed = {
   manualDownloadsEnabled: boolean;
 };
 
-export const folioCatalogSourceRevision = "a8f0123ce6d9858a5cff071d604407d35c434b36";
+export const folioCatalogSourceRevision = "5fa605e48f6ddabed12b2c24d6c6ad4623293ae6";
 export const folioResourceContractUrl = `https://github.com/toshio2011/folio-nooir/blob/${folioCatalogSourceRevision}/resources/catalogs/README.md`;
 export const folioReviewInventoryPageUrl = `https://github.com/toshio2011/folio-nooir/blob/${folioCatalogSourceRevision}/resources/catalogs/review/inventory.json`;
 

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { canonicalJson, parseJsonNoDuplicateKeys } from "../../src/devices/canonicalJson.ts";
-import { parseSyncV1Request } from "../../src/devices/syncV1Protocol.ts";
+import { parseSyncV1RequestBody, type SyncV1SnapshotChange } from "../../src/devices/syncV1Protocol.ts";
 
 const MAX_BODY = 256 * 1024;
 const MAX_STORE = 4 * 1024 * 1024;
@@ -17,7 +17,9 @@ const text = (value: unknown, max: number): value is string => typeof value === 
 const record = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
 type StoredEntity = { revision: string; payload: Record<string, unknown> };
-type SyncV1State = { cursor: string; entities: Record<string, StoredEntity>; receipts: Record<string, { digest: string; response: unknown }> };
+type StoredV1Entity = StoredEntity & { entity: string; mutation: string };
+type SyncV1State = { cursor: string; entities: Record<string, StoredV1Entity>; receipts: Record<string, { digest: string; response: unknown }>;
+  operations: Record<string, { digest: string; result: Record<string, unknown> }>; events: SyncV1SnapshotChange[] };
 type State = { schema: 1; cursor: number; entities: Record<string, StoredEntity>; receipts: Record<string, { digest: string; response: unknown }>; syncV1: SyncV1State };
 
 function validateRequest(value: unknown): Record<string, unknown> {
@@ -42,7 +44,8 @@ function validateRequest(value: unknown): Record<string, unknown> {
   return value;
 }
 
-function emptyState(): State { return { schema: 1, cursor: 0, entities: {}, receipts: {}, syncV1: { cursor: "0", entities: {}, receipts: {} } }; }
+function emptySyncV1(): SyncV1State { return { cursor: "0", entities: {}, receipts: {}, operations: {}, events: [] }; }
+function emptyState(): State { return { schema: 1, cursor: 0, entities: {}, receipts: {}, syncV1: emptySyncV1() }; }
 
 function validState(value: unknown): value is State {
   if (!record(value) || value.schema !== 1 || !Number.isSafeInteger(value.cursor) || Number(value.cursor) < 0 ||
@@ -53,10 +56,20 @@ function validState(value: unknown): value is State {
   if (!legacyValid) return false;
   if (!("syncV1" in value)) return true;
   const syncV1 = value.syncV1;
+  const syncV1EntityValid = (item: unknown) => record(item) && text(item.revision, 20) && record(item.payload) &&
+    ((item.entity === undefined && item.mutation === undefined) ||
+      (typeof item.entity === "string" && ["progress", "annotation", "folder", "reading_session"].includes(item.entity) &&
+       typeof item.mutation === "string" && ["upsert", "tombstone", "append"].includes(item.mutation)));
+  const operationValid = (item: unknown) => record(item) && /^[a-f0-9]{64}$/.test(String(item.digest)) && record(item.result);
+  const eventValid = (item: unknown) => record(item) && /^(0|[1-9]\d{0,19})$/.test(String(item.sequence)) && text(item.entity, 32) &&
+    text(item.mutation, 16) && text(item.entityId, 64) && /^(0|[1-9]\d{0,19})$/.test(String(item.entityRevision)) &&
+    record(item.payload) && /^[a-f0-9]{64}$/.test(String(item.payloadSha256));
   return record(syncV1) && /^(0|[1-9]\d{0,19})$/.test(String(syncV1.cursor)) && record(syncV1.entities) && record(syncV1.receipts) &&
     Object.keys(syncV1.entities).length <= 10_000 && Object.keys(syncV1.receipts).length <= 2_000 &&
-    Object.entries(syncV1.entities).every(([key, item]) => text(key, 512) && record(item) && text(item.revision, 20) && record(item.payload)) &&
-    Object.entries(syncV1.receipts).every(([key, item]) => /^[a-f0-9]{32}$/.test(key) && record(item) && /^[a-f0-9]{64}$/.test(String(item.digest)) && "response" in item);
+    Object.entries(syncV1.entities).every(([key, item]) => text(key, 512) && syncV1EntityValid(item)) &&
+    Object.entries(syncV1.receipts).every(([key, item]) => /^[a-f0-9]{32}$/.test(key) && record(item) && /^[a-f0-9]{64}$/.test(String(item.digest)) && "response" in item) &&
+    (syncV1.operations === undefined || (record(syncV1.operations) && Object.keys(syncV1.operations).length <= 20_000 && Object.entries(syncV1.operations).every(([key, item]) => /^[a-f0-9]{32}$/.test(key) && operationValid(item)))) &&
+    (syncV1.events === undefined || (Array.isArray(syncV1.events) && syncV1.events.length <= 10_000 && syncV1.events.every(eventValid)));
 }
 
 async function atomicWrite(path: string, contents: string): Promise<void> {
@@ -103,13 +116,13 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
   const identityPublicKey = createPublicKey(identityPrivateKey);
   const publicSpki = identityPublicKey.export({ type: "spki", format: "der" }).toString("base64");
   const keyId = createHash("sha256").update(Buffer.from(publicSpki, "base64")).digest("hex");
-  const deviceId = `fixture-${createHash("sha256").update(resolve(statePath)).digest("hex").slice(0, 32)}`;
+  const deviceId = `fixture-${createHash("sha256").update(resolve(statePath)).digest("hex").slice(0, 24)}`;
   const pairingCode = String(randomInt(100_000, 1_000_000));
   let state = emptyState();
   try {
     const saved = parseJsonNoDuplicateKeys(await readFile(statePath, "utf8"));
     if (!validState(saved)) throw new Error("Development Sync journal is malformed or outside its bounds.");
-    state = { ...saved, syncV1: saved.syncV1 ?? emptyState().syncV1 };
+    state = { ...saved, syncV1: { ...emptySyncV1(), ...saved.syncV1 } };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") { await rm(directory, { recursive: true, force: true }); throw error; }
   }
@@ -121,8 +134,8 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
   const identity = { deviceId, family: "folio-nooir", model: "X4 fixture", boardRevision: "simulated", firmwareVersion: "1.6.8-dev-fixture", buildId: "loopback-only" };
   const capabilities = [
     { name: "device.identity.read", version: 1 },
-    { name: "sync.read", version: 1, maxPageSize: 100 },
-    { name: "sync.write", version: 1, maxBytes: MAX_BODY },
+    { name: "sync.read", version: 1, maxPageSize: 16 },
+    { name: "sync.write", version: 1, maxBytes: 64 * 1024 },
   ];
   let expectedHost = "";
   let syncQueue: Promise<void> = Promise.resolve();
@@ -141,16 +154,18 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
       "Access-Control-Allow-Headers": "Authorization, Content-Type", "Vary": "Origin",
       ...(request.headers["access-control-request-private-network"] === "true" ? { "Access-Control-Allow-Private-Network": "true" } : {}),
     } : {};
-    const send = (status: number, body: unknown) => {
+    const send = (status: number, body: unknown, contentType = "application/json") => {
       const bytes = Buffer.from(JSON.stringify(body));
-      response.writeHead(status, { ...cors, "Content-Type": "application/json", "Cache-Control": "no-store", "Content-Length": bytes.length, "X-Content-Type-Options": "nosniff" });
+      response.writeHead(status, { ...cors, "Content-Type": contentType, "Cache-Control": "no-store", "Content-Length": bytes.length, "X-Content-Type-Options": "nosniff" });
       response.end(bytes);
     };
     void (async () => {
       try {
         if (origin !== expectedOrigin) { send(403, { error: "origin-denied" }); return; }
         if (request.headers.host !== expectedHost && request.headers.host !== expectedHost.replace("127.0.0.1", "localhost")) { send(421, { error: "host-denied" }); return; }
-        if (request.url !== "/v1/challenge" && request.url !== "/v1/pair" && request.url !== "/v1/sync" && request.url !== "/api/v1/sync/changes" && request.url !== "/v1/session") {
+        const requestUrl = new URL(request.url ?? "/", expectedOrigin);
+        if (requestUrl.pathname !== "/v1/challenge" && requestUrl.pathname !== "/v1/pair" && requestUrl.pathname !== "/v1/sync" &&
+            requestUrl.pathname !== "/api/v1/sync/changes" && requestUrl.pathname !== "/api/v1/sync/snapshot" && requestUrl.pathname !== "/v1/session") {
           send(404, { error: "not-found" }); return;
         }
         if (request.method === "OPTIONS") {
@@ -161,14 +176,18 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
           }
           response.writeHead(204, cors); response.end(); return;
         }
-        const readBody = async (): Promise<unknown> => {
+        const readRawBody = async (maxBytes = MAX_BODY): Promise<Buffer> => {
           const parts: Buffer[] = []; let size = 0;
           for await (const chunk of request) {
             const part = Buffer.from(chunk); size += part.length;
-            if (size > MAX_BODY) throw new Error("request-too-large");
+            if (size > maxBytes) throw new Error("request-too-large");
             parts.push(part);
           }
-          return parseJsonNoDuplicateKeys(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(parts)));
+          return Buffer.concat(parts);
+        };
+        const readBody = async (): Promise<unknown> => {
+          const bytes = await readRawBody();
+          return parseJsonNoDuplicateKeys(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
         };
         const session = () => {
           const token = request.headers.authorization?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
@@ -212,46 +231,94 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
           if (!current) { send(401, { error: "session-required" }); return; }
           sessions.delete(current.token); send(200, { revoked: true }); return;
         }
-        if (request.method === "POST" && request.url === "/api/v1/sync/changes") {
+        if (request.method === "POST" && requestUrl.pathname === "/api/v1/sync/changes" && !requestUrl.search) {
           await serializeSync(async () => {
             const current = session();
             if (!current?.grant.capabilities.has("sync.write")) { send(401, { error: "sync-write-session-required" }); return; }
-            const parsed = parseSyncV1Request(await readBody());
+            if (request.headers["content-type"]?.split(";")[0]?.trim().toLowerCase() !== "application/vnd.nooir.sync.v1+json") {
+              send(415, { error: "sync-v1-content-type-required" }); return;
+            }
+            const rawBody = await readRawBody(64 * 1024);
+            const bodyText = new TextDecoder("utf-8", { fatal: true }).decode(rawBody);
+            const parsed = parseSyncV1RequestBody(bodyText);
             if (parsed.deviceId !== deviceId) { send(403, { error: "device-identity-mismatch" }); return; }
             for (const change of parsed.changes) {
-              if (createHash("sha256").update(canonicalJson(change.payload)).digest("hex") !== change.payloadSha256) { send(400, { error: "payload-digest-mismatch" }); return; }
+              const payloadDigest = createHash("sha256").update(canonicalJson(change.payload)).digest("hex");
+              if (payloadDigest !== change.payloadSha256) { send(400, { error: "payload-digest-mismatch" }); return; }
             }
-            const digest = createHash("sha256").update(canonicalJson(parsed)).digest("hex");
+            const digest = createHash("sha256").update(rawBody).digest("hex");
             const journal = state.syncV1;
             const receipt = Object.hasOwn(journal.receipts, parsed.requestId) ? journal.receipts[parsed.requestId] : undefined;
-            if (receipt) { if (receipt.digest !== digest) { send(409, { error: "request-id-content-mismatch" }); return; } send(200, receipt.response); return; }
-            const currentCursor = journal.cursor === "0" ? null : journal.cursor;
-            if (parsed.sinceCursor !== currentCursor) { send(409, { error: "cursor-conflict", currentCursor }); return; }
+            if (receipt) { if (receipt.digest !== digest) { send(409, { error: "request-id-content-mismatch" }); return; }
+              send(200, receipt.response, "application/vnd.nooir.sync.v1+json"); return; }
+            const operationDigests = parsed.changes.map((change) => createHash("sha256").update(canonicalJson(change)).digest("hex"));
+            for (let index = 0; index < parsed.changes.length; index += 1) {
+              const previous = journal.operations[parsed.changes[index]!.operationId];
+              if (previous && previous.digest !== operationDigests[index]) { send(409, { error: "operation-id-content-mismatch" }); return; }
+            }
             const candidate = structuredClone(state);
-            const nextRevision = (BigInt(candidate.syncV1.cursor) + 1n).toString();
             const results: Array<Record<string, unknown>> = [];
-            let applied = 0;
-            for (const change of parsed.changes) {
-              const key = `${change.entityType}:${change.entityId}`;
+            candidate.syncV1.operations ??= {};
+            candidate.syncV1.events ??= [];
+            for (let index = 0; index < parsed.changes.length; index += 1) {
+              const change = parsed.changes[index]!;
+              const digestForOperation = operationDigests[index]!;
+              const priorOperation = candidate.syncV1.operations[change.operationId];
+              if (priorOperation) {
+                results.push({ operationId: change.operationId, status: "replayed", ...(typeof priorOperation.result.entityRevision === "string" ? { entityRevision: priorOperation.result.entityRevision } : {}) });
+                continue;
+              }
+              const key = `${change.entity}:${change.entityId}`;
               const stored = candidate.syncV1.entities[key];
-              if ((stored?.revision ?? null) !== change.baseRevision) {
-                results.push({ operationId: change.operationId, status: "conflict", remoteRevision: stored?.revision ?? "0", remotePayload: stored?.payload ?? {} });
+              if (change.entity === "reading_session" && stored) {
+                const replay = { operationId: change.operationId, status: "replayed", entityRevision: stored.revision };
+                results.push(replay);
+                candidate.syncV1.operations[change.operationId] = { digest: digestForOperation, result: replay };
+              } else if ((stored?.revision ?? "0") !== change.baseRevision) {
+                const conflict = { operationId: change.operationId, status: "conflict", code: "stale-base", ...(stored ? { entityRevision: stored.revision } : {}) };
+                results.push(conflict);
+                candidate.syncV1.operations[change.operationId] = { digest: digestForOperation, result: conflict };
               } else {
-                candidate.syncV1.entities[key] = { revision: nextRevision, payload: change.payload };
-                results.push({ operationId: change.operationId, status: "applied" });
-                applied++;
+                const nextRevision = (BigInt(candidate.syncV1.cursor) + 1n).toString();
+                const applied = { operationId: change.operationId, status: "applied", entityRevision: nextRevision };
+                const storedChange = { entity: change.entity, mutation: change.mutation, entityId: change.entityId,
+                  entityRevision: nextRevision, payload: change.payload, payloadSha256: change.payloadSha256 };
+                candidate.syncV1.cursor = nextRevision;
+                candidate.syncV1.entities[key] = { revision: nextRevision, payload: change.payload, entity: change.entity, mutation: change.mutation };
+                candidate.syncV1.events.push({ sequence: nextRevision, ...storedChange });
+                results.push(applied);
+                candidate.syncV1.operations[change.operationId] = { digest: digestForOperation, result: applied };
               }
             }
-            if (applied) candidate.syncV1.cursor = nextRevision;
-            const nextCursor = candidate.syncV1.cursor === "0" ? null : candidate.syncV1.cursor;
-            const answer = { requestId: parsed.requestId, requestDigest: digest, serverRevision: candidate.syncV1.cursor, results, nextCursor,
-              snapshot: { revision: candidate.syncV1.cursor, cursor: nextCursor } };
+            const answer = { schema: "nooir.sync.ack.v1", requestId: parsed.requestId, requestSha256: digest, cursor: candidate.syncV1.cursor, results };
             Object.defineProperty(candidate.syncV1.receipts, parsed.requestId, { value: { digest, response: answer }, enumerable: true, configurable: true, writable: true });
-            if (Object.keys(candidate.syncV1.receipts).length > 2_000) { send(507, { error: "fixture-receipt-limit" }); return; }
+            if (Object.keys(candidate.syncV1.receipts).length > 2_000 || Object.keys(candidate.syncV1.operations).length > 20_000 || candidate.syncV1.events.length > 10_000) { send(507, { error: "fixture-receipt-limit" }); return; }
             await atomicWrite(statePath, JSON.stringify(candidate));
             state = candidate;
-            send(200, answer);
+            send(200, answer, "application/vnd.nooir.sync.v1+json");
           });
+          return;
+        }
+        if (request.method === "GET" && requestUrl.pathname === "/api/v1/sync/snapshot") {
+          const current = session();
+          if (!current?.grant.capabilities.has("sync.read")) { send(401, { error: "sync-read-session-required" }); return; }
+          if ([...requestUrl.searchParams.keys()].some((key) => key !== "cursor" && key !== "limit") ||
+              requestUrl.searchParams.getAll("cursor").length !== 1 || requestUrl.searchParams.getAll("limit").length !== 1) {
+            send(400, { error: "snapshot-query-invalid" }); return;
+          }
+          const cursor = requestUrl.searchParams.get("cursor")!;
+          const limitText = requestUrl.searchParams.get("limit")!;
+          if (!/^(0|[1-9]\d{0,19})$/.test(cursor) || BigInt(cursor) > 18_446_744_073_709_551_615n || !/^(?:[1-9]|1[0-6])$/.test(limitText)) {
+            send(400, { error: "snapshot-query-invalid" }); return;
+          }
+          const start = BigInt(cursor);
+          const all = state.syncV1.events ?? [];
+          const pending = all.filter((event) => BigInt(event.sequence) > start);
+          const limit = Number(limitText);
+          const changes = pending.slice(0, limit);
+          const pageCursor = changes.length ? changes[changes.length - 1]!.sequence : cursor;
+          const answer = { schema: "nooir.sync.snapshot.v1", fromCursor: cursor, cursor: pageCursor, hasMore: pending.length > changes.length, changes };
+          send(200, answer, "application/vnd.nooir.sync.v1+json");
           return;
         }
         if (request.method === "POST" && request.url === "/v1/sync") {

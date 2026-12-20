@@ -32,6 +32,12 @@ describe("Folio review resource inventory", () => {
     expect(() => parseReviewInventory({ ...inventory, entries: [{ ...bitmap, styles: "regular" }] })).toThrow(/metadata validation/i);
   });
 
+  it("accepts an empty or populated dictionary class without claiming package readiness", () => {
+    const dictionary = { ...entry, kind: "dictionary", path: "dictionaries/english-basic.zip", format: "stardict-zip-v1" };
+    expect(parseReviewInventory({ ...inventory, entries: [dictionary] }).entries[0]).toMatchObject({ kind: "dictionary", status: "review-only" });
+    expect(parseReviewInventory({ ...inventory, entries: [] }).entries).toEqual([]);
+  });
+
   it("loads bounded pinned metadata without credentials or resource downloads", async () => {
     let requested = "";
     const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -40,7 +46,7 @@ describe("Folio review resource inventory", () => {
       return new Response(JSON.stringify(inventory), { status: 200 });
     };
     const loaded = await loadReviewInventory(fetcher as typeof fetch);
-    expect(requested).toContain("/a8f0123ce6d9858a5cff071d604407d35c434b36/");
+    expect(requested).toContain("/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/");
     expect(loaded.entries).toHaveLength(1);
     expect(loaded.sourceState).toBe("network");
   });
