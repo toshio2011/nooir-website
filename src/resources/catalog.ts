@@ -1,3 +1,6 @@
+import { parseJsonNoDuplicateKeys } from "../devices/canonicalJson";
+import { readBoundedUtf8 } from "./readBoundedUtf8";
+
 export type ResourceKind = "hyphenation" | "translation";
 export type ResourceChannel = "stable" | "rc";
 export type ResourceEntry = {
@@ -40,37 +43,6 @@ const isRecord = (value: unknown): value is Record<string, unknown> => typeof va
 const isHash = (value: unknown, chars: number): value is string => typeof value === "string" && new RegExp(`^[a-f0-9]{${chars}}$`).test(value);
 const encoder = new TextEncoder();
 
-function skipSpace(text: string, from: number): number {
-  while (from < text.length && /\s/.test(text[from]!)) from++;
-  return from;
-}
-
-/** JSON.parse accepts duplicate object members; C3's streaming parser rejects them. */
-function assertNoDuplicateKeys(text: string): void {
-  const objects: Array<Set<string> | null> = [];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i]!;
-    if (ch === "{") { objects.push(new Set()); continue; }
-    if (ch === "[") { objects.push(null); continue; }
-    if (ch === "}" || ch === "]") { objects.pop(); continue; }
-    if (ch !== '"') continue;
-    const start = i;
-    i++;
-    while (i < text.length) {
-      if (text[i] === "\\") { i += 2; continue; }
-      if (text[i] === '"') break;
-      i++;
-    }
-    if (i >= text.length) return; // JSON.parse will report the truncated string.
-    if (skipSpace(text, i + 1) >= text.length || text[skipSpace(text, i + 1)] !== ":") continue;
-    const keys = objects.at(-1);
-    if (!keys) continue;
-    const key = JSON.parse(text.slice(start, i + 1)) as string;
-    if (keys.has(key)) throw new Error("C3 resource catalog repeats an object field.");
-    keys.add(key);
-  }
-}
-
 function catalogRelativePath(options: CatalogOptions): string {
   if (options.kind === "hyphenation") {
     if (options.finnishSupplement) return `catalogs/${options.channel}/hyphenation/fi.json`;
@@ -90,7 +62,7 @@ function entryAssetPath(revision: string, kind: ResourceKind, sha256: string): s
 export function parseResourceCatalog(value: unknown, options: CatalogOptions): ResourceCatalog {
   const path = catalogRelativePath(options);
   const root = new URL(options.resourcesRoot);
-  if (!root.pathname.endsWith("/resources/")) throw new Error("Nooir resources root is invalid.");
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) throw new Error("Nooir resources root is invalid.");
   if (!isRecord(value)) throw new Error("C3 resource catalog must be a JSON object.");
   const requiredRoot = ["schema", "kind", "channel", "revision", "format", "requires", "notices", "sources", "entries"];
   const allowedRoot = new Set([...requiredRoot, "source", "keyset"]);
@@ -149,22 +121,30 @@ export function parseResourceCatalog(value: unknown, options: CatalogOptions): R
 }
 
 export async function loadResourceCatalog(options: CatalogOptions, fetcher: typeof fetch = fetch): Promise<ResourceCatalog | null> {
-  const base = new URL(import.meta.env.BASE_URL, globalThis.location?.origin ?? "https://nooir.invalid");
-  const root = new URL("resources/", base);
+  const root = new URL(options.resourcesRoot);
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) {
+    throw new Error("C3 resource catalog root must be a clean HTTPS canonical resources path.");
+  }
   const url = new URL(catalogRelativePath(options), root);
-  const response = await fetcher(url, { credentials: "omit", cache: "no-cache" });
+  if (url.origin !== root.origin || !url.pathname.startsWith(root.pathname)) throw new Error("C3 catalog path escaped the configured canonical resource root.");
+  const response = await fetcher(url, { credentials: "omit", cache: "no-cache", redirect: "error", referrerPolicy: "no-referrer" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`C3 resource catalog request failed (${response.status}).`);
-  const text = await response.text();
-  if (encoder.encode(text).length > 8192) throw new Error("C3 resource catalog exceeds its 8 KiB limit.");
-  assertNoDuplicateKeys(text);
+  const text = await readBoundedUtf8(response, 8192, "C3 resource catalog");
   let value: unknown;
-  try { value = JSON.parse(text); } catch { throw new Error("C3 resource catalog is not valid UTF-8 JSON."); }
+  try { value = parseJsonNoDuplicateKeys(text); }
+  catch (error) {
+    if (error instanceof Error && error.message.includes("repeats an object field")) throw new Error("C3 resource catalog repeats an object field.");
+    throw new Error("C3 resource catalog is not valid UTF-8 JSON.");
+  }
   return parseResourceCatalog(value, { ...options, resourcesRoot: root.toString() });
 }
 
 export function resourceAssetUrl(resource: ResourceEntry, resourcesRoot: string): string {
   const root = new URL(resourcesRoot);
+  if (root.protocol !== "https:" || root.username || root.password || root.search || root.hash || !root.pathname.endsWith("/resources/")) {
+    throw new Error("Nooir resources root is invalid.");
+  }
   const asset = new URL(resource.assetPath, root);
   if (asset.origin !== root.origin || !asset.pathname.startsWith(new URL("snapshots/", root).pathname) || asset.search || asset.hash) {
     throw new Error("C3 resource asset URL must remain under the same-origin immutable snapshot path.");

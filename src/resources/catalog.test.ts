@@ -72,4 +72,17 @@ describe("Folio Nooir C3 AssetCatalog v1 distribution", () => {
     await expect(loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: root }, fetcher as typeof fetch))
       .rejects.toThrow(/repeats an object field/i);
   });
+
+  it("loads catalogs from the configured immutable Folio root without falling back to Website-hosted copies", async () => {
+    const canonicalRoot = "https://raw.githubusercontent.com/toshio2011/folio-nooir/0123456789abcdef0123456789abcdef01234567/resources/";
+    let requested = "";
+    const fetcher = async (input: RequestInfo | URL, init?: RequestInit) => {
+      requested = String(input);
+      expect(init).toMatchObject({ credentials: "omit", cache: "no-cache", redirect: "error", referrerPolicy: "no-referrer" });
+      return new Response(JSON.stringify(hyphenation), { status: 200 });
+    };
+    const catalog = await loadResourceCatalog({ kind: "hyphenation", channel: "stable", resourcesRoot: canonicalRoot }, fetcher as typeof fetch);
+    expect(catalog?.entries).toHaveLength(1);
+    expect(requested).toBe(`${canonicalRoot}catalogs/stable/hyphenation.json`);
+  });
 });

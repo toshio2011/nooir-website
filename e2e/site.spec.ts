@@ -383,6 +383,95 @@ test("resource download UI verifies bounded synthetic packages before saving the
   expect(JSON.parse(new TextDecoder().decode(offline["manifest.json"]))).toMatchObject({ fixtureOnly: true, complete: false, installable: false });
 });
 
+test("local resource import persists in browser storage and filters five device profiles for manual handoff", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#resources");
+  const importPanel = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(importPanel.getByText(/does not authenticate the source/i)).toBeVisible();
+  for (const name of ["XTEINK X3", "Original XTEINK X4", "XTEINK X4 Pro", "XTEINK X4 Classic", "BOOX Picco"]) {
+    await expect(importPanel.getByLabel(name)).toBeVisible();
+  }
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await importPanel.getByLabel("Resource type").selectOption("hyphenation");
+  await importPanel.getByLabel("XTEINK X3").uncheck();
+  await importPanel.getByLabel("Original XTEINK X4").check();
+  await importPanel.getByLabel("BOOX Picco").check();
+  await importPanel.locator('input[name="resource-file"]').setInputFiles({
+    name: "local-review.cphyph", mimeType: "application/octet-stream", buffer: Buffer.from("local synthetic resource"),
+  });
+  await importPanel.getByRole("button", { name: "Import to this browser" }).click();
+  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/);
+  await expect(importPanel.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.reload();
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  const persisted = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x3");
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
+
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  const downloadWait = page.waitForEvent("download");
+  await persisted.getByRole("button", { name: "Save for manual handoff" }).click();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("local-review.cphyph");
+  expect(await readFile((await download.path())!)).toEqual(Buffer.from("local synthetic resource"));
+
+  page.once("dialog", (dialog) => dialog.accept());
+  await persisted.getByRole("button", { name: "Remove" }).click();
+  await expect(persisted.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
+});
+
+test("local resource vault v2 migrates an existing v1 package without changing its bytes", async ({ page }) => {
+  await page.route("**/resource-v1-seed.html", (route) => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>synthetic storage seed</title>" }));
+  await page.goto("/resource-v1-seed.html");
+  const legacyBytes = Buffer.from("synthetic legacy package");
+  const legacyHash = createHash("sha256").update(legacyBytes).digest("hex");
+  await page.evaluate(async ({ bytes, hash }) => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("nooir-local-resources-v1", 1);
+      open.onupgradeneeded = () => open.result.createObjectStore("resources", { keyPath: "id" });
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = db.transaction("resources", "readwrite");
+      transaction.objectStore("resources").put({ id: "legacy-resource", filename: "legacy.cphyph", kind: "hyphenation", bytes: bytes.length,
+        sha256: hash, profiles: ["x4"], importedAt: 1, content: new Blob([new Uint8Array(bytes)]) });
+      transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error);
+    });
+    db.close();
+  }, { bytes: [...legacyBytes], hash: legacyHash });
+
+  await page.goto("/#resources");
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x4");
+  const imported = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(imported.getByText("legacy.cphyph", { exact: true })).toBeVisible();
+  const migrated = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const open = indexedDB.open("nooir-local-resources-v1"); open.onsuccess = () => resolve(open.result); open.onerror = () => reject(open.error);
+    });
+    const transaction = db.transaction(["resources", "contents"], "readonly");
+    const [metadata, content] = await Promise.all([
+      new Promise<Record<string, unknown>>((resolve, reject) => { const request = transaction.objectStore("resources").get("legacy-resource"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }),
+      new Promise<Blob>((resolve, reject) => { const request = transaction.objectStore("contents").get("legacy-resource"); request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); }),
+    ]);
+    const bytes = await content.arrayBuffer();
+    const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), (value) => value.toString(16).padStart(2, "0")).join("");
+    db.close();
+    return { metadataHasInlineContent: "content" in metadata, bytes: content.size, digest };
+  });
+  expect(migrated).toEqual({ metadataHasInlineContent: false, bytes: legacyBytes.length, digest: legacyHash });
+  const downloadWait = page.waitForEvent("download");
+  await imported.getByRole("button", { name: "Save for manual handoff" }).click();
+  const download = await downloadWait;
+  expect(await readFile((await download.path())!)).toEqual(legacyBytes);
+});
+
 test("device workspace remembers local addresses and uses its synthetic adapter without contacting a reader", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));

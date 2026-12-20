@@ -66,6 +66,10 @@ with open(path, "w", encoding="utf-8") as target:
     target.write("<settings xmlns=\"http://maven.apache.org/SETTINGS/1.2.0\">" + proxy_xml + mirror_xml + "</settings>\n")
 PY
 
+# Use the same Maven Central mirror as the dependency resolver for the wrapper
+# distribution too. The default repo.maven.apache.org endpoint intermittently
+# fails on the Android runner before any raster goldens can execute.
+MVNW_REPOURL="${MVNW_REPOURL:-https://maven-central.storage-download.googleapis.com/maven2}" \
 MAVEN_USER_HOME="$work/maven-home" "$wrapper" \
   -s "$settings" \
   -Dmaven.repo.local="$work/maven-local" \
