@@ -46,3 +46,25 @@ test("WebKit mobile Bookshelf preserves local reading dates without device traff
   expect(requests.some((url) => /192\.168\.|\.local\/(api|files)|\/api\/(book|stats|settings)/i.test(url))).toBe(false);
   expect(sockets.some((url) => /192\.168\.|reader\.local|crosspoint\.local/i.test(url))).toBe(false);
 });
+
+test("WebKit mobile selects and executes a local CrossPoint plugin without reader traffic", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: string[] = [];
+  const sockets: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  page.on("websocket", (socket) => sockets.push(socket.url()));
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const picker = page.getByLabel("Select local plugin files");
+  await picker.setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Local plugin: '+api.name;host.append(heading);api.registerAction('hello',async args=>({message:'Safari local action',value:args.value}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Safari fixture"}') },
+  ]);
+  const frame = page.frameLocator('iframe[title="Safari fixture local plugin"]');
+  await expect(frame.getByRole("heading", { name: "Local plugin: local-plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Run hello" }).tap();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('"message":"Safari local action"');
+  expect(requests.some((url) => /192\.168\.|\.local\/(api|files)/i.test(url))).toBe(false);
+  expect(sockets).toHaveLength(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= (visualViewport?.width ?? innerWidth))).toBe(true);
+});
