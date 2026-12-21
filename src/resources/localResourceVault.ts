@@ -46,7 +46,12 @@ function transactionDone(transaction: IDBTransaction): Promise<void> {
   return new Promise((resolve, reject) => {
     transaction.oncomplete = () => resolve();
     transaction.onabort = () => reject(transaction.error ?? new Error("Local resource storage was interrupted."));
-    transaction.onerror = () => reject(transaction.error ?? new Error("Local resource storage failed."));
+    transaction.onerror = (event) => {
+      // Safari/WebKit can leave transaction.error null while the request which
+      // aborted the transaction still carries the actionable DOMException.
+      const requestError = (event.target as IDBRequest | null)?.error;
+      reject(requestError ?? transaction.error ?? new Error("Local resource storage failed."));
+    };
   });
 }
 

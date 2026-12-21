@@ -98,7 +98,9 @@ test("WebKit mobile imports, restores and manually hands off a compatible local 
   const bytes = Buffer.from("synthetic local CPHY resource");
   await importPanel.locator('input[name="resource-file"]').setInputFiles({ name: "local-review.cphyph", mimeType: "application/octet-stream", buffer: bytes });
   await importPanel.getByRole("button", { name: "Import to this browser" }).click();
-  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/, { timeout: 15_000 });
+  const importOutcome = importPanel.getByRole("status").or(importPanel.getByRole("alert"));
+  await expect(importOutcome).toBeVisible({ timeout: 15_000 });
+  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/);
   await page.reload();
   await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
   const restored = page.getByRole("region", { name: "Import resources from this device" });
