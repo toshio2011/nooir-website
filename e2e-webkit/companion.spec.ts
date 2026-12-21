@@ -82,7 +82,7 @@ test("WebKit mobile selects and executes a local CrossPoint plugin without reade
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= (visualViewport?.width ?? innerWidth))).toBe(true);
 });
 
-test("WebKit mobile imports, restores and manually hands off a compatible local resource", async ({ page }) => {
+test("WebKit mobile imports, restores and filters a manually tagged local resource", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));
@@ -94,6 +94,8 @@ test("WebKit mobile imports, restores and manually hands off a compatible local 
   }
   await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
   await importPanel.getByLabel("Resource type").selectOption("hyphenation");
+  const x3Profile = importPanel.getByLabel("XTEINK X3");
+  if (await x3Profile.isChecked()) await x3Profile.uncheck();
   await importPanel.getByLabel("Original XTEINK X4").check();
   await importPanel.getByLabel("BOOX Picco").check();
   const bytes = Buffer.from("synthetic local CPHY resource");
