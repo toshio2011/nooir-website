@@ -1,7 +1,12 @@
 # Nooir Website workstream progress
 
-- **Updated:** 2026-12-16
-- **Raster:** preserved Android references; no renderer change. The rotated-frame diagnostic remains two one-level pixel differences (six channels), and WebKit row conversion plus 15 Android browser profile comparisons remain unaccepted. No threshold reduction or speculative production sampling change.
+- **Updated:** 2026-12-21
+- **Current checkpoint:** `dd49001` on Website PR #4. Added Android API 35 trace artifacts for row recovery, oversized row splits, line art, and alpha, including exact Canvas/source/destination matrices, inverse coefficients, raw source pixels, pre-quantization frames and replay equality. Both x86_64 and ARM64 reference jobs passed at `c388d2d` (`50845207891`); the `dd49001` reference and WebKit jobs are running (`50845884320`, `50845884325`).
+- **Raster implementation:** the trace and pinned Skia source separate two exact paths: unrotated filtered draws use 4-bit BitmapProc weights; rotated/subset affine draws use Q15 RasterPipeline sampling with SkMatrix's double determinant then f32 inverse coefficients. The existing worker now uses this deterministic sampler for transformed draws and panel-mode subsets. No Android references or acceptance thresholds changed.
+- **Focused validation:** Android row frame sampler matches both pre-quant references exactly (**0 RGBA channel differences**); full Chromium mobile row settings/export matrix passed **1/1**, including Android XTC/XTCH page goldens and oversized splits. Production build and `git diff --check` passed.
+- **Remaining raster validation:** WebKit exact-head result is pending. Android browser parity outside the row/panel transform path is still open. The broad explicit-style local test timed out at its existing 45 s limit twice; do not treat that as parity evidence or weaken its assertions.
+- **Shared contract handoff:** posted the current file-negotiation, Plugin Hub and production browser-trust questions to the existing [device communication issue #2](https://github.com/toshio2011/nooir-website/issues/2) for S3/Master routing. Live operations remain disabled; direct Nearby remains separate.
+- **Prior checkpoint record (2026-12-16):**
 - **New completion checklist (1.6.8):**
 - **Current task/phase:** Close remaining conversion parity gaps while implementing the accepted development Sync wire proposal and browser-local resource handling. Keep production resource and live reader operations behind Master/C3 acceptance.
 - **New implementation:** Added a strict Website adapter for Folio's proposed five-category `ResourcePackageBridge` metadata boundary. It enforces immutable category/ID/version paths, exact firmware/device compatibility, format, per-kind byte limits, checksums and bitmap/native font metrics. This is consumer-side validation only; it does not authenticate, fetch, or install resources. The canonical signed catalog/trust contract and activation remain with Master/C3.
