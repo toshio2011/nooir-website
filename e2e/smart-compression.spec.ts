@@ -897,6 +897,21 @@ test("alpha-derived worker pages stay within Hub compression quality gates", asy
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-alpha-source-v1.png", import.meta.url));
   const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-alpha-page-levels-xtch-x4-v1.bin", import.meta.url));
+  const androidDecodeSha256 = "59de8f05eb3f539cc9c4436a2b2b0643371c3e6111f25768a85e058c33bd0b75";
+  const decodedSha256 = await page.evaluate(async (sourceBase64) => {
+    const bytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Alpha decode reference canvas unavailable.");
+      context.drawImage(bitmap, 0, 0);
+      const rgba = new Uint8Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data);
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", rgba.buffer));
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    } finally { bitmap.close(); }
+  }, source.toString("base64"));
+  expect(decodedSha256, "decoded RGBA must match the pinned Android API 35 BitmapFactory trace").toBe(androidDecodeSha256);
   for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
     const result = await page.evaluate(async ({ sourceBase64, compressionMode }) => {
       const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
@@ -1129,19 +1144,15 @@ test("X4 Pro line-art source sampling matches the pre-quantization Android Canva
     const sourceBitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
     const androidBitmap = await createImageBitmap(new Blob([decode(androidBase64)], { type: "image/png" }));
     try {
-      const canvas = new OffscreenCanvas(480, 800);
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) throw new Error("Parity canvas unavailable.");
-      context.fillStyle = "white";
-      context.fillRect(0, 0, 480, 800);
-      context.imageSmoothingEnabled = true;
-      context.imageSmoothingQuality = "low";
-      const scale = Math.fround(Math.min(Math.fround(480 / sourceBitmap.width), Math.fround(800 / sourceBitmap.height)));
-      const width = Math.max(1, Math.min(480, Math.trunc(Math.fround(sourceBitmap.width * scale))));
-      const height = Math.max(1, Math.min(800, Math.trunc(Math.fround(sourceBitmap.height * scale))));
-      const left = Math.floor((480 - width) / 2), top = Math.floor((800 - height) / 2);
-      context.drawImage(sourceBitmap, 0, 0, sourceBitmap.width, sourceBitmap.height, left, top, width, height);
-      const browser = context.getImageData(0, 0, 480, 800).data;
+      const sourceCanvas = new OffscreenCanvas(sourceBitmap.width, sourceBitmap.height);
+      const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+      if (!sourceContext) throw new Error("Parity source canvas unavailable.");
+      sourceContext.drawImage(sourceBitmap, 0, 0);
+      const sourcePixels = sourceContext.getImageData(0, 0, sourceBitmap.width, sourceBitmap.height).data;
+      const samplerModulePath: string = "/src/tools/androidCanvasRaster.ts";
+      const { renderAndroidCanvasSubset } = await import(samplerModulePath);
+      const browser = renderAndroidCanvasSubset(sourcePixels, sourceBitmap.width, sourceBitmap.height, 480, 800,
+        { left: 0, top: 0, right: sourceBitmap.width, bottom: sourceBitmap.height }, "none");
       const referenceCanvas = new OffscreenCanvas(480, 800);
       const referenceContext = referenceCanvas.getContext("2d", { willReadFrequently: true });
       if (!referenceContext) throw new Error("Android reference canvas unavailable.");
@@ -1560,7 +1571,19 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             }
             scaleThenRotatePageDiffs = pageDiffs(encodeXtcPage(quantizeGray(480, 800, rotatedGray, depth, algorithm, androidDither), androidFormat));
           }
-          const geometrySelectedGray = frame.landscape ? canvasGray : gray;
+          // Assert the production deterministic sampler for both portrait and
+          // rotated row frames. Native Canvas remains diagnostic-only here:
+          // WebKit's native rotated drawImage is known to differ from Android.
+          const samplerModulePath = "/src/tools/androidCanvasRaster.ts";
+          const { renderAndroidCanvasSubset } = await import(samplerModulePath);
+          const productionFrame = renderAndroidCanvasSubset(sourcePixels, bitmap.width, bitmap.height, 480, 800,
+            { left, top, right, bottom }, frame.landscape ? "clockwise" : "none", 0, 0, bitmap.width, bitmap.height);
+          const productionGray = new Uint8Array(480 * 800);
+          for (let pixel = 0; pixel < productionGray.length; pixel++) {
+            const at = pixel * 4;
+            productionGray[pixel] = Math.trunc((productionFrame[at]! * 299 + productionFrame[at + 1]! * 587 + productionFrame[at + 2]! * 114) / 1000);
+          }
+          const geometrySelectedGray = productionGray;
           const geometrySelectedPage = encodeXtcPage(quantizeGray(480, 800, geometrySelectedGray, depth, algorithm, androidDither), androidFormat);
           const canvasPageDiffs = pageDiffs(canvasPage), skiaPageDiffs = pageDiffs(skiaPage), androidFramePageDiffs = pageDiffs(androidFramePage);
           const differingRows = Array.from(rowChannels, (channels, y) => ({ y, channels })).filter(({ channels }) => channels > 0);
