@@ -558,10 +558,17 @@ test("CrossPoint-compatible plugin executes a local action inside the isolated m
   await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
   await page.getByRole("button", { name: "Save in this browser" }).click();
   await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  await picker.setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Updated host: '+api.name;host.append(heading);api.registerAction('hello',async()=>({message:'updated local plugin'}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Fixture plugin","description":"Updated local fixture"}') },
+  ]);
+  await expect(page.getByRole("button", { name: "Update saved plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Update saved plugin" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
   await page.reload();
   await page.locator("#devices").scrollIntoViewIfNeeded();
   const restoredFrame = page.frameLocator('iframe[title="Fixture plugin local plugin"]');
-  await expect(restoredFrame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
+  await expect(restoredFrame.getByRole("heading", { name: "Updated host: local-plugin" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove saved plugin" })).toBeVisible();
   await page.getByRole("button", { name: "Remove saved plugin" }).click();
   await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("removed from this browser");

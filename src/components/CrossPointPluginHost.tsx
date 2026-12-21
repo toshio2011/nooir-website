@@ -46,7 +46,8 @@ export default function CrossPointPluginHost() {
   const requestRef = useRef(0);
   const timeoutRef = useRef<number | null>(null);
   const plugin = plugins.find((item) => item.name === selectedName) ?? savedPlugins.find((item) => item.name === selectedName) ?? null;
-  const pluginSaved = savedPlugins.some((item) => item.name === selectedName);
+  const savedPlugin = savedPlugins.find((item) => item.name === selectedName);
+  const pluginSaved = Boolean(plugin && savedPlugin && JSON.stringify(plugin) === JSON.stringify(savedPlugin));
   const channel = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join(""), [selectedName, restartCount]);
   const frame = useMemo(() => plugin ? pluginFrameSource(plugin, channel) : "", [plugin, channel]);
 
@@ -145,13 +146,18 @@ export default function CrossPointPluginHost() {
     <p className="quiet">Choose a CrossPoint plugin folder or its plugin.js and assets. The script runs in a sandboxed frame with networking disabled. Relay, device crypto and SD file methods require a separately accepted authenticated host and are unavailable here.</p>
     <label className="plugin-file-picker">Select local plugin files<input type="file" multiple accept=".js,.json,.md,.txt,.png,.jpg,.jpeg,.gif,.webp,.svg" onChange={chooseFiles} /></label>
     {(plugins.length > 0 || savedPlugins.length > 0) && <label className="plugin-choice">Plugin<select value={selectedName} onChange={(event) => { setSelectedName(event.target.value); setActions([]); setMessage(""); }}>
-      {[...plugins, ...savedPlugins.filter((item) => !plugins.some((local) => local.name === item.name))].map((item) => <option key={item.name} value={item.name}>{item.title}{savedPlugins.some((saved) => saved.name === item.name) ? " · saved here" : " · imported"}{item.description ? ` — ${item.description}` : ""}</option>)}
+      {[...plugins, ...savedPlugins.filter((item) => !plugins.some((local) => local.name === item.name))].map((item) => {
+        const saved = savedPlugins.find((entry) => entry.name === item.name);
+        const state = !saved ? "imported" : JSON.stringify(item) === JSON.stringify(saved) ? "saved here" : "update available";
+        return <option key={item.name} value={item.name}>{item.title} · {state}{item.description ? ` — ${item.description}` : ""}</option>;
+      })}
     </select></label>}
     {plugin && <>
       <iframe ref={frameRef} key={`${plugin.name}:${channel}`} title={`${plugin.title} local plugin`} sandbox="allow-scripts" srcDoc={frame} />
       <div className="plugin-library-actions">
-        {!pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Save in this browser</button>}
-        {pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void forgetPlugin()}>Remove saved plugin</button>}
+        {!savedPlugin && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Save in this browser</button>}
+        {savedPlugin && !pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Update saved plugin</button>}
+        {savedPlugin && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void forgetPlugin()}>Remove saved plugin</button>}
         <button className="button button-secondary" type="button" onClick={restartPlugin}>Restart plugin</button>
       </div>
       {actions.length > 0 && <div className="plugin-actions"><label>Action arguments (JSON object)<textarea rows={3} value={argsJson} onChange={(event) => setArgsJson(event.target.value)} /></label>
