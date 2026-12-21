@@ -882,9 +882,11 @@ class HubAndroidRasterGolden {
                 val needsRotation = rotated && width < height
                 val viewWidth = if (needsRotation) height else width
                 val viewHeight = if (needsRotation) width else height
-                val scale = minOf(viewWidth.toFloat() / region.width(), viewHeight.toFloat() / region.height())
-                val drawWidth = (region.width() * scale).toInt().coerceIn(1, viewWidth)
-                val drawHeight = (region.height() * scale).toInt().coerceIn(1, viewHeight)
+                val regionWidth = region.right - region.left
+                val regionHeight = region.bottom - region.top
+                val scale = minOf(viewWidth.toFloat() / regionWidth, viewHeight.toFloat() / regionHeight)
+                val drawWidth = (regionWidth * scale).toInt().coerceIn(1, viewWidth)
+                val drawHeight = (regionHeight * scale).toInt().coerceIn(1, viewHeight)
                 val left = (viewWidth - drawWidth) / 2
                 val top = (viewHeight - drawHeight) / 2
                 val sourceRect = Rect(region.left, region.top, region.right, region.bottom)
