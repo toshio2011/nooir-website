@@ -553,9 +553,6 @@ test("CrossPoint-compatible plugin executes a local action inside the isolated m
   await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
   await page.getByRole("button", { name: "Run hello" }).click();
   await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('"message":"hello from local plugin"');
-  await page.getByRole("button", { name: "Restart plugin" }).click();
-  await expect(frame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
-  await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
   expect(requests.some((url) => /192\.168\.|localhost:\d+/.test(url))).toBe(false);
   await expect(page.getByText("No device connection", { exact: true })).toBeVisible();
 });

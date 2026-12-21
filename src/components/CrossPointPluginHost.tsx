@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { discoverCrossPointPlugins, type CrossPointWebPlugin } from "../devices/crossPointPluginHost";
 
-type PluginMessage = { channel?: string; type?: string; name?: string; actions?: unknown; requestId?: string; result?: string; error?: string };
+type PluginMessage = { channel?: string; type?: string; name?: string; requestId?: string; result?: string; error?: string };
 const encodeBase64 = (value: string) => {
   const bytes = new TextEncoder().encode(value);
   let binary = "";
@@ -27,7 +27,7 @@ const registerAction=(pluginName,action,fn)=>{if(pluginName!==name||typeof actio
 window.CrossPoint={registerPlugin(fn){if(typeof fn==='function')render=fn;},registerAction};
 const api={name,dir,relay:unavailable,crypto:unavailable,writeFile:unavailable,fetchToSd:unavailable,pluginFile(path){if(typeof path!=='string'||path.includes('..')||path.startsWith('/'))return '';return assetMap[path]||'';},registerAction:(action,fn)=>registerAction(name,action,fn)};
 window.addEventListener('message',async event=>{const m=event.data;if(!m||m.channel!==channel||m.type!=='runAction'||typeof m.requestId!=='string'||typeof m.name!=='string')return;const fn=actions[m.name];try{if(!fn)throw new Error('Unknown plugin action.');const result=(await fn(m.args||{}))||{};const json=JSON.stringify(result);if(typeof json!=='string'||new TextEncoder().encode(json).byteLength>8192)throw new Error('Plugin action result exceeded 8 KiB.');send('actionResult',{requestId:m.requestId,result:json});}catch(error){send('actionError',{requestId:m.requestId,error:String(error&&error.message||error).slice(0,240)});}});
-try{const script=document.createElement('script');script.textContent=decode(${JSON.stringify(pluginScript)});document.body.appendChild(script);if(typeof render!=='function')throw new Error('plugin.js did not call CrossPoint.registerPlugin.');render(document.getElementById('plugin-root'),api);send('ready',{actions:Object.keys(actions)});}catch(error){send('runtimeError',{error:String(error&&error.message||error).slice(0,240)});}
+try{const script=document.createElement('script');script.textContent=decode(${JSON.stringify(pluginScript)});document.body.appendChild(script);if(typeof render!=='function')throw new Error('plugin.js did not call CrossPoint.registerPlugin.');render(document.getElementById('plugin-root'),api);send('ready');}catch(error){send('runtimeError',{error:String(error&&error.message||error).slice(0,240)});}
 </script></body></html>`;
 }
 
@@ -38,12 +38,11 @@ export default function CrossPointPluginHost() {
   const [argsJson, setArgsJson] = useState("{}");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [restartCount, setRestartCount] = useState(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestRef = useRef(0);
   const timeoutRef = useRef<number | null>(null);
   const plugin = plugins.find((item) => item.name === selectedName) ?? null;
-  const channel = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join(""), [selectedName, restartCount]);
+  const channel = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join(""), [selectedName]);
   const frame = useMemo(() => plugin ? pluginFrameSource(plugin, channel) : "", [plugin, channel]);
 
   async function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
@@ -64,10 +63,7 @@ export default function CrossPointPluginHost() {
       const data = event.data as PluginMessage;
       if (event.source !== frameRef.current?.contentWindow || event.origin !== "null" || data?.channel !== channel) return;
       if (data.type === "actionRegistered" && typeof data.name === "string" && /^[A-Za-z0-9_-]{1,23}$/.test(data.name)) setActions((old) => old.includes(data.name!) ? old : [...old, data.name!].slice(0, 32));
-      else if (data.type === "ready") {
-        if (Array.isArray(data.actions)) setActions(data.actions.filter((name): name is string => typeof name === "string" && /^[A-Za-z0-9_-]{1,23}$/.test(name)).slice(0, 32));
-        setMessage("Plugin UI loaded in an isolated browser frame. Device APIs are unavailable.");
-      }
+      else if (data.type === "ready") setMessage("Plugin UI loaded in an isolated browser frame. Device APIs are unavailable.");
       else if (data.type === "runtimeError") setMessage(`Plugin failed: ${data.error ?? "unknown error"}`);
       else if ((data.type === "actionResult" || data.type === "actionError") && typeof data.requestId === "string" && Number(data.requestId) === requestRef.current) {
         if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
@@ -89,14 +85,7 @@ export default function CrossPointPluginHost() {
     setBusy(true); setMessage("Running this action in the selected local plugin.");
     frameRef.current?.contentWindow?.postMessage({ channel, type: "runAction", requestId: String(requestId), name, args }, "*");
     if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
-    timeoutRef.current = window.setTimeout(() => { if (requestRef.current === requestId) { setBusy(false); setMessage("The plugin did not finish its action within 15 seconds. Restart the plugin before trying again."); } }, 15_000);
-  }
-
-  function restartPlugin() {
-    if (timeoutRef.current !== null) window.clearTimeout(timeoutRef.current);
-    timeoutRef.current = null;
-    setBusy(false); setActions([]); setMessage("Restarting the isolated plugin frame.");
-    setRestartCount((count) => count + 1);
+    timeoutRef.current = window.setTimeout(() => { if (requestRef.current === requestId) { setBusy(false); setMessage("The plugin did not finish its action within 15 seconds. Reload it before trying again."); } }, 15_000);
   }
 
   return <section className="crosspoint-plugin-host" aria-label="CrossPoint-compatible web plugin host">
@@ -108,7 +97,6 @@ export default function CrossPointPluginHost() {
     </select></label>}
     {plugin && <>
       <iframe ref={frameRef} key={`${plugin.name}:${channel}`} title={`${plugin.title} local plugin`} sandbox="allow-scripts" srcDoc={frame} />
-      <button className="button button-secondary" type="button" onClick={restartPlugin}>Restart plugin</button>
       {actions.length > 0 && <div className="plugin-actions"><label>Action arguments (JSON object)<textarea rows={3} value={argsJson} onChange={(event) => setArgsJson(event.target.value)} /></label>
         {actions.map((action) => <button key={action} className="button button-secondary" type="button" disabled={busy} onClick={() => runAction(action)}>Run {action}</button>)}</div>}
     </>}

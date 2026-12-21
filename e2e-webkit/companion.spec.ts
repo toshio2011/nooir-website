@@ -62,13 +62,8 @@ test("WebKit mobile selects and executes a local CrossPoint plugin without reade
   ]);
   const frame = page.frameLocator('iframe[title="Safari fixture local plugin"]');
   await expect(frame.getByRole("heading", { name: "Local plugin: local-plugin" })).toBeVisible();
-  const runAction = page.getByRole("button", { name: "Run hello" });
-  await expect(runAction).toBeVisible();
-  await runAction.tap();
+  await page.getByRole("button", { name: "Run hello" }).tap();
   await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('"message":"Safari local action"');
-  await page.getByRole("button", { name: "Restart plugin" }).tap();
-  await expect(frame.getByRole("heading", { name: "Local plugin: local-plugin" })).toBeVisible();
-  await expect(runAction).toBeVisible();
   expect(requests.some((url) => /192\.168\.|\.local\/(api|files)/i.test(url))).toBe(false);
   expect(sockets).toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= (visualViewport?.width ?? innerWidth))).toBe(true);
