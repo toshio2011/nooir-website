@@ -1389,20 +1389,27 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             const f = Math.fround;
             const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
             const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
-            // Skia stores the inverse transform in 32-bit scalar coefficients.
-            // Keep the determinant reciprocal rounded at that same point; the
-            // double-precision JavaScript reciprocal shifts two documented Q15
-            // edge samples in the Android API 35 row fixture.
-            const determinant = f(scaleX * scaleY), invDeterminant = f(1 / determinant);
-            const invX = f(scaleY * invDeterminant), invY = f(-scaleX * invDeterminant);
-            const invTx = f((-scaleY * tx) * invDeterminant), invTy = f((scaleX * f(480 - ty)) * invDeterminant);
+            // Match SkMatrix::invertNonIdentity / ComputeInv for this affine
+            // quarter-turn transform: the determinant and cofactors are
+            // evaluated in double precision from float matrix coefficients,
+            // then each inverse coefficient is stored as a float. The
+            // transform trace records the same inverse from API 35 Canvas.
+            const matrixA = 0, matrixC = f(-scaleY), matrixTx = f(480 - ty);
+            const matrixB = scaleX, matrixD = 0, matrixTy = tx;
+            const determinant = matrixA * matrixD - matrixB * matrixC;
+            const invDeterminant = 1 / determinant;
+            const invX = f(matrixD * invDeterminant), invSkewX = f(-matrixC * invDeterminant);
+            const invTx = f((matrixC * matrixTy - matrixD * matrixTx) * invDeterminant);
+            const invY = f(-matrixB * invDeterminant), invSkewY = f(matrixA * invDeterminant);
+            const invTy = f((matrixB * matrixTx - matrixA * matrixTy) * invDeterminant);
             const matrixQ15 = new Uint8ClampedArray(480 * 800 * 4);
             for (let i = 0; i < 480 * 800; i++) matrixQ15.set([255, 255, 255, 255], i * 4);
             for (let py = 0; py < 800; py++) for (let px = 0; px < 480; px++) {
               const deviceX = f(px + 0.5), deviceY = f(py + 0.5);
               const virtualX = deviceY, virtualY = f(480 - deviceX);
               if (virtualX < x || virtualX >= x + drawWidth || virtualY < y || virtualY >= y + drawHeight) continue;
-              const sourceX = f(deviceY * invX + invTx), sourceY = f(deviceX * invY + invTy);
+              const sourceX = f(f(deviceX * invX) + f(deviceY * invSkewX) + invTx);
+              const sourceY = f(f(deviceX * invY) + f(deviceY * invSkewY) + invTy);
               const qx = Math.floor(f(f(65536 * sourceX) + 0.5)) - 32768;
               const qy = Math.floor(f(f(65536 * sourceY) + 0.5)) - 32768;
               const sx = qx >> 16, sy = qy >> 16;
@@ -1574,6 +1581,63 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
   if (browserName === "chromium") {
     expect(comparisons.map(({ canvasRgbaDifferences }) => canvasRgbaDifferences), JSON.stringify(comparisons)).toEqual(frames.map(() => 0));
     expect(comparisons.map(({ canvasPageSha256 }) => canvasPageSha256)).toEqual(frames.map(({ pageSha256 }) => pageSha256));
+  }
+});
+
+test("Android API 35 sampler matches both inner-recovery row frame references", async ({ page }) => {
+  await page.goto("/");
+  const matrix = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
+    cases: Array<{ id: string; source: string; width: number; height: number; renderedFrames: Array<{ name: string }>;
+      sourceFrames?: number[][]; renderedGeometry?: { sourceRegions: number[][]; rotated: boolean[] } }>;
+  };
+  const item = matrix.cases.find(({ id }) => id === "row-inner-recovery-x4-xtch")!;
+  {
+    const source = readFileSync(new URL(`../tests/fixtures/${item.source}`, import.meta.url)).toString("base64");
+    const regions = item.sourceFrames ?? item.renderedGeometry!.sourceRegions;
+    const rotations = item.renderedGeometry?.rotated ?? [false, true];
+    const references = item.renderedFrames.map(({ name }) => readFileSync(new URL(`../tests/fixtures/${name}`, import.meta.url)).toString("base64"));
+    const mismatches = await page.evaluate(async ({ sourceBase64, regions, rotations, references, width, height }) => {
+      const modulePath = "/src/tools/androidCanvasRaster.ts";
+      const { renderAndroidCanvasSubset } = await import(/* @vite-ignore */ modulePath);
+      const bytes = (value: string) => Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
+      const bitmap = await createImageBitmap(new Blob([bytes(sourceBase64)], { type: "image/png" }));
+      try {
+        const output: Array<{ difference: number; samples: Array<{ x: number; y: number; expected: number[]; actual: number[] }> }> = [];
+        for (let index = 0; index < regions.length; index++) {
+          const [left, top, right, bottom] = regions[index]!;
+          const cropLeft = Math.max(0, Math.floor(left) - 1), cropTop = Math.max(0, Math.floor(top) - 1);
+          const cropRight = Math.min(bitmap.width, Math.ceil(right) + 1), cropBottom = Math.min(bitmap.height, Math.ceil(bottom) + 1);
+          const cropWidth = cropRight - cropLeft, cropHeight = cropBottom - cropTop;
+          const sourceCanvas = new OffscreenCanvas(cropWidth, cropHeight);
+          const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true })!;
+          sourceContext.drawImage(bitmap, cropLeft, cropTop, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+          const sourcePixels = sourceContext.getImageData(0, 0, cropWidth, cropHeight).data;
+          const expectedBitmap = await createImageBitmap(new Blob([bytes(references[index]!)], { type: "image/png" }));
+          try {
+            const expectedCanvas = new OffscreenCanvas(width, height);
+            const expectedContext = expectedCanvas.getContext("2d", { willReadFrequently: true })!;
+            expectedContext.drawImage(expectedBitmap, 0, 0);
+            const expected = expectedContext.getImageData(0, 0, width, height).data;
+            const actual = renderAndroidCanvasSubset(sourcePixels, cropWidth, cropHeight, width, height,
+              { left, top, right, bottom }, rotations[index] ? "clockwise" : "none", cropLeft, cropTop, bitmap.width, bitmap.height);
+            let difference = 0;
+            const samples: Array<{ x: number; y: number; expected: number[]; actual: number[] }> = [];
+            for (let pixel = 0; pixel < width * height; pixel++) {
+              const offset = pixel * 4;
+              if (actual[offset] !== expected[offset] || actual[offset + 1] !== expected[offset + 1] || actual[offset + 2] !== expected[offset + 2] || actual[offset + 3] !== expected[offset + 3]) {
+                difference += 1;
+                if (samples.length < 5) samples.push({ x: pixel % width, y: Math.floor(pixel / width),
+                  expected: Array.from(expected.subarray(offset, offset + 4)), actual: Array.from(actual.subarray(offset, offset + 4)) });
+              }
+            }
+            output.push({ difference, samples });
+          } finally { expectedBitmap.close(); }
+        }
+        return output;
+      } finally { bitmap.close(); }
+    }, { sourceBase64: source, regions, rotations, references, width: item.width, height: item.height });
+    expect(mismatches.map(({ difference }) => difference), `${item.id} RGBA pixel differences ${JSON.stringify(mismatches)}`)
+      .toEqual(item.renderedFrames.map(() => 0));
   }
 });
 

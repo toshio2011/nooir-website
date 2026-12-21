@@ -12,6 +12,7 @@ import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel"
 import { recoverHubInnerPanels } from "./hubRecovery";
 import { clearJpegExifOrientationInPlace } from "./jpegOrientation";
 import { deviceProfiles, type DeviceId } from "../deviceCatalog";
+import { renderAndroidCanvasSubset } from "./androidCanvasRaster";
 
 type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; epubDirectionMode?: "AUTO" | "LTR" | "RTL"; compressionMode?: SmartCompressionMode; pdfTextReflow?: boolean };
 type InspectRequest = { id: string; action: "inspect"; file: File };
@@ -231,6 +232,31 @@ function drawFrame(
   }
   try {
     context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
+    const isSourceSubset = region.left !== 0 || region.top !== 0 || region.right !== bitmap.width || region.bottom !== bitmap.height;
+    if (needsRotation || isSourceSubset) {
+      // Android API 35 uses Skia's Q15 clamp sampler for drawBitmap source
+      // subsets and rotated affine draws. Avoid browser-native drawImage
+      // sampling here; its rounding varies between Chromium and WebKit.
+      const cropLeft = Math.max(0, Math.floor(region.left) - 1);
+      const cropTop = Math.max(0, Math.floor(region.top) - 1);
+      const cropRight = Math.min(bitmap.width, Math.ceil(region.right) + 1);
+      const cropBottom = Math.min(bitmap.height, Math.ceil(region.bottom) + 1);
+      const cropWidth = cropRight - cropLeft, cropHeight = cropBottom - cropTop;
+      const sourceCanvas = new OffscreenCanvas(cropWidth, cropHeight);
+      const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+      try {
+        if (!sourceContext) throw new Error("Deterministic source pixel buffer could not be created.");
+        sourceContext.drawImage(bitmap, cropLeft, cropTop, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+        const sourcePixels = sourceContext.getImageData(0, 0, cropWidth, cropHeight).data;
+        const rotation = needsRotation ? (settings.landscapeClockwise ? "clockwise" : "counterclockwise") : "none";
+        const rgba = renderAndroidCanvasSubset(sourcePixels, cropWidth, cropHeight, size.width, size.height,
+          region, rotation, cropLeft, cropTop, bitmap.width, bitmap.height);
+        const output = new ImageData(size.width, size.height);
+        output.data.set(rgba);
+        context.putImageData(output, 0, 0);
+      } finally { releaseCanvas(sourceCanvas); }
+      return { canvas, context };
+    }
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = "low";
     if (needsRotation) {
