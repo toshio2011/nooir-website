@@ -106,6 +106,9 @@ jobs:
       - name: Run offline PWA checks in WebKit
         if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
         run: npm run test:pwa:webkit -- --output=test-results/pwa-webkit
+      - name: Run plugin and resource workflows in WebKit
+        if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
+        run: npm run test:webkit -- --grep 'local CrossPoint plugin|local resource' --output=test-results/companion-webkit
       - name: Run Android candidate parity in WebKit
         if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
         run: npm run test:webkit-smart-compression -- --output=test-results/android-candidates

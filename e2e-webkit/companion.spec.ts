@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { readFile } from "node:fs/promises";
 
 test("WebKit mobile Bookshelf preserves local reading dates without device traffic", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
