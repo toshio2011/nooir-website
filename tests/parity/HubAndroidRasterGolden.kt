@@ -362,6 +362,26 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-page-levels-line-art-528x792-landscape-v1.bin", pages.single().levels)
     }
 
+    @Test fun x3TexturedSourceHasAndroidApi35PreQuantizationReference() {
+        val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
+        val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory failed to decode the X3 texture fixture")
+        val region = PageRegion(0, 0, decoded.width, decoded.height)
+        decoded.recycle()
+        val uri = Uri.parse("content://nooir.test/x3-textured-raster-reference.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(epubColor = true)
+        val page = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 528, 792, 2, options).single()
+        writeAndroidTransformTrace(
+            "x3-textured-xtch", sourceBytes, 528, 792, options,
+            listOf(region), listOf(false),
+            listOf(page.colorPng ?: error("Android did not retain the X3 pre-quantization frame")),
+        )
+        saveOrCompare("hub-android-page-levels-x3-v1.bin", page.levels)
+    }
+
     @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
         val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
         val uri = Uri.parse("content://nooir.test/hub-render-source-v1.png")
