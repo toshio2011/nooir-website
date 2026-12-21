@@ -556,6 +556,15 @@ test("CrossPoint-compatible plugin executes a local action inside the isolated m
   await page.getByRole("button", { name: "Restart plugin" }).click();
   await expect(frame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
+  await page.getByRole("button", { name: "Save in this browser" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  await page.reload();
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const restoredFrame = page.frameLocator('iframe[title="Fixture plugin local plugin"]');
+  await expect(restoredFrame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove saved plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove saved plugin" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("removed from this browser");
   expect(requests.some((url) => /192\.168\.|localhost:\d+/.test(url))).toBe(false);
   await expect(page.getByText("No device connection", { exact: true })).toBeVisible();
 });

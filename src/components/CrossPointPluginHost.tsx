@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { discoverCrossPointPlugins, type CrossPointWebPlugin } from "../devices/crossPointPluginHost";
+import { listLocalPlugins, removeLocalPlugin, saveLocalPlugin } from "../devices/localPluginStore";
 
 type PluginMessage = { channel?: string; type?: string; name?: string; actions?: unknown; requestId?: string; result?: string; error?: string };
 const encodeBase64 = (value: string) => {
@@ -33,18 +34,34 @@ try{const script=document.createElement('script');script.textContent=decode(${JS
 
 export default function CrossPointPluginHost() {
   const [plugins, setPlugins] = useState<CrossPointWebPlugin[]>([]);
+  const [savedPlugins, setSavedPlugins] = useState<CrossPointWebPlugin[]>([]);
   const [selectedName, setSelectedName] = useState("");
   const [actions, setActions] = useState<string[]>([]);
   const [argsJson, setArgsJson] = useState("{}");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [storageBusy, setStorageBusy] = useState(false);
   const [restartCount, setRestartCount] = useState(0);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestRef = useRef(0);
   const timeoutRef = useRef<number | null>(null);
-  const plugin = plugins.find((item) => item.name === selectedName) ?? null;
+  const plugin = plugins.find((item) => item.name === selectedName) ?? savedPlugins.find((item) => item.name === selectedName) ?? null;
+  const pluginSaved = savedPlugins.some((item) => item.name === selectedName);
   const channel = useMemo(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), (value) => value.toString(16).padStart(2, "0")).join(""), [selectedName, restartCount]);
   const frame = useMemo(() => plugin ? pluginFrameSource(plugin, channel) : "", [plugin, channel]);
+
+  useEffect(() => {
+    let active = true;
+    void listLocalPlugins().then((items) => {
+      if (!active) return;
+      setSavedPlugins(items);
+      setSelectedName((current) => current || items[0]?.name || "");
+      if (items.length) setMessage(`Restored ${items.length} plugin${items.length === 1 ? "" : "s"} saved in this browser.`);
+    }).catch((error: unknown) => {
+      if (active) setMessage(error instanceof Error ? `Local plugin storage unavailable: ${error.message}` : "Local plugin storage unavailable.");
+    });
+    return () => { active = false; };
+  }, []);
 
   async function chooseFiles(event: ChangeEvent<HTMLInputElement>) {
     const files = [...(event.target.files ?? [])];
@@ -99,20 +116,48 @@ export default function CrossPointPluginHost() {
     setRestartCount((count) => count + 1);
   }
 
+  async function savePlugin() {
+    if (!plugin) return;
+    setStorageBusy(true);
+    try {
+      await saveLocalPlugin(plugin);
+      setSavedPlugins((current) => [...current.filter((item) => item.name !== plugin.name), plugin]);
+      setMessage(`${plugin.title} is saved in this browser for offline use.`);
+    } catch (error) { setMessage(error instanceof Error ? `Could not save plugin: ${error.message}` : "Could not save the plugin in this browser."); }
+    finally { setStorageBusy(false); }
+  }
+
+  async function forgetPlugin() {
+    if (!plugin) return;
+    setStorageBusy(true);
+    try {
+      await removeLocalPlugin(plugin.name);
+      setSavedPlugins((current) => current.filter((item) => item.name !== plugin.name));
+      setMessage(plugins.some((item) => item.name === plugin.name)
+        ? `Saved copy removed. The currently imported ${plugin.title} remains available until this page closes.`
+        : `${plugin.title} was removed from this browser.`);
+    } catch (error) { setMessage(error instanceof Error ? `Could not remove plugin: ${error.message}` : "Could not remove the saved plugin."); }
+    finally { setStorageBusy(false); }
+  }
+
   return <section className="crosspoint-plugin-host" aria-label="CrossPoint-compatible web plugin host">
     <div className="device-directory-heading"><div><p className="eyebrow">LOCAL COMPANION</p><h3>CrossPoint web plugins</h3></div><span className="pill pill-muted">No device connection</span></div>
     <p className="quiet">Choose a CrossPoint plugin folder or its plugin.js and assets. The script runs in a sandboxed frame with networking disabled. Relay, device crypto and SD file methods require a separately accepted authenticated host and are unavailable here.</p>
     <label className="plugin-file-picker">Select local plugin files<input type="file" multiple accept=".js,.json,.md,.txt,.png,.jpg,.jpeg,.gif,.webp,.svg" onChange={chooseFiles} /></label>
-    {plugins.length > 0 && <label className="plugin-choice">Plugin<select value={selectedName} onChange={(event) => { setSelectedName(event.target.value); setActions([]); setMessage(""); }}>
-      {plugins.map((item) => <option key={item.name} value={item.name}>{item.title}{item.description ? ` — ${item.description}` : ""}</option>)}
+    {(plugins.length > 0 || savedPlugins.length > 0) && <label className="plugin-choice">Plugin<select value={selectedName} onChange={(event) => { setSelectedName(event.target.value); setActions([]); setMessage(""); }}>
+      {[...plugins, ...savedPlugins.filter((item) => !plugins.some((local) => local.name === item.name))].map((item) => <option key={item.name} value={item.name}>{item.title}{savedPlugins.some((saved) => saved.name === item.name) ? " · saved here" : " · imported"}{item.description ? ` — ${item.description}` : ""}</option>)}
     </select></label>}
     {plugin && <>
       <iframe ref={frameRef} key={`${plugin.name}:${channel}`} title={`${plugin.title} local plugin`} sandbox="allow-scripts" srcDoc={frame} />
-      <button className="button button-secondary" type="button" onClick={restartPlugin}>Restart plugin</button>
+      <div className="plugin-library-actions">
+        {!pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Save in this browser</button>}
+        {pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void forgetPlugin()}>Remove saved plugin</button>}
+        <button className="button button-secondary" type="button" onClick={restartPlugin}>Restart plugin</button>
+      </div>
       {actions.length > 0 && <div className="plugin-actions"><label>Action arguments (JSON object)<textarea rows={3} value={argsJson} onChange={(event) => setArgsJson(event.target.value)} /></label>
         {actions.map((action) => <button key={action} className="button button-secondary" type="button" disabled={busy} onClick={() => runAction(action)}>Run {action}</button>)}</div>}
     </>}
     {message && <p className="device-feedback" role="status">{message}</p>}
-    <p className="quiet">Only run plugin code you trust. Imported code and files stay in this browser and are not stored after closing this page. Use the reader’s own Plugins page for full CrossPoint device APIs.</p>
+    <p className="quiet">Only run plugin code you trust. Imports stay temporary unless you choose “Save in this browser”; saved plugin bytes remain in this browser’s local IndexedDB for offline use and are never uploaded. Use the reader’s own Plugins page for full CrossPoint device APIs.</p>
   </section>;
 }
