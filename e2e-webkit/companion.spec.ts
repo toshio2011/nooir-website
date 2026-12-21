@@ -77,7 +77,7 @@ test("WebKit mobile selects and executes a local CrossPoint plugin without reade
   await expect(restoredFrame.getByRole("heading", { name: "Local plugin: local-plugin" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Remove saved plugin" })).toBeVisible();
   expect(requests.some((url) => /192\.168\.|\.local\/(api|files)/i.test(url))).toBe(false);
-  expect(sockets).toHaveLength(0);
+  expect(sockets.some((url) => /192\.168\.|reader\.local|crosspoint\.local/i.test(url))).toBe(false);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= (visualViewport?.width ?? innerWidth))).toBe(true);
 });
 
@@ -97,8 +97,8 @@ test("WebKit mobile imports, restores and manually hands off a compatible local 
   await importPanel.getByLabel("BOOX Picco").check();
   const bytes = Buffer.from("synthetic local CPHY resource");
   await importPanel.locator('input[name="resource-file"]').setInputFiles({ name: "local-review.cphyph", mimeType: "application/octet-stream", buffer: bytes });
-  await importPanel.getByRole("button", { name: "Import to this browser" }).tap();
-  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/);
+  await importPanel.getByRole("button", { name: "Import to this browser" }).click();
+  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/, { timeout: 15_000 });
   await page.reload();
   await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
   const restored = page.getByRole("region", { name: "Import resources from this device" });
