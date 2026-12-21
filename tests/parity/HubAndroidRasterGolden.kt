@@ -833,7 +833,9 @@ class HubAndroidRasterGolden {
                         case.id, sourceBytes, case.width, case.height, case.options, traceRegions, traceRotations,
                         pages.map { it.colorPng ?: error("Android did not retain transformed frame for ${case.id}") },
                     )
-                    """{"sourceRegions":${page.getJSONArray("outputSlicesSource")},"rotated":${page.getJSONArray("outputRotated")}}"""
+                    if (case.id.startsWith("oversized-row-x4-xtch-landscape-")) {
+                        """{"sourceRegions":${page.getJSONArray("outputSlicesSource")},"rotated":${page.getJSONArray("outputRotated")}}"""
+                    } else "null"
                 }
             } else "null"
             val orientationsJson = rowFrameOrientations?.joinToString(prefix = "[", postfix = "]") ?: "[]"
