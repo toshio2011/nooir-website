@@ -54,6 +54,26 @@ test("updates the local app shell and reopens offline without caching user conte
   await expect(page).toHaveURL(/#resources$/);
   await expect(page.locator("#resources")).toBeAttached();
   await expect(page.locator("#tools")).toBeAttached();
+
+  // Locally saved plugin bytes survive a reload and execute from the cached
+  // app shell while the browser is offline. No reader endpoint is involved.
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByLabel("Select local plugin files").setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Offline plugin: '+api.name;host.append(heading);api.registerAction('offline',async()=>({mode:'local'}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Offline fixture"}') },
+  ]);
+  const pluginFrame = page.frameLocator('iframe[title="Offline fixture local plugin"]');
+  await expect(pluginFrame.getByRole("heading", { name: "Offline plugin: local-plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Save in this browser" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  const restoredShell = await page.reload();
+  expect(restoredShell?.fromServiceWorker()).toBe(true);
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const restoredPluginFrame = page.frameLocator('iframe[title="Offline fixture local plugin"]');
+  await expect(restoredPluginFrame.getByRole("heading", { name: "Offline plugin: local-plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Run offline" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('{"mode":"local"}');
+
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();
   await page.locator(".book-tools-shell").scrollIntoViewIfNeeded();

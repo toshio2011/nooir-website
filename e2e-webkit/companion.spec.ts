@@ -80,3 +80,35 @@ test("WebKit mobile selects and executes a local CrossPoint plugin without reade
   expect(sockets).toHaveLength(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= (visualViewport?.width ?? innerWidth))).toBe(true);
 });
+
+test("WebKit mobile imports, restores and manually hands off a compatible local resource", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.route("**/resources/catalogs/review/inventory.json", (route) => route.abort());
+  await page.goto("/#resources");
+  const importPanel = page.getByRole("region", { name: "Import resources from this device" });
+  for (const name of ["XTEINK X3", "Original XTEINK X4", "XTEINK X4 Pro", "XTEINK X4 Classic", "BOOX Picco"]) {
+    await expect(importPanel.getByLabel(name)).toBeVisible();
+  }
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  await importPanel.getByLabel("Resource type").selectOption("hyphenation");
+  await importPanel.getByLabel("Original XTEINK X4").check();
+  await importPanel.getByLabel("BOOX Picco").check();
+  const bytes = Buffer.from("synthetic local CPHY resource");
+  await importPanel.locator('input[name="resource-file"]').setInputFiles({ name: "local-review.cphyph", mimeType: "application/octet-stream", buffer: bytes });
+  await importPanel.getByRole("button", { name: "Import to this browser" }).tap();
+  await expect(importPanel.getByRole("status")).toContainText(/SHA-256 [a-f0-9]{64}/);
+  await page.reload();
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("picco");
+  const restored = page.getByRole("region", { name: "Import resources from this device" });
+  await expect(restored.getByText("local-review.cphyph", { exact: true })).toBeVisible();
+  const downloadWait = page.waitForEvent("download");
+  await restored.getByRole("button", { name: "Save for manual handoff" }).tap();
+  const download = await downloadWait;
+  expect(download.suggestedFilename()).toBe("local-review.cphyph");
+  expect(await readFile((await download.path())!)).toEqual(bytes);
+  await page.getByRole("region", { name: "Device profile filter" }).locator("select").selectOption("x3");
+  await expect(restored.getByText("local-review.cphyph", { exact: true })).toHaveCount(0);
+  expect(requests.some((url) => /192\.168\.|\.local\/(api|files)/i.test(url))).toBe(false);
+});
