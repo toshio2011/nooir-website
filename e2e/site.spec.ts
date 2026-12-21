@@ -1268,7 +1268,7 @@ test("CBZ and EPUB row exports preserve the Hub oversized-panel page raster", as
   }
 });
 
-test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }) => {
+test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
     cases: Array<{
@@ -1333,8 +1333,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
     const path = await download.path();
     const book = new Uint8Array(await readFile(path!));
+    let androidBookForByteDiagnostic: Uint8Array | undefined;
     if (golden.id === "row-inner-recovery-x4-xtch") {
       const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-row-inner-recovery-x4-xtch-book-v1.bin", import.meta.url)));
+      androidBookForByteDiagnostic = androidBook;
       for (let pageIndex = 0; pageIndex < golden.outputPages.length; pageIndex++) {
         const actual = decodeXtchPageLevels(book, pageIndex).levels;
         const expected = decodeXtchPageLevels(androidBook, pageIndex).levels;
@@ -1487,6 +1489,34 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
       const at = table + pageIndex * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
       return { index: pageIndex, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
     });
+    if (androidBookForByteDiagnostic && pageHashes.some((page, index) => page.sha256 !== golden.outputPages[index]?.sha256)) {
+      const expectedView = new DataView(androidBookForByteDiagnostic.buffer, androidBookForByteDiagnostic.byteOffset, androidBookForByteDiagnostic.byteLength);
+      const expectedTable = Number(expectedView.getBigUint64(24, true));
+      const differences = pageHashes.map((page, index) => {
+        const actualAt = table + index * 16, actualOffset = Number(view.getBigUint64(actualAt, true)), actualLength = view.getUint32(actualAt + 8, true);
+        const expectedAt = expectedTable + index * 16, expectedOffset = Number(expectedView.getBigUint64(expectedAt, true)), expectedLength = expectedView.getUint32(expectedAt + 8, true);
+        const actualBytes = book.subarray(actualOffset, actualOffset + actualLength);
+        const expectedBytes = androidBookForByteDiagnostic!.subarray(expectedOffset, expectedOffset + expectedLength);
+        const first = [] as Array<{ offset: number; expected: number; actual: number }>;
+        let differingBytes = 0;
+        for (let offset = 0; offset < Math.max(actualBytes.length, expectedBytes.length); offset++) {
+          if (actualBytes[offset] !== expectedBytes[offset]) {
+            differingBytes++;
+            if (first.length < 16) first.push({ offset, expected: expectedBytes[offset] ?? -1, actual: actualBytes[offset] ?? -1 });
+          }
+        }
+        return { index, expectedLength, actualLength, differingBytes, first };
+      });
+      await testInfo.attach("website-vs-android-xtch-page-byte-differences.json", {
+        body: Buffer.from(JSON.stringify(differences, null, 2)), contentType: "application/json",
+      });
+      for (let index = 0; index < pageHashes.length; index++) {
+        const actualAt = table + index * 16, actualOffset = Number(view.getBigUint64(actualAt, true)), actualLength = view.getUint32(actualAt + 8, true);
+        const expectedAt = expectedTable + index * 16, expectedOffset = Number(expectedView.getBigUint64(expectedAt, true)), expectedLength = expectedView.getUint32(expectedAt + 8, true);
+        await testInfo.attach(`website-xtch-page-${index}.bin`, { body: Buffer.from(book.subarray(actualOffset, actualOffset + actualLength)), contentType: "application/octet-stream" });
+        await testInfo.attach(`android-xtch-page-${index}.bin`, { body: Buffer.from(androidBookForByteDiagnostic.subarray(expectedOffset, expectedOffset + expectedLength)), contentType: "application/octet-stream" });
+      }
+    }
     expect(pageHashes).toEqual(golden.outputPages);
     const canonical = book.slice(); canonical.fill(0, 296, 300);
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);
