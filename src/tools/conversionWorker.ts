@@ -233,7 +233,7 @@ function drawFrame(
   try {
     context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
     const isSourceSubset = region.left !== 0 || region.top !== 0 || region.right !== bitmap.width || region.bottom !== bitmap.height;
-    if (needsRotation || isSourceSubset) {
+    if (needsRotation || (isSourceSubset && settings.panelMode !== "OFF")) {
       // Android API 35 uses Skia's Q15 clamp sampler for drawBitmap source
       // subsets and rotated affine draws. Avoid browser-native drawImage
       // sampling here; its rounding varies between Chromium and WebKit.
