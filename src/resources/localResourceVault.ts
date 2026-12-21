@@ -109,7 +109,10 @@ export function createLocalResourceVault(options: {
   return {
     async importFile(file: File, kind: LocalResourceKind, profiles: readonly DeviceId[]): Promise<LocalResource> {
       validateLocalResourceImport(file, kind, profiles);
-      const digest = await sha256Hex(new Uint8Array(await file.arrayBuffer()));
+      // Persist raw bytes instead of a Blob/File. WebKit IndexedDB can reject
+      // a sliced File with "Error preparing Blob/File data" on commit.
+      const fileBytes = await file.arrayBuffer();
+      const digest = await sha256Hex(new Uint8Array(fileBytes));
       const record: LocalResource = {
         id: makeId(), filename: file.name, kind, bytes: file.size, sha256: digest,
         profiles: [...profiles], importedAt: now(),
@@ -128,7 +131,7 @@ export function createLocalResourceVault(options: {
           return;
         }
         metadata.add(record);
-        transaction.objectStore(LOCAL_RESOURCE_CONTENT_STORE).add(file.slice(0, file.size, "application/octet-stream"), record.id);
+        transaction.objectStore(LOCAL_RESOURCE_CONTENT_STORE).add(fileBytes.slice(0), record.id);
       };
       try { await done; } catch (error) { throw failure ?? error; }
       return record;
@@ -146,9 +149,12 @@ export function createLocalResourceVault(options: {
       const db = await database();
       const transaction = db.transaction([LOCAL_RESOURCE_STORE, LOCAL_RESOURCE_CONTENT_STORE], "readonly");
       const metadataRequest = transaction.objectStore(LOCAL_RESOURCE_STORE).get(id) as IDBRequest<LocalResource | undefined>;
-      const contentRequest = transaction.objectStore(LOCAL_RESOURCE_CONTENT_STORE).get(id) as IDBRequest<Blob | undefined>;
-      const [metadata, content] = await Promise.all([requestValue(metadataRequest), requestValue(contentRequest)]);
+      const contentRequest = transaction.objectStore(LOCAL_RESOURCE_CONTENT_STORE).get(id) as IDBRequest<Blob | ArrayBuffer | undefined>;
+      const [metadata, storedContent] = await Promise.all([requestValue(metadataRequest), requestValue(contentRequest)]);
       await transactionDone(transaction);
+      const content = storedContent instanceof Blob ? storedContent
+        : storedContent instanceof ArrayBuffer ? new Blob([storedContent], { type: "application/octet-stream" })
+        : null;
       if (!metadata || !(content instanceof Blob) || content.size !== metadata.bytes ||
           await sha256Hex(new Uint8Array(await content.arrayBuffer())) !== metadata.sha256) {
         throw new Error("The saved local resource failed its size or SHA-256 check.");

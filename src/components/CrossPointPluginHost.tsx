@@ -27,7 +27,7 @@ const unavailable=()=>Promise.reject(new Error('This browser host has no approve
 const registerAction=(pluginName,action,fn)=>{if(pluginName!==name||typeof action!=='string'||!/^[A-Za-z0-9_-]{1,23}$/.test(action)||typeof fn!=='function')return;actions[action]=fn;send('actionRegistered',{name:action});};
 window.CrossPoint={registerPlugin(fn){if(typeof fn==='function')render=fn;},registerAction};
 const api={name,dir,relay:unavailable,crypto:unavailable,writeFile:unavailable,fetchToSd:unavailable,pluginFile(path){if(typeof path!=='string'||path.includes('..')||path.startsWith('/'))return '';return assetMap[path]||'';},registerAction:(action,fn)=>registerAction(name,action,fn)};
-window.addEventListener('message',async event=>{const m=event.data;if(!m||m.channel!==channel||m.type!=='runAction'||typeof m.requestId!=='string'||typeof m.name!=='string')return;const fn=actions[m.name];try{if(!fn)throw new Error('Unknown plugin action.');const result=(await fn(m.args||{}))||{};const json=JSON.stringify(result);if(typeof json!=='string'||new TextEncoder().encode(json).byteLength>8192)throw new Error('Plugin action result exceeded 8 KiB.');send('actionResult',{requestId:m.requestId,result:json});}catch(error){send('actionError',{requestId:m.requestId,error:String(error&&error.message||error).slice(0,240)});}});
+window.addEventListener('message',async event=>{const m=event.data;if(!m||m.channel!==channel)return;if(m.type==='hostReady'){send('ready',{actions:Object.keys(actions)});return;}if(m.type!=='runAction'||typeof m.requestId!=='string'||typeof m.name!=='string')return;const fn=actions[m.name];try{if(!fn)throw new Error('Unknown plugin action.');const result=(await fn(m.args||{}))||{};const json=JSON.stringify(result);if(typeof json!=='string'||new TextEncoder().encode(json).byteLength>8192)throw new Error('Plugin action result exceeded 8 KiB.');send('actionResult',{requestId:m.requestId,result:json});}catch(error){send('actionError',{requestId:m.requestId,error:String(error&&error.message||error).slice(0,240)});}});
 try{const script=document.createElement('script');script.textContent=decode(${JSON.stringify(pluginScript)});document.body.appendChild(script);if(typeof render!=='function')throw new Error('plugin.js did not call CrossPoint.registerPlugin.');render(document.getElementById('plugin-root'),api);send('ready',{actions:Object.keys(actions)});}catch(error){send('runtimeError',{error:String(error&&error.message||error).slice(0,240)});}
 </script></body></html>`;
 }
@@ -152,8 +152,8 @@ export default function CrossPointPluginHost() {
         return <option key={item.name} value={item.name}>{item.title} · {state}{item.description ? ` — ${item.description}` : ""}</option>;
       })}
     </select></label>}
-    {plugin && <>
-      <iframe ref={frameRef} key={`${plugin.name}:${channel}`} title={`${plugin.title} local plugin`} sandbox="allow-scripts" srcDoc={frame} />
+      {plugin && <>
+      <iframe ref={frameRef} key={`${plugin.name}:${channel}`} title={`${plugin.title} local plugin`} sandbox="allow-scripts" srcDoc={frame} onLoad={() => frameRef.current?.contentWindow?.postMessage({ channel, type: "hostReady" }, "*")} />
       <div className="plugin-library-actions">
         {!savedPlugin && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Save in this browser</button>}
         {savedPlugin && !pluginSaved && <button className="button button-secondary" type="button" disabled={storageBusy} onClick={() => void savePlugin()}>Update saved plugin</button>}
