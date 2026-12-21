@@ -11,19 +11,37 @@ import { SYNC_SCHEMA } from "./syncProtocol";
 import type { DeviceIdentity } from "./sessionProtocol";
 
 const identity: DeviceIdentity = { deviceId: "sim-x4-fixture", family: "folio-nooir", model: "x4-simulator", boardRevision: "test", firmwareVersion: "1.6.8-dev", buildId: "test-run" };
-const capabilities = [{ name: "sync.push", version: 1 }, { name: "device.read", version: 1 }];
+const capabilities = [
+  { name: "sync.push", version: 1 }, { name: "device.read", version: 1 },
+  { name: "files.read", version: 1 }, { name: "files.write", version: 1 },
+];
+const uploadIds = new Set(["upload-one", "upload-two"]);
+const downloadBytes = Buffer.from("synthetic downloadable EPUB");
+const developmentFiles = { "download-one": { name: "fixture-book.epub", bytes: downloadBytes } };
+const uploadBytes = Buffer.from("synthetic uploaded EPUB");
 let dir = "", server: Server, port = 0, origin = "", ca = Buffer.alloc(0);
 let devicePrivateKey: KeyObject, devicePublicKey = "", storePath = "";
 
 function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST") {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {
-    const payload = body === undefined ? undefined : Buffer.from(JSON.stringify(body));
+    const payload = body === undefined ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const req = httpsRequest({
       hostname: "127.0.0.1", servername: "localhost", port, path: `/api/dev/v1${path}`, method, ca,
-      headers: { host: `localhost:${port}`, origin: requestOrigin, ...(payload ? { "content-type": "application/json", "content-length": payload.length } : {}), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      headers: { host: `localhost:${port}`, origin: requestOrigin,
+        ...(payload ? { "content-type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "content-length": payload.length } : {}),
+        ...(Buffer.isBuffer(body) ? { "x-nooir-sha256": createHash("sha256").update(body).digest("hex") } : {}),
+        ...(token ? { authorization: `Bearer ${token}` } : {}) },
     }, (res) => {
       const chunks: Buffer[] = []; res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
-      res.on("end", () => { let body: any; try { body = JSON.parse(Buffer.concat(chunks).toString("utf8")); } catch { body = undefined; } resolve({ status: res.statusCode ?? 0, headers: res.headers, body }); });
+      res.on("end", () => {
+        const bytes = Buffer.concat(chunks);
+        let body: any;
+        try {
+          const contentType = String(res.headers["content-type"] ?? "");
+          body = /application\/json|\+json/i.test(contentType) ? JSON.parse(bytes.toString("utf8")) : bytes;
+        } catch { body = undefined; }
+        resolve({ status: res.statusCode ?? 0, headers: res.headers, body });
+      });
     });
     req.on("error", reject); if (payload) req.write(payload); req.end();
   });
@@ -35,7 +53,12 @@ async function startRelay(beforePersist?: () => void) {
   port = (reservation.address() as { port: number }).port;
   await new Promise<void>((resolve) => reservation.close(() => resolve()));
   origin = `https://localhost:${port}`;
-  const middleware = createDevRelayMiddleware({ expectedOrigin: origin, storagePath: storePath, devices: { [identity.deviceId]: { identity, publicKeyPem: devicePublicKey, capabilities } }, ...(beforePersist ? { beforePersist } : {}) });
+  const middleware = createDevRelayMiddleware({
+    expectedOrigin: origin, storagePath: storePath,
+    devices: { [identity.deviceId]: { identity, publicKeyPem: devicePublicKey, capabilities } },
+    files: developmentFiles, uploadIds,
+    ...(beforePersist ? { beforePersist } : {}),
+  });
   server = createServer({ key: await readFile(join(dir, "server-key.pem")), cert: await readFile(join(dir, "server-cert.pem")) }, (req, res) => { void middleware(req, res); });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
 }
@@ -93,6 +116,47 @@ describe("authenticated loopback relay fixture", () => {
     const afterRestart = await pair();
     expect((await request("/sync/changes", first, afterRestart)).headers["x-nooir-replayed"]).toBe("true");
     expect((await request("/sync/changes", syncRequest("request-3", "r1"), afterRestart)).body.acceptedChangeIds).toEqual(["change-request-3"]);
+  });
+
+  it("authorizes file reads and returns exact bytes with length and digest metadata", async () => {
+    const token = await pair();
+    expect((await request("/files?id=download-one")).status).toBe(401);
+    expect((await request("/files?id=not-issued", uploadBytes, token, origin, "PUT")).status).toBe(400);
+    const downloaded = await request("/files?id=download-one", undefined, token);
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.body).toEqual(downloadBytes);
+    expect(downloaded.headers["content-type"]).toBe("application/octet-stream");
+    expect(downloaded.headers["content-length"]).toBe(String(downloadBytes.length));
+    expect(downloaded.headers["x-nooir-sha256"]).toBe(createHash("sha256").update(downloadBytes).digest("hex"));
+    expect(downloaded.headers["content-disposition"]).toContain("fixture-book.epub");
+    expect((await request("/files?id=missing", undefined, token)).status).toBe(404);
+
+    const first = await request("/files?id=upload-one", uploadBytes, token, origin, "PUT");
+    expect(first.status).toBe(200);
+    expect(first.body).toEqual({
+      schema: "nooir.files.ack.v1", id: "upload-one", bytes: String(uploadBytes.length),
+      sha256: createHash("sha256").update(uploadBytes).digest("hex"),
+    });
+    const replay = await request("/files?id=upload-one", uploadBytes, token, origin, "PUT");
+    expect(replay.headers["x-nooir-replayed"]).toBe("true");
+    expect(replay.body).toEqual(first.body);
+    const changed = await request("/files?id=upload-one", Buffer.from("different bytes"), token, origin, "PUT");
+    expect(changed.status).toBe(409);
+
+    await stopRelay(); await startRelay();
+    const afterRestart = await request("/files?id=upload-one", undefined, await pair());
+    expect(afterRestart.body).toEqual(uploadBytes);
+  });
+
+  it("keeps failed upload commits retryable without publishing incomplete file data", async () => {
+    await stopRelay(); await startRelay(() => { throw new Error("synthetic interrupted commit"); });
+    const failed = await request("/files?id=upload-two", uploadBytes, await pair(), origin, "PUT");
+    expect(failed.status).toBe(503);
+    await stopRelay(); await startRelay();
+    const token = await pair();
+    const retry = await request("/files?id=upload-two", uploadBytes, token, origin, "PUT");
+    expect(retry.status).toBe(200);
+    expect((await request("/files?id=upload-two", undefined, token)).body).toEqual(uploadBytes);
   });
 
   it("does not commit a failed persistence write and accepts a safe retry", async () => {
