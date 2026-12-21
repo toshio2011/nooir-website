@@ -1,0 +1,234 @@
+{
+  "format": "nooir-android-canvas-transform-trace-v1",
+  "fixture": "x3-textured-xtch",
+  "frameIndex": 0,
+  "runtime": "Android API 35 Robolectric native graphics",
+  "architecture": "amd64",
+  "sourceRgbaSha256": "2b1183d9446012d13441215db76bda859380917f454d2913e5914929e57cbb15",
+  "sourceRgbaFile": "android-transform-x3-textured-xtch-source-rgba-v1.bin",
+  "sourceSize": [
+    613,
+    1017
+  ],
+  "sourceRect": [
+    0,
+    0,
+    613,
+    1017
+  ],
+  "destinationRect": [
+    25,
+    0,
+    502,
+    792
+  ],
+  "frameSize": [
+    528,
+    792
+  ],
+  "virtualViewSize": [
+    528,
+    792
+  ],
+  "fitScale": 0.778761088848114,
+  "drawSize": [
+    477,
+    792
+  ],
+  "rotated": false,
+  "rotationClockwise": true,
+  "canvasMatrix": [
+    1,
+    0,
+    0,
+    0,
+    1,
+    0,
+    0,
+    0,
+    1
+  ],
+  "sourceToDestinationMatrix": [
+    0.7781403,
+    0,
+    25,
+    0,
+    0.7787611,
+    0,
+    0,
+    0,
+    1
+  ],
+  "composedMatrix": [
+    0.7781403,
+    0,
+    25,
+    0,
+    0.7787611,
+    0,
+    0,
+    0,
+    1
+  ],
+  "inverseMatrix": [
+    1.2851152,
+    0,
+    -32.12788,
+    0,
+    1.2840909,
+    0,
+    0,
+    0,
+    1
+  ],
+  "composedSourceCorners": [
+    25,
+    0,
+    502,
+    0,
+    502,
+    792,
+    25,
+    792
+  ],
+  "sampling": {
+    "paintFlags": 1282,
+    "filterBitmap": true,
+    "antiAlias": false,
+    "dither": false,
+    "sourceConfig": "ARGB_8888",
+    "sourcePremultiplied": false
+  },
+  "preQuantPngSha256": "ea2a38da2607d64c379c9b585d30794e1beeeb39ddd62b83f81df6f219d89ec2",
+  "preQuantRgbaSha256": "08b87ebbace6eeaa8a2b9020870ff0d80f0e5f977496ff8d823324cb0d764250",
+  "replayMatchesRetainedPreQuantFrame": true,
+  "rgbaFile": "android-transform-x3-textured-xtch-frame-0-rgba-v1.bin",
+  "pixelProbes": [
+    {
+      "x": 0,
+      "y": 0,
+      "rgba": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "mappedSourceCenter": [
+        -31.485323,
+        0.64204544
+      ]
+    },
+    {
+      "x": 132,
+      "y": 198,
+      "rgba": [
+        78,
+        78,
+        78,
+        255
+      ],
+      "mappedSourceCenter": [
+        138.14989,
+        254.89204
+      ]
+    },
+    {
+      "x": 264,
+      "y": 396,
+      "rgba": [
+        166,
+        166,
+        166,
+        255
+      ],
+      "mappedSourceCenter": [
+        307.78513,
+        509.14203
+      ]
+    },
+    {
+      "x": 396,
+      "y": 198,
+      "rgba": [
+        57,
+        57,
+        57,
+        255
+      ],
+      "mappedSourceCenter": [
+        477.42032,
+        254.89204
+      ]
+    },
+    {
+      "x": 527,
+      "y": 0,
+      "rgba": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "mappedSourceCenter": [
+        645.77045,
+        0.64204544
+      ]
+    },
+    {
+      "x": 0,
+      "y": 791,
+      "rgba": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "mappedSourceCenter": [
+        -31.485323,
+        1016.3579
+      ]
+    },
+    {
+      "x": 132,
+      "y": 594,
+      "rgba": [
+        20,
+        20,
+        20,
+        255
+      ],
+      "mappedSourceCenter": [
+        138.14989,
+        763.392
+      ]
+    },
+    {
+      "x": 396,
+      "y": 594,
+      "rgba": [
+        58,
+        58,
+        58,
+        255
+      ],
+      "mappedSourceCenter": [
+        477.42032,
+        763.392
+      ]
+    },
+    {
+      "x": 527,
+      "y": 791,
+      "rgba": [
+        255,
+        255,
+        255,
+        255
+      ],
+      "mappedSourceCenter": [
+        645.77045,
+        1016.3579
+      ]
+    }
+  ]
+}

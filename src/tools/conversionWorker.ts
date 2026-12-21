@@ -118,6 +118,14 @@ function releaseCanvas(canvas: OffscreenCanvas | undefined): void {
   canvas.height = 0;
 }
 
+function hasVerifiedBlinkCanvasSampling(): boolean {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  // Chromium/Blink is byte-identical to the Android API 35 Canvas reference
+  // for the traced textured X3 and transparent X4 inputs. iOS Chrome is WebKit
+  // and deliberately falls through to the software sampler below.
+  return /(?:Chrome|Chromium|Edg|OPR)\//.test(agent) && !/(?:iPhone|iPad|iPod)/.test(agent);
+}
+
 type ArchiveImageCandidate = { bytes: Uint8Array; imageType: "PNG" | "JPEG" };
 function rgbaRowReader(rgba: Uint8ClampedArray, width: number): (y: number, row: Uint32Array) => void {
   return (y, row) => {
@@ -233,10 +241,10 @@ function drawFrame(
   try {
     context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
     const isSourceSubset = region.left !== 0 || region.top !== 0 || region.right !== bitmap.width || region.bottom !== bitmap.height;
-    if (needsRotation || (isSourceSubset && settings.panelMode !== "OFF")) {
-      // Android API 35 uses Skia's Q15 clamp sampler for drawBitmap source
-      // subsets and rotated affine draws. Avoid browser-native drawImage
-      // sampling here; its rounding varies between Chromium and WebKit.
+    const useReferenceSampler = needsRotation || isSourceSubset || !hasVerifiedBlinkCanvasSampling();
+    if (useReferenceSampler) {
+      // Safari/WebKit and source-subset/rotated draws use the source-derived
+      // Android BitmapProc sampler; native drawImage differs at measured ties.
       const cropLeft = Math.max(0, Math.floor(region.left) - 1);
       const cropTop = Math.max(0, Math.floor(region.top) - 1);
       const cropRight = Math.min(bitmap.width, Math.ceil(region.right) + 1);
@@ -255,23 +263,12 @@ function drawFrame(
         output.data.set(rgba);
         context.putImageData(output, 0, 0);
       } finally { releaseCanvas(sourceCanvas); }
-      return { canvas, context };
+    } else {
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "low";
+      context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
+        left, top, drawWidth, drawHeight);
     }
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "low";
-    if (needsRotation) {
-      context.save();
-      if (settings.landscapeClockwise) {
-        context.translate(size.width, 0);
-        context.rotate(Math.PI / 2);
-      } else {
-        context.translate(0, size.height);
-        context.rotate(-Math.PI / 2);
-      }
-    }
-    context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
-      left, top, drawWidth, drawHeight);
-    if (needsRotation) context.restore();
     return { canvas, context };
   } catch (error) {
     releaseCanvas(canvas);

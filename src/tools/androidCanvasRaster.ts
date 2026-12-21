@@ -73,6 +73,17 @@ export function renderAndroidCanvasSubset(
   const inverseB = f32(-b * inverseDeterminant);
   const inverseD = f32(a * inverseDeterminant);
   const inverseTy = f32((b * tx - a * ty) * inverseDeterminant);
+  // SkMatrix's axis-aligned BitmapProc path has a specialized scale/translate
+  // inverse (1/scale, then -translation * inverseScale), with each coefficient
+  // stored as f32. Keep it distinct from the general affine inverse above.
+  const bitmapProcInverseA = rotated ? inverseA : f32(1 / sx);
+  const bitmapProcInverseD = rotated ? inverseD : f32(1 / sy);
+  const bitmapProcInverseTx = rotated ? inverseTx : f32(-sourceTx * bitmapProcInverseA);
+  const bitmapProcInverseTy = rotated ? inverseTy : f32(-sourceTy * bitmapProcInverseD);
+  let sourceOpaque = true;
+  for (let offset = 3; offset < source.length; offset += 4) {
+    if (source[offset] !== 255) { sourceOpaque = false; break; }
+  }
 
   const result = new Uint8ClampedArray(outputWidth * outputHeight * 4);
   result.fill(255);
@@ -82,34 +93,67 @@ export function renderAndroidCanvasSubset(
       ? x >= top && x < top + drawHeight && y >= outputHeight - left - drawWidth && y < outputHeight - left
       : x >= left && x < left + drawWidth && y >= top && y < top + drawHeight;
 
+  if (rotation === "none") {
+    const scalarToFixed3232 = (value: number) => Math.trunc(f32(f32(value) * 4294967296));
+    const halfFixed = 2147483648;
+    const fixedStepX = scalarToFixed3232(bitmapProcInverseA);
+    for (let y = top; y < top + drawHeight; y++) {
+      // SkBitmapProcState's scale filter maps the first destination pixel to
+      // SkFixed3232, subtracts its half-pixel filter bias, then increments that
+      // fixed-point coordinate by the inverse scale for each scanline pixel.
+      // Re-mapping every pixel independently changes Q4 weights at ties.
+      const firstDeviceX = left + 0.5, deviceY = y + 0.5;
+      const mappedY = f32(f32(deviceY * bitmapProcInverseD) + bitmapProcInverseTy);
+      const fixedY = scalarToFixed3232(mappedY) - halfFixed;
+      const mappedFirstX = f32(f32(firstDeviceX * bitmapProcInverseA) + bitmapProcInverseTx);
+      let fixedX = scalarToFixed3232(mappedFirstX) - halfFixed;
+      const fixedY16 = Math.floor(fixedY / 65536);
+      const iy = Math.floor(fixedY16 / 65536);
+      const wy = ((Math.floor(fixedY16 / 4096) % 16) + 16) % 16;
+      const y0 = clamp(Math.max(region.top, Math.min(region.bottom - 1, iy)), fullSourceHeight - 1) - sourceOriginY;
+      const y1 = clamp(Math.max(region.top, Math.min(region.bottom - 1, iy + 1)), fullSourceHeight - 1) - sourceOriginY;
+      const weightsY0 = 16 - wy, weightsY1 = wy;
+      for (let targetX = left; targetX < left + drawWidth; targetX++) {
+        const fixedX16 = Math.floor(fixedX / 65536);
+        const ix = Math.floor(fixedX16 / 65536);
+        const wx = ((Math.floor(fixedX16 / 4096) % 16) + 16) % 16;
+        const x0 = clamp(Math.max(region.left, Math.min(region.right - 1, ix)), fullSourceWidth - 1) - sourceOriginX;
+        const x1 = clamp(Math.max(region.left, Math.min(region.right - 1, ix + 1)), fullSourceWidth - 1) - sourceOriginX;
+        const weight00 = (16 - wx) * weightsY0, weight01 = wx * weightsY0;
+        const weight10 = (16 - wx) * weightsY1, weight11 = wx * weightsY1;
+        const tap00 = (y0 * sourceWidth + x0) * 4, tap01 = (y0 * sourceWidth + x1) * 4;
+        const tap10 = (y1 * sourceWidth + x0) * 4, tap11 = (y1 * sourceWidth + x1) * 4;
+        const dst = (y * outputWidth + targetX) * 4;
+        if (sourceOpaque) {
+          // This is Skia's filter_32 integer bilerp form: horizontal 4-bit
+          // interpolation, followed by the vertical 4-bit interpolation.
+          for (let channel = 0; channel < 3; channel++) {
+            const top = 16 * source[tap00 + channel]! + (source[tap01 + channel]! - source[tap00 + channel]!) * wx;
+            const bottom = 16 * source[tap10 + channel]! + (source[tap11 + channel]! - source[tap10 + channel]!) * wx;
+            result[dst + channel] = Math.floor((top * weightsY0 + bottom * weightsY1) / 256);
+          }
+        } else {
+          const alpha00 = source[tap00 + 3]!, alpha01 = source[tap01 + 3]!;
+          const alpha10 = source[tap10 + 3]!, alpha11 = source[tap11 + 3]!;
+          const alpha = Math.floor((alpha00 * weight00 + alpha01 * weight01 + alpha10 * weight10 + alpha11 * weight11) / 256);
+          for (let channel = 0; channel < 3; channel++) {
+            const premul00 = Math.floor((source[tap00 + channel]! * alpha00 + 127) / 255);
+            const premul01 = Math.floor((source[tap01 + channel]! * alpha01 + 127) / 255);
+            const premul10 = Math.floor((source[tap10 + channel]! * alpha10 + 127) / 255);
+            const premul11 = Math.floor((source[tap11 + channel]! * alpha11 + 127) / 255);
+            const premultiplied = Math.floor((premul00 * weight00 + premul01 * weight01
+              + premul10 * weight10 + premul11 * weight11) / 256);
+            result[dst + channel] = Math.min(255, premultiplied + 255 - alpha);
+          }
+        }
+        fixedX += fixedStepX;
+      }
+    }
+    return result;
+  }
+
   for (let y = 0; y < outputHeight; y++) for (let x = 0; x < outputWidth; x++) {
     if (!inDestination(x, y)) continue;
-    if (rotation === "none") {
-      // SkBitmapProc's unrotated legacy scale path reduces bilinear weights
-      // to four bits before applying its integer filter-and-scale operation.
-      const sourceX = Math.max(region.left, Math.min(region.right - 1,
-        region.left + (x - left + 0.5) * (region.right - region.left) / drawWidth - 0.5));
-      const sourceY = Math.max(region.top, Math.min(region.bottom - 1,
-        region.top + (y - top + 0.5) * (region.bottom - region.top) / drawHeight - 0.5));
-      const ix = Math.floor(sourceX), iy = Math.floor(sourceY);
-      const x0 = clamp(ix, fullSourceWidth - 1) - sourceOriginX;
-      const x1 = clamp(ix + 1, fullSourceWidth - 1) - sourceOriginX;
-      const y0 = clamp(iy, fullSourceHeight - 1) - sourceOriginY;
-      const y1 = clamp(iy + 1, fullSourceHeight - 1) - sourceOriginY;
-      const wx = Math.max(0, Math.min(15, Math.floor((sourceX - ix) * 16)));
-      const wy = Math.max(0, Math.min(15, Math.floor((sourceY - iy) * 16)));
-      const cross = wx * wy;
-      const weights = [256 - 16 * wy - 16 * wx + cross, 16 * wx - cross, 16 * wy - cross, cross];
-      const taps = [
-        (y0 * sourceWidth + x0) * 4, (y0 * sourceWidth + x1) * 4,
-        (y1 * sourceWidth + x0) * 4, (y1 * sourceWidth + x1) * 4,
-      ];
-      const dst = (y * outputWidth + x) * 4;
-      for (let channel = 0; channel < 3; channel++) {
-        result[dst + channel] = Math.floor(taps.reduce((sum, offset, index) => sum + source[offset + channel]! * weights[index]!, 0) / 256);
-      }
-      continue;
-    }
     const deviceX = f32(x + 0.5), deviceY = f32(y + 0.5);
     const sourceX = f32(f32(deviceX * inverseA) + f32(deviceY * inverseC) + inverseTx);
     const sourceY = f32(f32(deviceX * inverseB) + f32(deviceY * inverseD) + inverseTy);
@@ -124,11 +168,13 @@ export function renderAndroidCanvasSubset(
     const y1 = clamp(iy + 1, fullSourceHeight - 1) - sourceOriginY;
     const dst = (y * outputWidth + x) * 4;
     for (let channel = 0; channel < 3; channel++) {
-      const a0 = source[(y0 * sourceWidth + x0) * 4 + channel]!;
-      const b0 = source[(y0 * sourceWidth + x1) * 4 + channel]!;
-      const c0 = source[(y1 * sourceWidth + x0) * 4 + channel]!;
-      const d0 = source[(y1 * sourceWidth + x1) * 4 + channel]!;
-      result[dst + channel] = lerpY(lerpX(a0, b0, fractionX), lerpX(c0, d0, fractionX), fractionY);
+      const atA = (y0 * sourceWidth + x0) * 4, atB = (y0 * sourceWidth + x1) * 4;
+      const atC = (y1 * sourceWidth + x0) * 4, atD = (y1 * sourceWidth + x1) * 4;
+      const premul = (at: number) => Math.floor((source[at + channel]! * source[at + 3]! + 127) / 255);
+      const sampled = lerpY(lerpX(premul(atA), premul(atB), fractionX), lerpX(premul(atC), premul(atD), fractionX), fractionY);
+      const alpha = lerpY(lerpX(source[atA + 3]!, source[atB + 3]!, fractionX),
+        lerpX(source[atC + 3]!, source[atD + 3]!, fractionX), fractionY);
+      result[dst + channel] = Math.min(255, sampled + 255 - alpha);
     }
     result[dst + 3] = 255;
   }

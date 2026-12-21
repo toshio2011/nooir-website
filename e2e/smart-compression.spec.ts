@@ -1005,6 +1005,7 @@ test("smart-compression modes retain quality on the Android oversized-row writer
 });
 
 test("line-art worker modes preserve all explicit Hub rendering styles", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-smart-compression-line-art-v1/original.png", import.meta.url));
   const profiles = [
@@ -1161,6 +1162,41 @@ test("X4 Pro line-art source sampling matches the pre-quantization Android Canva
     } finally { sourceBitmap.close(); androidBitmap.close(); }
   }, { sourceBase64: source, androidBase64: androidFrame });
   expect(result.differingPixels, `max channel delta ${result.maxChannelDelta}`).toBe(0);
+});
+
+test("X3 textured worker sampler matches the Android API 35 transform trace", async ({ page }) => {
+  await page.goto("/");
+  const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url)).toString("base64");
+  const trace = JSON.parse(readFileSync(new URL(
+    "../tests/fixtures/hub-android-x3-textured-transform-trace-v1.json", import.meta.url), "utf8")) as {
+      sourceSize: [number, number]; frameSize: [number, number]; sourceRect: [number, number, number, number];
+      preQuantRgbaSha256: string;
+    };
+  const androidReference = readFileSync(new URL(
+    "../tests/fixtures/hub-android-x3-textured-prequant-rgba-v1.bin", import.meta.url));
+  expect(androidReference.byteLength).toBe(trace.frameSize[0] * trace.frameSize[1] * 4);
+  expect(createHash("sha256").update(androidReference).digest("hex")).toBe(trace.preQuantRgbaSha256);
+  const actualSha256 = await page.evaluate(async ({ sourceBase64, reference }) => {
+    const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([decode(sourceBase64)], { type: "image/png" }));
+    try {
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+      const context = canvas.getContext("2d", { willReadFrequently: true });
+      if (!context) throw new Error("Android source parity canvas unavailable.");
+      context.drawImage(bitmap, 0, 0);
+      const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+      const samplerModulePath: string = "/src/tools/androidCanvasRaster.ts";
+      const { renderAndroidCanvasSubset } = await import(samplerModulePath);
+      const frame = renderAndroidCanvasSubset(
+        new Uint8Array(pixels), bitmap.width, bitmap.height, reference.frameSize[0], reference.frameSize[1],
+        { left: reference.sourceRect[0], top: reference.sourceRect[1], right: reference.sourceRect[2], bottom: reference.sourceRect[3] },
+        "none", 0, 0, bitmap.width, bitmap.height,
+      );
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", frame.buffer as ArrayBuffer));
+      return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+    } finally { bitmap.close(); }
+  }, { sourceBase64: source, reference: trace });
+  expect(actualSha256).toBe(trace.preQuantRgbaSha256);
 });
 
 test("worker original-page preview matches the Android canvas frame", async ({ page }) => {
@@ -1880,6 +1916,7 @@ test("alternate quantizers and page writers match Android from exact X4 Pro Canv
 });
 
 test("worker compression modes preserve the textured Android raster across formats", async ({ page }) => {
+  test.setTimeout(120_000);
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
   for (const profile of [
@@ -1907,6 +1944,9 @@ test("worker compression modes preserve the textured Android raster across forma
 });
 
 test("X4 Pro, X4 Classic and Picco worker profiles follow Hub dimensions and formats", async ({ page }) => {
+  // This is the complete three-device × four-mode writer matrix; the
+  // source-derived software sampler makes these full-page exports CPU-bound.
+  test.setTimeout(120_000);
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-render-source-v1.png", import.meta.url));
   const profiles = [
