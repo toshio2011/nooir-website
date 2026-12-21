@@ -75,6 +75,7 @@ class HubAndroidRasterGolden {
             "hub-inner-recovery-source-v1.png",
             "hub-panel-grid-v1.png",
             "hub-panel-grid-large-v1.png",
+            "hub-alpha-source-v1.png",
         )
         val rows = sources.map { name ->
             val bytes = File(fixtures, name).readBytes()
