@@ -1389,7 +1389,11 @@ test("isolates Android and Skia raster parity across row-by-row recovery frames"
             const f = Math.fround;
             const scaleX = f(drawWidth / (right - left)), scaleY = f(drawHeight / (bottom - top));
             const tx = f(x - f(left * scaleX)), ty = f(y - f(top * scaleY));
-            const determinant = scaleX * scaleY, invDeterminant = 1 / determinant;
+            // Skia stores the inverse transform in 32-bit scalar coefficients.
+            // Keep the determinant reciprocal rounded at that same point; the
+            // double-precision JavaScript reciprocal shifts two documented Q15
+            // edge samples in the Android API 35 row fixture.
+            const determinant = f(scaleX * scaleY), invDeterminant = f(1 / determinant);
             const invX = f(scaleY * invDeterminant), invY = f(-scaleX * invDeterminant);
             const invTx = f((-scaleY * tx) * invDeterminant), invTy = f((scaleX * f(480 - ty)) * invDeterminant);
             const matrixQ15 = new Uint8ClampedArray(480 * 800 * 4);

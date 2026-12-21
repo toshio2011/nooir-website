@@ -442,8 +442,14 @@ class HubAndroidRasterGolden {
         val uri = Uri.parse("content://nooir.test/hub-alpha-source-v1.png")
         Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
             .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(epubColor = true)
         val page = AndroidPageSource(RuntimeEnvironment.getApplication())
-            .pages(listOf(uri), 480, 800, 2, MangaConversionOptions()).single()
+            .pages(listOf(uri), 480, 800, 2, options).single()
+        writeAndroidTransformTrace(
+            "alpha-x4-xtch", sourceBytes, 480, 800, options,
+            listOf(PageRegion(0, 0, width, height)), listOf(false),
+            listOf(page.colorPng ?: error("Android did not retain alpha pre-quantization frame")),
+        )
         saveOrCompare("hub-android-alpha-page-levels-xtch-x4-v1.bin", page.levels)
         saveOrCompare("hub-android-alpha-page-bytes-xtch-x4-v1.bin", XtcCodec.encodePage(page))
         saveOrCompare("hub-android-alpha-book-xtch-x4-v1.bin", writeBook(listOf(page), "hub-alpha-source-v1"))
@@ -878,7 +884,10 @@ class HubAndroidRasterGolden {
         val source = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
             ?: error("Android BitmapFactory could not decode transform trace source $caseId")
         try {
-            val sourceRgbaHash = sha256(bitmapRgba(source))
+            val sourceRgba = bitmapRgba(source)
+            val sourceRgbaHash = sha256(sourceRgba)
+            val sourceRgbaName = "android-transform-${caseId}-source-rgba-v1.bin"
+            File(output, sourceRgbaName).writeBytes(sourceRgba)
             val traces = regions.mapIndexed { frameIndex, region ->
                 val rotated = rotatedFrames[frameIndex]
                 val needsRotation = rotated && width < height
@@ -912,6 +921,10 @@ class HubAndroidRasterGolden {
                         setRectToRect(RectF(sourceRect), RectF(destinationRect), Matrix.ScaleToFit.FILL)
                     }
                     val composedMatrix = Matrix().apply { setConcat(canvasMatrix, sourceToDestination) }
+                    val inverseMatrix = Matrix()
+                    check(composedMatrix.invert(inverseMatrix)) {
+                        "Android transform matrix is not invertible for $caseId frame $frameIndex"
+                    }
                     val paint = Paint(Paint.FILTER_BITMAP_FLAG)
                     canvas.drawBitmap(source, sourceRect, destinationRect, paint)
                     if (needsRotation) canvas.restore()
@@ -936,9 +949,11 @@ class HubAndroidRasterGolden {
                     ).distinct()
                     for ((x, y) in points) {
                         val at = (y * width + x) * 4
+                        val mappedCenter = floatArrayOf(x + 0.5f, y + 0.5f)
+                        inverseMatrix.mapPoints(mappedCenter)
                         probes.put(JSONObject().put("x", x).put("y", y).put("rgba", org.json.JSONArray().apply {
                             for (channel in 0..3) put(rgba[at + channel].toInt() and 0xff)
-                        }))
+                        }).put("mappedSourceCenter", org.json.JSONArray(mappedCenter.toList())))
                     }
                     val sourceCorners = floatArrayOf(
                         region.left.toFloat(), region.top.toFloat(),
@@ -959,6 +974,8 @@ class HubAndroidRasterGolden {
                         .put("runtime", "Android API 35 Robolectric native graphics")
                         .put("architecture", System.getProperty("os.arch"))
                         .put("sourceRgbaSha256", sourceRgbaHash)
+                        .put("sourceRgbaFile", sourceRgbaName)
+                        .put("sourceSize", org.json.JSONArray(listOf(source.width, source.height)))
                         .put("sourceRect", org.json.JSONArray(listOf(region.left, region.top, region.right, region.bottom)))
                         .put("destinationRect", org.json.JSONArray(listOf(left, top, left + drawWidth, top + drawHeight)))
                         .put("frameSize", org.json.JSONArray(listOf(width, height)))
@@ -970,6 +987,7 @@ class HubAndroidRasterGolden {
                         .put("canvasMatrix", org.json.JSONArray(canvasValues.toList()))
                         .put("sourceToDestinationMatrix", org.json.JSONArray(sourceToDestinationValues.toList()))
                         .put("composedMatrix", org.json.JSONArray(composedValues.toList()))
+                        .put("inverseMatrix", org.json.JSONArray(FloatArray(9).also(inverseMatrix::getValues).toList()))
                         .put("composedSourceCorners", org.json.JSONArray(sourceCorners.toList()))
                         .put("sampling", JSONObject()
                             .put("paintFlags", paint.flags)
