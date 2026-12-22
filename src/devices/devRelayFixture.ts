@@ -14,18 +14,49 @@ const FILE_ACK_MEDIA = "application/vnd.nooir.sync.v1+json";
 const MAX_STORE = 4 * 1024 * 1024;
 const MAX_RECORDS = 2048;
 const MAX_RECEIPTS = 1024;
+const MAX_GRANTS = 512;
+const MAX_ACTIONS = 512;
+const MAX_REQUEST_KEYS = 2048;
+const MAX_GRANT_QUEUE = 4;
+const MAX_GRANT_JSON = 1024;
+const MAX_ACTION_JSON = 4096;
+const MAX_ACK_JSON = 512;
+const MAX_GRANT_LIFETIME = 24 * 60 * 60 * 1000;
+const MAX_ACTION_LIFETIME = 24 * 60 * 60 * 1000;
 const SESSION_MS = 15 * 60 * 1000;
 const CHALLENGE_MS = 60 * 1000;
 const API = "/api/dev/v1";
 
 type DeviceFixture = { identity: DeviceIdentity; publicKeyPem: string; capabilities: readonly DeviceCapabilityGrant[] };
 type StoredFile = { name: string; bytes: number; sha256: string; base64: string };
+type WebsiteSessionFixture = { userId: string; pairedDeviceIds: readonly string[] };
+type FileGrantOperation = "download_to_device" | "upload_from_device";
+type StoredGrant = {
+  grantId: string; requestId: string; requestDigest: string; ownerUserId: string; deviceId: string; fileId: string;
+  operation: FileGrantOperation; path: string; filename: string; overwrite: boolean; expiresAt: number;
+  bytes: number; sha256: string; state: "pending" | "acknowledged" | "expired" | "revoked";
+  uploadedReceipt?: { bytes: number; sha256: string };
+};
+type StoredPluginAction = {
+  actionId: string; requestId: string; requestDigest: string; ownerUserId: string; deviceId: string; pluginId: string;
+  version: string; catalogSha256: string; action: "install" | "update" | "remove" | "enable" | "disable";
+  createdAt: number; expiresAt: number; state: "queued" | "acknowledged" | "expired" | "revoked";
+  result?: "completed" | "rejected"; resultCode?: string;
+};
+type PluginFixture = { id: string; version: string; catalogSha256: string; declaredCapabilities: readonly string[]; installedState?: string };
+type StoredPluginPermission = { ownerUserId: string; deviceId: string; pluginId: string; version: string; catalogSha256: string; capabilities: string[] };
 type RelayStore = {
   schema: "nooir-local-relay-store/1";
   sequence: number;
   records: Record<string, { revision: string; payload: Record<string, unknown> }>;
   receipts: Record<string, { digest: string; response: SyncResponse }>;
   files: Record<string, StoredFile>;
+  grantRequests: Record<string, { digest: string; grantId: string }>;
+  grants: Record<string, StoredGrant>;
+  pluginActionRequests: Record<string, { digest: string; actionId: string }>;
+  pluginActions: Record<string, StoredPluginAction>;
+  pluginPermissions: Record<string, StoredPluginPermission>;
+  revokedWebsiteUsers: string[];
 };
 export type DevRelayOptions = {
   expectedOrigin: string;
@@ -37,12 +68,17 @@ export type DevRelayOptions = {
   files?: Readonly<Record<string, { name: string; bytes: Uint8Array }>>;
   /** Opaque upload IDs issued by a development test harness. */
   uploadIds?: ReadonlySet<string>;
+  /** Explicit synthetic Website accounts for relay fixture tests; absent in ordinary sessions. */
+  websiteSessions?: Readonly<Record<string, WebsiteSessionFixture>>;
+  /** Pinned synthetic signed-inventory rows used by development-only Plugin Hub routes. */
+  pluginInventory?: Readonly<Record<string, readonly PluginFixture[]>>;
 };
 
 type Challenge = { nonce: string; expiresAt: number };
 type Session = { deviceId: string; expiresAt: number; capabilities: readonly DeviceCapabilityGrant[] };
 
-const emptyStore = (): RelayStore => ({ schema: "nooir-local-relay-store/1", sequence: 0, records: {}, receipts: {}, files: {} });
+const emptyStore = (): RelayStore => ({ schema: "nooir-local-relay-store/1", sequence: 0, records: {}, receipts: {}, files: {},
+  grantRequests: {}, grants: {}, pluginActionRequests: {}, pluginActions: {}, pluginPermissions: {}, revokedWebsiteUsers: [] });
 const tokenKey = (clientId: string, requestId: string) => `${clientId}\u0000${requestId}`;
 const recordKey = (kind: string, entityId: string) => `${kind}\u0000${entityId}`;
 const publicKeyId = (pem: string) => createHash("sha256").update(pem.replace(/-----[^-]+-----|\s/g, ""), "base64").digest("hex");
@@ -53,6 +89,35 @@ const json = (res: ServerResponse, status: number, body: unknown, contentType = 
 const validFileId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(value);
 const validFileName = (value: unknown): value is string => typeof value === "string" && value.length > 0 && value.length <= 128 &&
   !/[\\/\u0000-\u001f\u007f]/.test(value) && value !== "." && value !== "..";
+const plainRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+const utf8Length = (value: string) => Buffer.byteLength(value, "utf8");
+const validDeviceId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9._:-]{1,32}$/.test(value);
+const validSha256 = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
+const validGrantId = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9]{32}$/.test(value);
+const validPath = (value: unknown): value is string => {
+  if (typeof value !== "string" || utf8Length(value) < 1 || utf8Length(value) > 255 || !value.startsWith("/") ||
+      value.startsWith("//") || /[\u0000-\u001f\u007f<>:\"|?*\\]/.test(value)) return false;
+  const segments = value === "/" ? [] : value.slice(1).split("/");
+  return segments.every((segment) => segment.length > 0 && segment !== "." && segment !== "..");
+};
+const validBookName = (value: unknown): value is string => typeof value === "string" && utf8Length(value) > 0 && utf8Length(value) <= 180 &&
+  !/[\\/\u0000-\u001f\u007f<>:\"|?*]/.test(value) && value !== "." && value !== ".." && /\.(epub|txt|xtc|xtch|cbz)$/i.test(value);
+const validVersion = (value: unknown): value is string => typeof value === "string" && utf8Length(value) > 0 && utf8Length(value) <= 20 && !/[\u0000-\u001f\u007f]/.test(value);
+const validPluginId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,24}$/.test(value);
+const validCapability = (value: unknown): value is string => value === "ReaderMetadataRead" || value === "ReaderProgressEventsV1";
+const exactKeys = (value: unknown, expected: readonly string[]): value is Record<string, unknown> => plainRecord(value) &&
+  Object.keys(value).sort().join(",") === [...expected].sort().join(",");
+function websiteSessionFor(req: IncomingMessage, options: DevRelayOptions): { token: string; session: WebsiteSessionFixture } | undefined {
+  const cookie = req.headers.cookie;
+  if (typeof cookie !== "string" || cookie.length > 4096) return undefined;
+  const matches = cookie.split(";").map((part) => part.trim()).filter((part) => part.startsWith("nooir_dev_user="));
+  if (matches.length !== 1) return undefined;
+  const token = matches[0]!.slice("nooir_dev_user=".length);
+  if (!/^[A-Za-z0-9_-]{32,128}$/.test(token)) return undefined;
+  const session = options.websiteSessions?.[token];
+  if (!session || typeof session.userId !== "string" || !session.userId.length || session.userId.length > 64 || !Array.isArray(session.pairedDeviceIds)) return undefined;
+  return { token, session };
+}
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 const encodeFile = (name: string, bytes: Uint8Array): StoredFile => ({
   name, bytes: bytes.byteLength, sha256: digest(bytes), base64: Buffer.from(bytes).toString("base64"),
@@ -77,12 +142,12 @@ async function readFileBody(req: IncomingMessage, expectedBytes: number): Promis
   return Buffer.concat(chunks);
 }
 
-async function readBody(req: IncomingMessage): Promise<unknown> {
+async function readBody(req: IncomingMessage, limit = MAX_BODY): Promise<unknown> {
   const chunks: Buffer[] = []; let size = 0;
   for await (const chunk of req) {
     const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
     size += bytes.length;
-    if (size > MAX_BODY) throw Object.assign(new Error("Request exceeds the Sync v1 body limit."), { status: 413 });
+    if (size > limit) throw Object.assign(new Error(`Request exceeds the ${limit}-byte route limit.`), { status: 413 });
     chunks.push(bytes);
   }
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8")); }
@@ -92,9 +157,20 @@ async function readBody(req: IncomingMessage): Promise<unknown> {
 function loadStore(raw: string): RelayStore {
   const value = JSON.parse(raw) as Partial<RelayStore>;
   const files = value.files ?? {};
+  const grantRequests = value.grantRequests ?? {};
+  const grants = value.grants ?? {};
+  const pluginActionRequests = value.pluginActionRequests ?? {};
+  const pluginActions = value.pluginActions ?? {};
+  const pluginPermissions = value.pluginPermissions ?? {};
+  const revokedWebsiteUsers = value.revokedWebsiteUsers ?? [];
   if (value.schema !== "nooir-local-relay-store/1" || !Number.isSafeInteger(value.sequence) || Number(value.sequence) < 0 || !value.records || !value.receipts ||
       !files || typeof files !== "object" || Array.isArray(files) || Object.keys(value.records).length > MAX_RECORDS ||
-      Object.keys(value.receipts).length > MAX_RECEIPTS || Object.keys(files).length > MAX_FILES) {
+      Object.keys(value.receipts).length > MAX_RECEIPTS || Object.keys(files).length > MAX_FILES ||
+      !plainRecord(grantRequests) || Object.keys(grantRequests).length > MAX_REQUEST_KEYS || !plainRecord(grants) || Object.keys(grants).length > MAX_GRANTS ||
+      !plainRecord(pluginActionRequests) || Object.keys(pluginActionRequests).length > MAX_REQUEST_KEYS || !plainRecord(pluginActions) || Object.keys(pluginActions).length > MAX_ACTIONS ||
+      !plainRecord(pluginPermissions) || Object.keys(pluginPermissions).length > MAX_ACTIONS || !Array.isArray(revokedWebsiteUsers) ||
+      revokedWebsiteUsers.length > MAX_REQUEST_KEYS || revokedWebsiteUsers.some((user) => typeof user !== "string" || user.length < 1 || user.length > 64) ||
+      new Set(revokedWebsiteUsers).size !== revokedWebsiteUsers.length) {
     throw new Error("Local relay store is invalid; it was left untouched.");
   }
   for (const [id, file] of Object.entries(files)) {
@@ -107,7 +183,45 @@ function loadStore(raw: string): RelayStore {
       throw new Error("Local relay file digest is invalid; it was left untouched.");
     }
   }
-  return { schema: "nooir-local-relay-store/1", sequence: Number(value.sequence), records: value.records, receipts: value.receipts, files };
+  for (const [id, grant] of Object.entries(grants)) {
+    if (!validGrantId(id) || !plainRecord(grant) || grant.grantId !== id || !/^[a-f0-9]{32}$/.test(String(grant.requestId)) ||
+        !validSha256(grant.requestDigest) || typeof grant.ownerUserId !== "string" || grant.ownerUserId.length > 64 ||
+        !validDeviceId(grant.deviceId) || !validFileId(grant.fileId) || !["download_to_device", "upload_from_device"].includes(String(grant.operation)) ||
+        !validPath(grant.path) || !validBookName(grant.filename) || typeof grant.overwrite !== "boolean" || !Number.isSafeInteger(grant.expiresAt) ||
+        Number(grant.expiresAt) <= 0 || !Number.isSafeInteger(grant.bytes) || Number(grant.bytes) < 0 || Number(grant.bytes) > 0xffffffff ||
+        !(grant.sha256 === "" || validSha256(grant.sha256)) || !["pending", "acknowledged", "expired", "revoked"].includes(String(grant.state)) ||
+        (grant.uploadedReceipt !== undefined && (!plainRecord(grant.uploadedReceipt) || !Number.isSafeInteger(grant.uploadedReceipt.bytes) ||
+          Number(grant.uploadedReceipt.bytes) < 1 || Number(grant.uploadedReceipt.bytes) > 0xffffffff || !validSha256(grant.uploadedReceipt.sha256)))) {
+      throw new Error("Local relay grant record is invalid; it was left untouched.");
+    }
+  }
+  for (const [id, action] of Object.entries(pluginActions)) {
+    if (!validGrantId(id) || !plainRecord(action) || action.actionId !== id || !/^[a-f0-9]{32}$/.test(String(action.requestId)) ||
+        !validSha256(action.requestDigest) || typeof action.ownerUserId !== "string" || action.ownerUserId.length > 64 || !validDeviceId(action.deviceId) ||
+        !validPluginId(action.pluginId) || !validVersion(action.version) || !validSha256(action.catalogSha256) ||
+        !["install", "update", "remove", "enable", "disable"].includes(String(action.action)) || !Number.isSafeInteger(action.createdAt) ||
+        !Number.isSafeInteger(action.expiresAt) || !["queued", "acknowledged", "expired", "revoked"].includes(String(action.state)) ||
+        (action.result !== undefined && !["completed", "rejected"].includes(String(action.result))) ||
+        (action.resultCode !== undefined && (typeof action.resultCode !== "string" || !/^[a-z0-9-]{1,32}$/.test(action.resultCode)))) {
+      throw new Error("Local relay plugin action record is invalid; it was left untouched.");
+    }
+  }
+  for (const permission of Object.values(pluginPermissions)) {
+    if (!plainRecord(permission) || typeof permission.ownerUserId !== "string" || permission.ownerUserId.length < 1 || permission.ownerUserId.length > 64 ||
+        !validDeviceId(permission.deviceId) || !validPluginId(permission.pluginId) || !validVersion(permission.version) ||
+        !validSha256(permission.catalogSha256) || !Array.isArray(permission.capabilities) || permission.capabilities.length > 2 ||
+        permission.capabilities.some((capability) => !validCapability(capability)) || new Set(permission.capabilities).size !== permission.capabilities.length) {
+      throw new Error("Local relay plugin permission record is invalid; it was left untouched.");
+    }
+  }
+  for (const item of [...Object.values(grantRequests), ...Object.values(pluginActionRequests)]) {
+    const requestId = plainRecord(item) ? ("grantId" in item ? item.grantId : item.actionId) : undefined;
+    if (!plainRecord(item) || !validSha256(item.digest) || !validGrantId(requestId)) {
+      throw new Error("Local relay request idempotency record is invalid; it was left untouched.");
+    }
+  }
+  return { schema: "nooir-local-relay-store/1", sequence: Number(value.sequence), records: value.records, receipts: value.receipts, files,
+    grantRequests, grants, pluginActionRequests, pluginActions, pluginPermissions, revokedWebsiteUsers };
 }
 
 export function createDevRelayMiddleware(options: DevRelayOptions) {
@@ -149,6 +263,25 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
     await previous;
     try { return await run(); } finally { release(); }
   };
+
+  const siteUserForDevice = async (req: IncomingMessage, deviceId: unknown) => {
+    const website = websiteSessionFor(req, options);
+    if (!website || !validDeviceId(deviceId) || !website.session.pairedDeviceIds.includes(deviceId)) return undefined;
+    if ((await readStore()).revokedWebsiteUsers.includes(website.session.userId)) return undefined;
+    return { userId: website.session.userId, deviceId };
+  };
+  const pluginEntry = (deviceId: string, pluginId: string, version?: string, catalogSha256?: string) => {
+    const entry = options.pluginInventory?.[deviceId]?.find((item) => item.id === pluginId &&
+      (version === undefined || item.version === version) && (catalogSha256 === undefined || item.catalogSha256 === catalogSha256));
+    return entry && validPluginId(entry.id) && validVersion(entry.version) && validSha256(entry.catalogSha256) &&
+      Array.isArray(entry.declaredCapabilities) && entry.declaredCapabilities.every(validCapability) ? entry : undefined;
+  };
+  const grantEnvelope = (grant: StoredGrant) => ({ schema: "nooir.file-grant.v1", grantId: grant.grantId, deviceId: grant.deviceId,
+    fileId: grant.fileId, operation: grant.operation, path: grant.path, filename: grant.filename, overwrite: grant.overwrite,
+    expiresAt: grant.expiresAt, bytes: grant.bytes, sha256: grant.sha256 });
+  const actionQueuedReceipt = (action: StoredPluginAction) => ({ schema: "nooir.plugin-action.v1", actionId: action.actionId,
+    requestId: action.requestId, deviceId: action.deviceId, pluginId: action.pluginId, version: action.version,
+    catalogSha256: action.catalogSha256, action: action.action, state: "queued" as const, expiresAt: action.expiresAt });
 
   return async (req: IncomingMessage, res: ServerResponse, next?: (error?: unknown) => void) => {
     const url = new URL(req.url ?? "/", "https://localhost");
@@ -199,10 +332,275 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
         res.setHeader("authorization", `Bearer ${bearer}`);
         json(res, 201, envelope); return;
       }
+      if (req.method === "POST" && path === "/website/session/revoke") {
+        const website = websiteSessionFor(req, options);
+        if (!website) { json(res, 401, { error: "website-session-required" }); return; }
+        const raw = await readBody(req, MAX_ACK_JSON);
+        if (!exactKeys(raw, ["schema"]) || raw.schema !== "nooir.website-session-revoke.v1") {
+          json(res, 400, { error: "website-session-revoke-invalid" }); return;
+        }
+        await transact(async () => {
+          const store = await readStore();
+          if (store.revokedWebsiteUsers.includes(website.session.userId)) return;
+          if (store.revokedWebsiteUsers.length >= MAX_REQUEST_KEYS) throw Object.assign(new Error("Website session revocation capacity is full."), { status: 507 });
+          const grants = { ...store.grants }, pluginActions = { ...store.pluginActions }, pluginPermissions = { ...store.pluginPermissions };
+          for (const [id, grant] of Object.entries(grants)) if (grant.ownerUserId === website.session.userId && grant.state === "pending") grants[id] = { ...grant, state: "revoked" };
+          for (const [id, action] of Object.entries(pluginActions)) if (action.ownerUserId === website.session.userId && action.state === "queued") pluginActions[id] = { ...action, state: "revoked" };
+          for (const [key, permission] of Object.entries(pluginPermissions)) if (permission.ownerUserId === website.session.userId) delete pluginPermissions[key];
+          await persist({ ...store, revokedWebsiteUsers: [...store.revokedWebsiteUsers, website.session.userId], grants, pluginActions, pluginPermissions });
+        });
+        res.statusCode = 204; res.setHeader("cache-control", "no-store"); res.end(); return;
+      }
+      if (req.method === "POST" && path === "/file-grants") {
+        const raw = await readBody(req, MAX_GRANT_JSON);
+        if (!exactKeys(raw, ["schema", "requestId", "deviceId", "operation", "fileId", "path", "filename", "overwrite"]) ||
+            raw.schema !== "nooir.file-grant.request.v1" || !/^[a-f0-9]{32}$/.test(String(raw.requestId)) || !validDeviceId(raw.deviceId) ||
+            !["download_to_device", "upload_from_device"].includes(String(raw.operation)) || !validFileId(raw.fileId) || !validPath(raw.path) ||
+            !validBookName(raw.filename) || typeof raw.overwrite !== "boolean") { json(res, 400, { error: "file-grant-request-invalid" }); return; }
+        const site = await siteUserForDevice(req, raw.deviceId);
+        if (!site) { json(res, 403, { error: "website-session-or-pairing-required" }); return; }
+        const device = options.devices[site.deviceId];
+        const operation = raw.operation as FileGrantOperation;
+        const directionCapability = operation === "download_to_device" ? "files.read" : "files.write";
+        if (!device.capabilities.some((capability) => capability.name === "files.grants" && capability.version === 1) ||
+            !device.capabilities.some((capability) => capability.name === directionCapability && capability.version === 1)) {
+          json(res, 403, { error: "file-grant-scope-denied" }); return;
+        }
+        const requestDigest = createHash("sha256").update(canonicalJson(raw)).digest("hex");
+        const requestKey = tokenKey(`${site.userId}\u0000${site.deviceId}`, String(raw.requestId));
+        const result = await transact(async () => {
+          const store = await readStore();
+          if (store.revokedWebsiteUsers.includes(site.userId)) throw Object.assign(new Error("Website account session is revoked."), { status: 403 });
+          const prior = store.grantRequests[requestKey];
+          if (prior) {
+            if (prior.digest !== requestDigest) throw Object.assign(new Error("Grant request ID was reused with different fields."), { status: 409 });
+            const existing = store.grants[prior.grantId];
+            if (!existing) throw new Error("Persisted grant idempotency record is broken.");
+            return { grant: existing, replayed: true };
+          }
+          if (Object.keys(store.grants).length >= MAX_GRANTS || Object.keys(store.grantRequests).length >= MAX_REQUEST_KEYS) {
+            throw Object.assign(new Error("Development file-grant queue is full."), { status: 507 });
+          }
+          let bytes = 0, sha256 = "";
+          if (operation === "download_to_device") {
+            const stored = store.files[String(raw.fileId)];
+            const seeded = options.files?.[String(raw.fileId)];
+            const source = stored ?? (seeded ? encodeFile(seeded.name, seeded.bytes) : undefined);
+            if (!source) throw Object.assign(new Error("Download file is missing."), { status: 404 });
+            bytes = source.bytes; sha256 = source.sha256;
+          } else if (!options.uploadIds?.has(String(raw.fileId))) {
+            throw Object.assign(new Error("Upload file ID was not issued by this development fixture."), { status: 400 });
+          }
+          const grant: StoredGrant = { grantId: randomBytes(16).toString("hex"), requestId: String(raw.requestId), requestDigest,
+            ownerUserId: site.userId, deviceId: site.deviceId, fileId: String(raw.fileId), operation, path: String(raw.path),
+            filename: String(raw.filename), overwrite: raw.overwrite as boolean, expiresAt: now() + MAX_GRANT_LIFETIME, bytes, sha256, state: "pending" };
+          const next: RelayStore = { ...store, grantRequests: { ...store.grantRequests, [requestKey]: { digest: requestDigest, grantId: grant.grantId } },
+            grants: { ...store.grants, [grant.grantId]: grant } };
+          await persist(next);
+          return { grant, replayed: false };
+        });
+        if (result.replayed) res.setHeader("x-nooir-replayed", "true");
+        json(res, result.replayed ? 200 : 201, grantEnvelope(result.grant)); return;
+      }
+      if (req.method === "GET" && path === "/plugins") {
+        const deviceId = url.searchParams.get("deviceId");
+        const site = await siteUserForDevice(req, deviceId);
+        if (!site) { json(res, 403, { error: "website-session-or-pairing-required" }); return; }
+        const entries = options.pluginInventory?.[site.deviceId] ?? [];
+        if (entries.length > 8 || entries.some((entry) => !pluginEntry(site.deviceId, entry.id, entry.version, entry.catalogSha256))) {
+          json(res, 503, { error: "verified-plugin-inventory-unavailable" }); return;
+        }
+        json(res, 200, { schema: "nooir.plugin-inventory.v1", deviceId: site.deviceId,
+          entries: entries.map((entry) => ({ id: entry.id, version: entry.version, catalogSha256: entry.catalogSha256,
+            declaredCapabilities: [...entry.declaredCapabilities], installedState: entry.installedState ?? "unknown" })) }); return;
+      }
+      if (req.method === "PUT" && path === "/plugins/permissions") {
+        if (!/^application\/json(?:;|$)/i.test(String(req.headers["content-type"] ?? ""))) { json(res, 415, { error: "json-required" }); return; }
+        const raw = await readBody(req, MAX_ACTION_JSON);
+        if (!exactKeys(raw, ["schema", "deviceId", "pluginId", "version", "catalogSha256", "capabilities"]) ||
+            raw.schema !== "nooir.plugin-permission.v1" || !validDeviceId(raw.deviceId) || !validPluginId(raw.pluginId) || !validVersion(raw.version) ||
+            !validSha256(raw.catalogSha256) || !Array.isArray(raw.capabilities) || raw.capabilities.length > 2 ||
+            raw.capabilities.some((capability) => !validCapability(capability)) || new Set(raw.capabilities).size !== raw.capabilities.length) {
+          json(res, 400, { error: "plugin-permission-invalid" }); return;
+        }
+        const permissionDeviceId = raw.deviceId as string, permissionPluginId = raw.pluginId as string;
+        const permissionVersion = raw.version as string, permissionCatalogSha256 = raw.catalogSha256 as string;
+        const permissionCapabilities = raw.capabilities as string[];
+        const site = await siteUserForDevice(req, permissionDeviceId);
+        if (!site) { json(res, 403, { error: "website-session-or-pairing-required" }); return; }
+        const entry = pluginEntry(site.deviceId, permissionPluginId, permissionVersion, permissionCatalogSha256);
+        if (!entry || permissionCapabilities.some((capability) => !entry.declaredCapabilities.includes(capability))) {
+          json(res, 409, { error: "plugin-inventory-or-capability-mismatch" }); return;
+        }
+        const permissionKey = recordKey(site.deviceId, permissionPluginId);
+        await transact(async () => {
+          const store = await readStore();
+          if (store.revokedWebsiteUsers.includes(site.userId)) throw Object.assign(new Error("Website account session is revoked."), { status: 403 });
+          const pluginPermissions = { ...store.pluginPermissions };
+          if (permissionCapabilities.length === 0) delete pluginPermissions[permissionKey];
+          else pluginPermissions[permissionKey] = { ownerUserId: site.userId, deviceId: site.deviceId, pluginId: permissionPluginId, version: permissionVersion,
+            catalogSha256: permissionCatalogSha256, capabilities: [...permissionCapabilities] };
+          await persist({ ...store, pluginPermissions });
+        });
+        res.statusCode = 204; res.setHeader("cache-control", "no-store"); res.end(); return;
+      }
+      if (req.method === "POST" && path === "/plugins/actions") {
+        const raw = await readBody(req, MAX_ACTION_JSON);
+        if (!exactKeys(raw, ["schema", "requestId", "deviceId", "pluginId", "version", "catalogSha256", "action"]) ||
+            raw.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(String(raw.requestId)) || !validDeviceId(raw.deviceId) ||
+            !validPluginId(raw.pluginId) || !validVersion(raw.version) || !validSha256(raw.catalogSha256) ||
+            !["install", "update", "remove", "enable", "disable"].includes(String(raw.action))) { json(res, 400, { error: "plugin-action-invalid" }); return; }
+        const site = await siteUserForDevice(req, raw.deviceId);
+        if (!site) { json(res, 403, { error: "website-session-or-pairing-required" }); return; }
+        if (!options.devices[site.deviceId].capabilities.some((capability) => capability.name === "plugins.actions" && capability.version === 1)) {
+          json(res, 403, { error: "plugin-action-scope-denied" }); return;
+        }
+        if (!pluginEntry(site.deviceId, raw.pluginId, raw.version, raw.catalogSha256)) { json(res, 409, { error: "plugin-inventory-digest-mismatch" }); return; }
+        const requestDigest = createHash("sha256").update(canonicalJson(raw)).digest("hex");
+        const requestKey = tokenKey(`${site.userId}\u0000${site.deviceId}`, String(raw.requestId));
+        const result = await transact(async () => {
+          const store = await readStore();
+          if (store.revokedWebsiteUsers.includes(site.userId)) throw Object.assign(new Error("Website account session is revoked."), { status: 403 });
+          const prior = store.pluginActionRequests[requestKey];
+          if (prior) {
+            if (prior.digest !== requestDigest) throw Object.assign(new Error("Plugin action request ID was reused with different content."), { status: 409 });
+            const existing = store.pluginActions[prior.actionId];
+            if (!existing) throw new Error("Persisted Plugin Hub idempotency record is broken.");
+            return { action: existing, replayed: true };
+          }
+          if (Object.keys(store.pluginActions).length >= MAX_ACTIONS || Object.keys(store.pluginActionRequests).length >= MAX_REQUEST_KEYS) {
+            throw Object.assign(new Error("Development Plugin Hub queue is full."), { status: 507 });
+          }
+          const action: StoredPluginAction = { actionId: randomBytes(16).toString("hex"), requestId: String(raw.requestId), requestDigest,
+            ownerUserId: site.userId, deviceId: site.deviceId, pluginId: String(raw.pluginId), version: String(raw.version),
+            catalogSha256: String(raw.catalogSha256), action: raw.action as StoredPluginAction["action"],
+            createdAt: now(), expiresAt: now() + MAX_ACTION_LIFETIME, state: "queued" };
+          await persist({ ...store, pluginActionRequests: { ...store.pluginActionRequests, [requestKey]: { digest: requestDigest, actionId: action.actionId } },
+            pluginActions: { ...store.pluginActions, [action.actionId]: action } });
+          return { action, replayed: false };
+        });
+        if (result.replayed) res.setHeader("x-nooir-replayed", "true");
+        json(res, result.replayed ? 200 : 201, actionQueuedReceipt(result.action)); return;
+      }
+      const actionStatus = /^\/plugins\/actions\/([a-f0-9]{32})$/.exec(path);
+      if (req.method === "GET" && actionStatus) {
+        const stored = (await readStore()).pluginActions[actionStatus[1]!];
+        const initialSite = stored && await siteUserForDevice(req, stored.deviceId);
+        if (!stored || !initialSite || stored.ownerUserId !== initialSite.userId) { json(res, 404, { error: "plugin-action-missing" }); return; }
+        const action = await transact(async () => {
+          const store = await readStore();
+          const current = store.pluginActions[actionStatus[1]!];
+          if (store.revokedWebsiteUsers.includes(initialSite.userId) || !current || current.ownerUserId !== initialSite.userId) return undefined;
+          if (current.state !== "queued") return current;
+          if (current.expiresAt > now() && pluginEntry(current.deviceId, current.pluginId, current.version, current.catalogSha256)) return current;
+          const state = current.expiresAt <= now() ? "expired" as const : "revoked" as const;
+          const changed = { ...current, state };
+          await persist({ ...store, pluginActions: { ...store.pluginActions, [current.actionId]: changed } });
+          return changed;
+        });
+        if (!action) { json(res, 404, { error: "plugin-action-missing" }); return; }
+        json(res, 200, { schema: "nooir.plugin-action.v1", actionId: action.actionId, requestId: action.requestId, deviceId: action.deviceId,
+          pluginId: action.pluginId, version: action.version, catalogSha256: action.catalogSha256, action: action.action,
+          state: action.state, expiresAt: action.expiresAt, ...(action.result ? { result: action.result, resultCode: action.resultCode } : {}) }); return;
+      }
       const auth = typeof req.headers.authorization === "string" ? /^Bearer ([A-Za-z0-9_-]{32,128})$/.exec(req.headers.authorization) : null;
       const token = auth?.[1], session = token ? sessions.get(token) : undefined;
       if (!session || session.expiresAt <= now()) { if (token) sessions.delete(token); json(res, 401, { error: "session-required" }); return; }
       const hasCapability = (name: string) => session.capabilities.some((grant) => grant.name === name && grant.version === 1);
+      if (req.method === "GET" && path === "/file-grants/pending") {
+        if (!hasCapability("files.grants") || (!hasCapability("files.read") && !hasCapability("files.write"))) { json(res, 403, { error: "file-grant-scope-denied" }); return; }
+        const grants = await transact(async () => {
+          const store = await readStore();
+          let changed = false;
+          const nextGrants = { ...store.grants };
+          for (const [id, grant] of Object.entries(nextGrants)) if (grant.deviceId === session.deviceId && grant.state === "pending" && grant.expiresAt <= now()) {
+            nextGrants[id] = { ...grant, state: "expired" }; changed = true;
+          }
+          if (changed) await persist({ ...store, grants: nextGrants });
+          return Object.values(nextGrants).filter((grant) => grant.deviceId === session.deviceId && grant.state === "pending" &&
+            grant.expiresAt > now() && (grant.operation === "download_to_device" ? hasCapability("files.read") : hasCapability("files.write")))
+            .sort((a, b) => a.expiresAt - b.expiresAt || a.grantId.localeCompare(b.grantId)).slice(0, MAX_GRANT_QUEUE);
+        });
+        const body = { schema: "nooir.file-grants.v1", grants: grants.map((grant) => ({ grantId: grant.grantId, deviceId: grant.deviceId,
+          fileId: grant.fileId, operation: grant.operation, path: grant.path, filename: grant.filename, overwrite: grant.overwrite,
+          expiresAt: grant.expiresAt, bytes: String(grant.bytes), sha256: grant.sha256 })) };
+        if (Buffer.byteLength(JSON.stringify(body)) > 8192) { json(res, 507, { error: "file-grant-response-capacity" }); return; }
+        json(res, 200, body, "application/vnd.nooir.file-grants.v1+json"); return;
+      }
+      const grantAck = /^\/file-grants\/([a-f0-9]{32})\/ack$/.exec(path);
+      if (req.method === "POST" && grantAck) {
+        if (!hasCapability("files.grants")) { json(res, 403, { error: "file-grant-scope-denied" }); return; }
+        const raw = await readBody(req, MAX_ACK_JSON);
+        if (!exactKeys(raw, ["schema", "grantId", "result", "resultCode"]) || raw.schema !== "nooir.file-grant-ack.v1" ||
+            raw.grantId !== grantAck[1] || raw.result !== "completed" || raw.resultCode !== "ok") { json(res, 400, { error: "file-grant-ack-invalid" }); return; }
+        const result = await transact(async () => {
+          const store = await readStore();
+          const grant = store.grants[grantAck[1]!];
+          if (!grant || grant.deviceId !== session.deviceId) return { status: 404 as const, body: { error: "file-grant-missing" } };
+          if (grant.state === "acknowledged") return { status: 200 as const, replayed: true, body: { schema: "nooir.file-grant-ack.v1", grantId: grant.grantId, state: "acknowledged" } };
+          if (grant.state !== "pending" || grant.expiresAt <= now()) {
+            if (grant.state === "pending") await persist({ ...store, grants: { ...store.grants, [grant.grantId]: { ...grant, state: "expired" } } });
+            return { status: 409 as const, body: { error: grant.state === "revoked" ? "file-grant-revoked" : "file-grant-not-pending" } };
+          }
+          if (grant.operation === "upload_from_device" && (!grant.uploadedReceipt || store.files[grant.fileId]?.bytes !== grant.uploadedReceipt.bytes ||
+              store.files[grant.fileId]?.sha256 !== grant.uploadedReceipt.sha256)) {
+            return { status: 409 as const, body: { error: "verified-file-receipt-required" } };
+          }
+          const acknowledged = { ...grant, state: "acknowledged" as const };
+          await persist({ ...store, grants: { ...store.grants, [grant.grantId]: acknowledged } });
+          return { status: 200 as const, replayed: false, body: { schema: "nooir.file-grant-ack.v1", grantId: grant.grantId, state: "acknowledged" } };
+        });
+        if (result.status === 200 && result.replayed) res.setHeader("x-nooir-replayed", "true");
+        json(res, result.status, result.body, "application/vnd.nooir.file-grants.v1+json"); return;
+      }
+      if (req.method === "GET" && path === "/plugins/actions/pending") {
+        if (!hasCapability("plugins.actions")) { json(res, 403, { error: "plugin-action-scope-denied" }); return; }
+        const actions = await transact(async () => {
+          const store = await readStore(); let changed = false;
+          const nextActions = { ...store.pluginActions };
+          for (const [id, action] of Object.entries(nextActions)) if (action.deviceId === session.deviceId && action.state === "queued") {
+            if (action.expiresAt <= now()) { nextActions[id] = { ...action, state: "expired" }; changed = true; }
+            else if (!pluginEntry(action.deviceId, action.pluginId, action.version, action.catalogSha256)) { nextActions[id] = { ...action, state: "revoked" }; changed = true; }
+          }
+          if (changed) await persist({ ...store, pluginActions: nextActions });
+          return Object.values(nextActions).filter((action) => action.deviceId === session.deviceId && action.state === "queued")
+            .sort((a, b) => a.createdAt - b.createdAt || a.actionId.localeCompare(b.actionId)).slice(0, MAX_GRANT_QUEUE);
+        });
+        const body = { schema: "nooir.plugin-actions.v1", actions: actions.map((action) => ({ actionId: action.actionId, requestId: action.requestId,
+          deviceId: action.deviceId, pluginId: action.pluginId, version: action.version, catalogSha256: action.catalogSha256,
+          action: action.action, state: "queued" as const, expiresAt: action.expiresAt })) };
+        if (Buffer.byteLength(JSON.stringify(body)) > 8192) { json(res, 507, { error: "plugin-action-response-capacity" }); return; }
+        json(res, 200, body, "application/vnd.nooir.plugin-actions.v1+json"); return;
+      }
+      const pluginAck = /^\/plugins\/actions\/([a-f0-9]{32})\/ack$/.exec(path);
+      if (req.method === "POST" && pluginAck) {
+        if (!hasCapability("plugins.actions")) { json(res, 403, { error: "plugin-action-scope-denied" }); return; }
+        const raw = await readBody(req, MAX_ACK_JSON);
+        if (!exactKeys(raw, ["schema", "actionId", "deviceId", "result", "resultCode"]) || raw.schema !== "nooir.plugin-action-ack.v1" ||
+            raw.actionId !== pluginAck[1] || raw.deviceId !== session.deviceId || !["completed", "rejected"].includes(String(raw.result)) ||
+            typeof raw.resultCode !== "string" || !/^[a-z0-9-]{1,32}$/.test(raw.resultCode)) { json(res, 400, { error: "plugin-action-ack-invalid" }); return; }
+        const result = await transact(async () => {
+          const store = await readStore(); const action = store.pluginActions[pluginAck[1]!];
+          if (!action || action.deviceId !== session.deviceId) return { status: 404 as const, body: { error: "plugin-action-missing" } };
+          if (action.state === "acknowledged") {
+            if (action.result !== raw.result || action.resultCode !== raw.resultCode) return { status: 409 as const, body: { error: "plugin-action-ack-conflict" } };
+            return { status: 200 as const, replayed: true, body: { schema: "nooir.plugin-action-ack.v1", actionId: action.actionId, state: "acknowledged" } };
+          }
+          if (action.state === "queued" && !pluginEntry(action.deviceId, action.pluginId, action.version, action.catalogSha256)) {
+            await persist({ ...store, pluginActions: { ...store.pluginActions, [action.actionId]: { ...action, state: "revoked" } } });
+            return { status: 409 as const, body: { error: "plugin-action-revoked" } };
+          }
+          if (action.state !== "queued" || action.expiresAt <= now()) {
+            if (action.state === "queued") await persist({ ...store, pluginActions: { ...store.pluginActions, [action.actionId]: { ...action, state: "expired" } } });
+            return { status: 409 as const, body: { error: action.state === "revoked" ? "plugin-action-revoked" : "plugin-action-not-queued" } };
+          }
+          const acknowledged = { ...action, state: "acknowledged" as const, result: raw.result as "completed" | "rejected", resultCode: raw.resultCode as string };
+          await persist({ ...store, pluginActions: { ...store.pluginActions, [action.actionId]: acknowledged } });
+          return { status: 200 as const, replayed: false, body: { schema: "nooir.plugin-action-ack.v1", actionId: action.actionId, state: "acknowledged" } };
+        });
+        if (result.status === 200 && result.replayed) res.setHeader("x-nooir-replayed", "true");
+        json(res, result.status, result.body, "application/vnd.nooir.plugin-actions.v1+json"); return;
+      }
       if (req.method === "PUT" && path === "/files") {
         if (!hasCapability("files.write")) { json(res, 403, { error: "scope-denied" }); return; }
         const fileId = url.searchParams.get("id");
@@ -224,11 +622,23 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
             if (prior.sha256 !== actualSha256 || prior.bytes !== expectedBytes) {
               throw Object.assign(new Error("Upload ID is already bound to different file bytes."), { status: 409 });
             }
+            const grants = { ...store.grants };
+            let changed = false;
+            for (const [id, grant] of Object.entries(grants)) if (grant.deviceId === session.deviceId && grant.fileId === fileId &&
+                grant.operation === "upload_from_device" && grant.state === "pending" && grant.expiresAt > now()) {
+              grants[id] = { ...grant, uploadedReceipt: { bytes: prior.bytes, sha256: prior.sha256 } }; changed = true;
+            }
+            if (changed) await persist({ ...store, grants });
             return { file: prior, replayed: true };
           }
           if (Object.keys(store.files).length >= MAX_FILES) throw Object.assign(new Error("Development file capacity is full."), { status: 507 });
           const file = encodeFile(fileId, bytes);
-          const next: RelayStore = { ...store, files: { ...store.files, [fileId]: file } };
+          const grants = { ...store.grants };
+          for (const [id, grant] of Object.entries(grants)) if (grant.deviceId === session.deviceId && grant.fileId === fileId &&
+              grant.operation === "upload_from_device" && grant.state === "pending" && grant.expiresAt > now()) {
+            grants[id] = { ...grant, uploadedReceipt: { bytes: file.bytes, sha256: file.sha256 } };
+          }
+          const next: RelayStore = { ...store, files: { ...store.files, [fileId]: file }, grants };
           await persist(next);
           return { file, replayed: false };
         });
@@ -254,6 +664,14 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
         res.end(bytes); return;
       }
       if (req.method === "POST" && path === "/session/revoke") {
+        await transact(async () => {
+          const store = await readStore();
+          const grants = { ...store.grants }, pluginActions = { ...store.pluginActions }, pluginPermissions = { ...store.pluginPermissions };
+          for (const [id, grant] of Object.entries(grants)) if (grant.deviceId === session.deviceId && grant.state === "pending") grants[id] = { ...grant, state: "revoked" };
+          for (const [id, action] of Object.entries(pluginActions)) if (action.deviceId === session.deviceId && action.state === "queued") pluginActions[id] = { ...action, state: "revoked" };
+          for (const [key, permission] of Object.entries(pluginPermissions)) if (permission.deviceId === session.deviceId) delete pluginPermissions[key];
+          await persist({ ...store, grants, pluginActions, pluginPermissions });
+        });
         sessions.delete(token!); json(res, 200, { revoked: true }); return;
       }
       if (req.method === "GET" && path === "/device") {
@@ -290,7 +708,7 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
             acceptedChangeIds.push(change.changeId);
           }
           const response: SyncResponse = { schema: SYNC_SCHEMA, requestId: request.requestId, acceptedChangeIds, conflicts, nextCursor: String(sequence) };
-          const next: RelayStore = { schema: "nooir-local-relay-store/1", sequence, records, receipts: { ...store.receipts, [key]: { digest, response } }, files: store.files };
+          const next: RelayStore = { ...store, sequence, records, receipts: { ...store.receipts, [key]: { digest, response } } };
           await persist(next);
           return { response, replayed: false };
         });

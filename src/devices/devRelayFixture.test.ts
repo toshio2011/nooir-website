@@ -9,20 +9,25 @@ import { canonicalJson } from "./canonicalJson";
 import { createDevRelayMiddleware } from "./devRelayFixture";
 import { SYNC_SCHEMA } from "./syncProtocol";
 import type { DeviceIdentity } from "./sessionProtocol";
+import { WebsiteRelayContractClient, type FileGrantRequest, type PluginAction, type PluginInventoryEntry } from "./websiteRelayContractClient";
 
 const identity: DeviceIdentity = { deviceId: "sim-x4-fixture", family: "folio-nooir", model: "x4-simulator", boardRevision: "test", firmwareVersion: "1.6.8-dev", buildId: "test-run" };
 const capabilities = [
   { name: "sync.push", version: 1 }, { name: "device.read", version: 1 },
-  { name: "files.read", version: 1 }, { name: "files.write", version: 1 },
+  { name: "files.read", version: 1 }, { name: "files.write", version: 1 }, { name: "files.grants", version: 1 },
+  { name: "plugins.actions", version: 1 },
 ];
-const uploadIds = new Set(["upload-one", "upload-two"]);
+const uploadIds = new Set(["upload-one", "upload-two", "grant-upload-new"]);
 const downloadBytes = Buffer.from("synthetic downloadable EPUB");
 const developmentFiles = { "download-one": { name: "fixture-book.epub", bytes: downloadBytes } };
 const uploadBytes = Buffer.from("synthetic uploaded EPUB");
+const websiteToken = "w".repeat(43);
+const pluginDigest = "a".repeat(64);
+let fixtureNow = Date.now();
 let dir = "", server: Server, port = 0, origin = "", ca = Buffer.alloc(0);
 let devicePrivateKey: KeyObject, devicePublicKey = "", storePath = "";
 
-function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST") {
+function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST", cookie?: string) {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {
     const payload = body === undefined ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const req = httpsRequest({
@@ -30,6 +35,7 @@ function request(path: string, body?: unknown, token?: string, requestOrigin = o
       headers: { host: `localhost:${port}`, origin: requestOrigin,
         ...(payload ? { "content-type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "content-length": payload.length } : {}),
         ...(Buffer.isBuffer(body) ? { "x-nooir-sha256": createHash("sha256").update(body).digest("hex") } : {}),
+        ...(cookie ? { cookie } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}) },
     }, (res) => {
       const chunks: Buffer[] = []; res.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
@@ -57,6 +63,10 @@ async function startRelay(beforePersist?: () => void) {
     expectedOrigin: origin, storagePath: storePath,
     devices: { [identity.deviceId]: { identity, publicKeyPem: devicePublicKey, capabilities } },
     files: developmentFiles, uploadIds,
+    websiteSessions: { [websiteToken]: { userId: "synthetic-website-user", pairedDeviceIds: [identity.deviceId] } },
+    pluginInventory: { [identity.deviceId]: [{ id: "reader-meta", version: "1.0.0", catalogSha256: pluginDigest,
+      declaredCapabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"], installedState: "installed" }] },
+    now: () => fixtureNow,
     ...(beforePersist ? { beforePersist } : {}),
   });
   server = createServer({ key: await readFile(join(dir, "server-key.pem")), cert: await readFile(join(dir, "server-cert.pem")) }, (req, res) => { void middleware(req, res); });
@@ -77,6 +87,19 @@ async function pair() {
 }
 function syncRequest(requestId: string, baseRevision: string | null, entityId = "book-1:note-1") {
   return { schema: SYNC_SCHEMA, clientId: "browser-fixture", deviceId: identity.deviceId, requestId, cursor: null, changes: [{ changeId: `change-${requestId}`, kind: "annotation", entityId, baseRevision, changedAt: "2026-12-15T00:00:00.000Z", payload: { text: "synthetic note" } }] };
+}
+function websiteClient(cookie = `nooir_dev_user=${websiteToken}`) {
+  const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : input.toString());
+    const prefix = "/api/dev/v1";
+    if (url.origin !== origin || !url.pathname.startsWith(prefix)) throw new Error("Fixture website client escaped the local API origin.");
+    const requestPath = `${url.pathname.slice(prefix.length)}${url.search}`;
+    const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
+    const result = await request(requestPath, body, undefined, origin, init?.method ?? "GET", cookie);
+    return new Response(result.status === 204 ? null : JSON.stringify(result.body), { status: result.status,
+      headers: result.status === 204 ? {} : { "content-type": "application/json" } });
+  }) as typeof fetch;
+  return new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, apiPrefix: "/api/dev/v1", fetcher });
 }
 
 beforeAll(async () => {
@@ -141,7 +164,7 @@ describe("authenticated loopback relay fixture", () => {
     expect(replay.headers["x-nooir-replayed"]).toBe("true");
     expect(replay.body).toEqual(first.body);
     const changed = await request("/files?id=upload-one", Buffer.from("different bytes"), token, origin, "PUT");
-    expect(changed.status).toBe(409);
+    expect(changed.status, JSON.stringify(changed.body)).toBe(409);
 
     await stopRelay(); await startRelay();
     const afterRestart = await request("/files?id=upload-one", undefined, await pair());
@@ -165,6 +188,128 @@ describe("authenticated loopback relay fixture", () => {
     expect((await request("/sync/changes", candidate, token)).status).toBe(503);
     await stopRelay(); await startRelay();
     expect((await request("/sync/changes", candidate, await pair())).body.acceptedChangeIds).toEqual(["change-request-failure"]);
+  });
+
+  it("persists file grants across restart, replays idempotently, acknowledges only verified completion and expires safely", async () => {
+    const client = websiteClient(), deviceToken = await pair();
+    const grantRequest: FileGrantRequest = { requestId: "1".repeat(32), deviceId: identity.deviceId, operation: "download_to_device",
+      fileId: "download-one", path: "/Books/Inbox", filename: "fixture-book.epub", overwrite: false };
+    const grant = await client.createFileGrant(identity.deviceId, grantRequest);
+    expect(grant).toMatchObject({ schema: "nooir.file-grant.v1", deviceId: identity.deviceId, operation: "download_to_device",
+      bytes: downloadBytes.length, sha256: createHash("sha256").update(downloadBytes).digest("hex") });
+    await expect(client.createFileGrant(identity.deviceId, grantRequest)).resolves.toEqual(grant);
+    const uploadGrantRequest: FileGrantRequest = { requestId: "8".repeat(32), deviceId: identity.deviceId, operation: "upload_from_device",
+      fileId: "grant-upload-new", path: "/Books/Outbox", filename: "upload.epub", overwrite: false };
+    const uploadGrant = await client.createFileGrant(identity.deviceId, uploadGrantRequest);
+    expect(uploadGrant).toMatchObject({ bytes: 0, sha256: "" });
+    expect((await request("/sync/changes", syncRequest("grant-sync-interleave", null, "grant-sync-record"), deviceToken)).body.acceptedChangeIds)
+      .toEqual(["change-grant-sync-interleave"]);
+    const changed = await request("/file-grants", { schema: "nooir.file-grant.request.v1", ...grantRequest, filename: "changed.epub" }, undefined, origin, "POST", `nooir_dev_user=${websiteToken}`);
+    expect(changed.status, JSON.stringify(changed.body)).toBe(409);
+    expect((await request("/file-grants/pending", undefined, undefined)).status).toBe(401);
+    const pending = await request("/file-grants/pending", undefined, deviceToken);
+    expect(pending.body.schema).toBe("nooir.file-grants.v1");
+    expect(pending.body.grants).toEqual(expect.arrayContaining([
+      expect.objectContaining({ grantId: grant.grantId, deviceId: identity.deviceId, bytes: String(downloadBytes.length), sha256: grant.sha256, expiresAt: grant.expiresAt }),
+      expect.objectContaining({ grantId: uploadGrant.grantId, operation: "upload_from_device", bytes: "0", sha256: "" }),
+    ]));
+    expect((await request("/file-grants/pending", undefined, deviceToken)).body).toEqual(pending.body);
+
+    await stopRelay(); await startRelay();
+    const afterRestartToken = await pair();
+    expect((await request("/file-grants/pending", undefined, afterRestartToken)).body).toEqual(pending.body);
+    const ackBody = { schema: "nooir.file-grant-ack.v1", grantId: grant.grantId, result: "completed", resultCode: "ok" };
+    const ack = await request(`/file-grants/${grant.grantId}/ack`, ackBody, afterRestartToken);
+    expect(ack.body).toEqual({ schema: "nooir.file-grant-ack.v1", grantId: grant.grantId, state: "acknowledged" });
+    expect((await request(`/file-grants/${grant.grantId}/ack`, ackBody, afterRestartToken)).headers["x-nooir-replayed"]).toBe("true");
+    expect((await request("/file-grants/pending", undefined, afterRestartToken)).body.grants).toMatchObject([{ grantId: uploadGrant.grantId }]);
+    const uploadAckBody = { ...ackBody, grantId: uploadGrant.grantId };
+    expect((await request(`/file-grants/${uploadGrant.grantId}/ack`, uploadAckBody, afterRestartToken)).status).toBe(409);
+    const verifiedUpload = await request("/files?id=grant-upload-new", uploadBytes, afterRestartToken, origin, "PUT");
+    expect(verifiedUpload.body).toEqual({ schema: "nooir.files.ack.v1", id: "grant-upload-new", bytes: String(uploadBytes.length),
+      sha256: createHash("sha256").update(uploadBytes).digest("hex") });
+    expect((await request(`/file-grants/${uploadGrant.grantId}/ack`, uploadAckBody, afterRestartToken)).body).toMatchObject({ state: "acknowledged" });
+    expect((await request("/file-grants/pending", undefined, afterRestartToken)).body.grants).toEqual([]);
+
+    const restartedClient = websiteClient();
+    const expiringRequest = { ...grantRequest, requestId: "2".repeat(32) };
+    const expiring = await restartedClient.createFileGrant(identity.deviceId, expiringRequest);
+    fixtureNow = expiring.expiresAt + 1;
+    const expiryToken = await pair();
+    expect((await request("/file-grants/pending", undefined, expiryToken)).body.grants).toEqual([]);
+    expect((await request(`/file-grants/${expiring.grantId}/ack`, { ...ackBody, grantId: expiring.grantId }, expiryToken)).status).toBe(409);
+    fixtureNow = Date.now();
+    const revoked = await restartedClient.createFileGrant(identity.deviceId, { ...grantRequest, requestId: "6".repeat(32) });
+    const revocationToken = await pair();
+    const revokedSession = await request("/session/revoke", {}, revocationToken, origin, "POST");
+    expect(revokedSession.body, JSON.stringify(revokedSession)).toMatchObject({ revoked: true });
+    const repairedToken = await pair();
+    expect((await request("/file-grants/pending", undefined, repairedToken)).body.grants).toEqual([]);
+    expect((await request(`/file-grants/${revoked.grantId}/ack`, { ...ackBody, grantId: revoked.grantId }, repairedToken)).status).toBe(409);
+  });
+
+  it("persists Plugin Hub permissions and digest-bound action receipts with restart, retry, expiry and revocation", async () => {
+    const client = websiteClient(), deviceToken = await pair();
+    const inventory = await client.getPluginInventory(identity.deviceId);
+    const entry = inventory.entries[0]! as PluginInventoryEntry;
+    expect(entry).toMatchObject({ id: "reader-meta", version: "1.0.0", catalogSha256: pluginDigest,
+      declaredCapabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] });
+    const permission = { schema: "nooir.plugin-permission.v1" as const, deviceId: identity.deviceId, pluginId: entry.id, version: entry.version,
+      catalogSha256: entry.catalogSha256, capabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] as ("ReaderMetadataRead" | "ReaderProgressEventsV1")[] };
+    await expect(client.setPluginPermissions(permission, entry)).resolves.toEqual(permission);
+    const deniedPermission = await request("/plugins/permissions", { ...permission, capabilities: ["ReaderMetadataRead", "UnknownCapability"] }, undefined, origin, "PUT", `nooir_dev_user=${websiteToken}`);
+    expect(deniedPermission.status).toBe(400);
+
+    const actionRequest: PluginAction = { schema: "nooir.plugin-action.request.v1", requestId: "3".repeat(32), deviceId: identity.deviceId,
+      pluginId: entry.id, version: entry.version, catalogSha256: entry.catalogSha256, action: "enable" };
+    const queued = await client.queuePluginAction(actionRequest, entry);
+    await expect(client.queuePluginAction(actionRequest, entry)).resolves.toEqual(queued);
+    expect((await request("/sync/changes", syncRequest("plugin-sync-interleave", null, "plugin-sync-record"), deviceToken)).body.acceptedChangeIds)
+      .toEqual(["change-plugin-sync-interleave"]);
+    const changed = await request("/plugins/actions", { ...actionRequest, action: "disable" }, undefined, origin, "POST", `nooir_dev_user=${websiteToken}`);
+    expect(changed.status).toBe(409);
+    const pending = await request("/plugins/actions/pending", undefined, deviceToken);
+    expect(pending.body).toMatchObject({ schema: "nooir.plugin-actions.v1", actions: [{ actionId: queued.actionId, deviceId: identity.deviceId,
+      pluginId: entry.id, version: entry.version, catalogSha256: entry.catalogSha256, action: "enable" }] });
+
+    await stopRelay(); await startRelay();
+    const afterRestartToken = await pair();
+    expect((await request("/plugins/actions/pending", undefined, afterRestartToken)).body).toEqual(pending.body);
+    const ackBody = { schema: "nooir.plugin-action-ack.v1", actionId: queued.actionId, deviceId: identity.deviceId, result: "completed", resultCode: "ok" };
+    const ack = await request(`/plugins/actions/${queued.actionId}/ack`, ackBody, afterRestartToken);
+    expect(ack.body).toEqual({ schema: "nooir.plugin-action-ack.v1", actionId: queued.actionId, state: "acknowledged" });
+    expect((await request(`/plugins/actions/${queued.actionId}/ack`, ackBody, afterRestartToken)).headers["x-nooir-replayed"]).toBe("true");
+    const status = await websiteClient().getPluginActionStatus(identity.deviceId, queued.actionId);
+    expect(status).toMatchObject({ state: "acknowledged", catalogSha256: entry.catalogSha256 });
+
+    const restartedClient = websiteClient();
+    const expiring = await restartedClient.queuePluginAction({ ...actionRequest, requestId: "4".repeat(32) }, entry);
+    fixtureNow = Date.now() + 24 * 60 * 60 * 1000 + 1;
+    const expiryToken = await pair();
+    expect((await request("/plugins/actions/pending", undefined, expiryToken)).body).toMatchObject({ actions: [] });
+    await expect(websiteClient().getPluginActionStatus(identity.deviceId, expiring.actionId)).resolves.toMatchObject({ state: "expired", requestId: "4".repeat(32) });
+    expect((await request(`/plugins/actions/${expiring.actionId}/ack`, { ...ackBody, actionId: expiring.actionId }, expiryToken)).status).toBe(409);
+    fixtureNow = Date.now();
+    await expect(restartedClient.setPluginPermissions({ ...permission, capabilities: [] }, entry)).resolves.toMatchObject({ capabilities: [] });
+    const revoked = await restartedClient.queuePluginAction({ ...actionRequest, requestId: "7".repeat(32) }, entry);
+    const revocationToken = await pair();
+    expect((await request("/session/revoke", {}, revocationToken, origin, "POST")).body.revoked).toBe(true);
+    expect((await request("/plugins/actions/pending", undefined, revocationToken)).status).toBe(401);
+    const repairedToken = await pair();
+    expect((await request("/plugins/actions/pending", undefined, repairedToken)).body.actions).toEqual([]);
+    await expect(websiteClient().getPluginActionStatus(identity.deviceId, revoked.actionId)).resolves.toMatchObject({ state: "revoked" });
+  });
+
+  it("does not expose account-scoped operations without an explicit paired Website session", async () => {
+    const body = { schema: "nooir.file-grant.request.v1", requestId: "5".repeat(32), deviceId: identity.deviceId,
+      operation: "download_to_device", fileId: "download-one", path: "/Books", filename: "fixture-book.epub", overwrite: false };
+    expect((await request("/file-grants", body, undefined, origin, "POST", "nooir_dev_user=not-a-session" )).status).toBe(403);
+    expect((await request(`/plugins?deviceId=${identity.deviceId}`, undefined)).status).toBe(403);
+    const revoked = await request("/website/session/revoke", { schema: "nooir.website-session-revoke.v1" }, undefined, origin, "POST", `nooir_dev_user=${websiteToken}`);
+    expect(revoked.status).toBe(204);
+    await stopRelay(); await startRelay();
+    expect((await request("/file-grants", body, undefined, origin, "POST", `nooir_dev_user=${websiteToken}`)).status).toBe(403);
+    expect((await request(`/plugins?deviceId=${identity.deviceId}`, undefined, undefined, origin, "GET", `nooir_dev_user=${websiteToken}`)).status).toBe(403);
   });
 });
 

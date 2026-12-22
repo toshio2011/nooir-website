@@ -1,5 +1,17 @@
 # Validation evidence
 
+## Accepted conversion parity and skipped coverage — 2026-12-22
+
+- Website checkpoint `8ca2e3b` passed exact-head Android API 35 x86_64/ARM64 and WebKit CI (`50995002433`, `50995002426`). WebKit completed 22 tests with 2 skipped. The Android-aligned fast-png alpha path, row conversion, offline PWA, plugin/resource flows and Android candidate parity passed; no renderer or thresholds changed.
+- The two skips are intentional and limit the claim: (1) WebKit skips Chromium Canvas JPEG byte-for-byte parity because the encoder is runtime-specific; WebKit still exercises decode and smart-mode selection, while Chromium owns the encoder-byte assertion. (2) X4 Pro alternate-rendering export parity remains skipped pending Android raster investigation, so those X4 Pro style/format combinations are **not accepted** by this run. The skip does not waive their release acceptance requirement.
+
+## Optional local relay contract fixture — 2026-12-23
+
+- The `/api/dev/v1` relay fixture now persists pending file grants and digest-bound Plugin Hub action receipts in its existing atomically replaced, private local store. It implements scoped pending/ack routes, 24-hour expiry, exact replay and conflict behavior, owner/device revocation, restart recovery, and the existing whole-object upload receipt binding. Website actions validate the complete immutable receipt tuple now specified by Folio PR #99, including request ID and Unix-millisecond expiry.
+- Focused integration evidence: `npx vitest run src/devices/devRelayFixture.test.ts src/devices/websiteRelayContractClient.test.ts` passed **14/14**. Coverage includes file/action restart recovery, same-request replay and changed-body conflict, expiry, verified upload before grant acknowledgement, account/device revocation, and a Sync write interleaved with each persisted queue. The test uses synthetic identities, plugin inventory and EPUB bytes only.
+- This is an opt-in development fixture, not an internet-facing or production relay. `/api/v1` Website calls remain disabled by default; no device was connected. PR #102's accepted Plugin Hub runtime policy still disables live remote installation/mutation/execution, and production HTTPS/session trust plus physical acceptance remain required. Two WebKit conversion skips and their acceptance limits are recorded above and remain unchanged.
+- The XTC normalized-book mismatch was a test-reference metadata defect, not a conversion difference: the Android helper had serialized its default RTL header for LTR cases. Regenerated x86_64 and ARM64 matrices changed only the five affected LTR whole-container hashes; all corresponding page bytes/hashes stayed unchanged. Chromium writer matrix passed **17/17**.
+
 ## Android JPEG decode orientation — 2026-12-07
 
 - Hub's `AndroidPageSource` uses `BitmapFactory` and does not apply EXIF transforms. The browser worker now neutralizes a valid EXIF orientation tag before image decoding; JPEG entropy-coded data and other APP segments are unchanged. Unit fixtures cover all non-identity orientations, both TIFF byte orders, malformed segments, pass-through behavior and in-place normalization of the worker's private buffer (**9/9**).

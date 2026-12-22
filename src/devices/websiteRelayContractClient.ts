@@ -59,7 +59,7 @@ export type FileGrant = {
   path: string;
   filename: string;
   overwrite: boolean;
-  expiresAt: string;
+  expiresAt: number;
   bytes?: number;
   sha256?: string;
 };
@@ -85,9 +85,28 @@ export type PluginAction = {
 export type QueuedPluginAction = {
   schema: "nooir.plugin-action.v1";
   actionId: string;
+  requestId: string;
+  deviceId: string;
+  pluginId: string;
   version: string;
   catalogSha256: string;
+  action: PluginAction["action"];
   state: "queued";
+  expiresAt: number;
+};
+export type PluginActionStatus = {
+  schema: "nooir.plugin-action.v1";
+  actionId: string;
+  requestId: string;
+  deviceId: string;
+  pluginId: string;
+  version: string;
+  catalogSha256: string;
+  action: PluginAction["action"];
+  state: "queued" | "acknowledged" | "expired" | "revoked";
+  expiresAt: number;
+  result?: "completed" | "rejected";
+  resultCode?: string;
 };
 
 export type PluginCapability = "ReaderMetadataRead" | "ReaderProgressEventsV1";
@@ -106,10 +125,13 @@ function parseGrant(value: unknown, request: FileGrantRequest, deviceId: string)
   const optional = ["bytes", "sha256"];
   if (Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key)) || required.some((key) => !(key in value)) ||
       !/^[a-f0-9]{32}$/.test(String(value.grantId)) || value.fileId !== request.fileId || value.deviceId !== deviceId || value.operation !== request.operation ||
-      value.path !== request.path || value.filename !== request.filename || value.overwrite !== request.overwrite || !text(value.expiresAt, 64) ||
-      ("bytes" in value && (!Number.isSafeInteger(value.bytes) || Number(value.bytes) < 1)) ||
-      ("sha256" in value && (typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256))) ||
-      ("sha256" in value && !("bytes" in value))) throw new Error("Relay returned a malformed or mismatched file grant.");
+      value.path !== request.path || value.filename !== request.filename || value.overwrite !== request.overwrite ||
+      !Number.isSafeInteger(value.expiresAt) || Number(value.expiresAt) <= Date.now() ||
+      !Number.isSafeInteger(value.bytes) || Number(value.bytes) < 0 || typeof value.sha256 !== "string" ||
+      (request.operation === "download_to_device" && (Number(value.bytes) < 1 || !/^[a-f0-9]{64}$/.test(value.sha256))) ||
+      (request.operation === "upload_from_device" && (Number(value.bytes) !== 0 || value.sha256 !== ""))) {
+    throw new Error("Relay returned a malformed or mismatched file grant.");
+  }
   return value as FileGrant;
 }
 
@@ -130,15 +152,17 @@ function parseInventory(value: unknown, deviceId: string): PluginInventory {
 }
 
 function requireInventoryBinding(entry: PluginInventoryEntry, deviceId: string, pluginId: string, version: string, catalogSha256: string): void {
-  if (!/^[A-Za-z0-9_-]{1,32}$/.test(deviceId) || entry.id !== pluginId || entry.version !== version || entry.catalogSha256 !== catalogSha256) {
+  if (!/^[A-Za-z0-9._:-]{1,32}$/.test(deviceId) || entry.id !== pluginId || entry.version !== version || entry.catalogSha256 !== catalogSha256) {
     throw new Error("Plugin request does not match the selected device's current signed inventory digest.");
   }
 }
 
 function parseAction(value: unknown, request: PluginAction): QueuedPluginAction {
-  if (!exact(value, ["schema", "actionId", "version", "catalogSha256", "state"]) || value.schema !== "nooir.plugin-action.v1" ||
-      !/^[a-f0-9]{32}$/.test(String(value.actionId)) || value.version !== request.version ||
-      value.catalogSha256 !== request.catalogSha256 || value.state !== "queued") {
+  if (!exact(value, ["schema", "actionId", "requestId", "deviceId", "pluginId", "version", "catalogSha256", "action", "state", "expiresAt"]) ||
+      value.schema !== "nooir.plugin-action.v1" || !/^[a-f0-9]{32}$/.test(String(value.actionId)) || value.requestId !== request.requestId ||
+      value.deviceId !== request.deviceId || value.pluginId !== request.pluginId || value.version !== request.version ||
+      value.catalogSha256 !== request.catalogSha256 || value.action !== request.action || value.state !== "queued" ||
+      !Number.isSafeInteger(value.expiresAt) || Number(value.expiresAt) <= Date.now()) {
     throw new Error("Relay returned a mismatched plugin action receipt.");
   }
   return value as QueuedPluginAction;
@@ -147,17 +171,19 @@ function parseAction(value: unknown, request: PluginAction): QueuedPluginAction 
 /** Same-origin Website session client. The production route gate must be explicitly opened by its owner. */
 export class WebsiteRelayContractClient {
   private readonly origin: string;
-  constructor(options: { baseUrl: string; enabled?: boolean; fetcher?: FetchLike }) {
+  constructor(options: { baseUrl: string; enabled?: boolean; fetcher?: FetchLike; apiPrefix?: "/api/v1" | "/api/dev/v1" }) {
     const url = new URL(options.baseUrl);
     if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || url.pathname !== "/") {
       throw new Error("Website relay routes require a clean HTTPS origin.");
     }
     if (options.enabled !== true) throw new Error("Website relay contract routes are disabled pending owner acceptance.");
     this.origin = url.origin;
+    this.apiPrefix = options.apiPrefix ?? "/api/v1";
     this.fetcher = options.fetcher ?? fetch;
   }
 
   private readonly fetcher: FetchLike;
+  private readonly apiPrefix: "/api/v1" | "/api/dev/v1";
 
   private async request(path: string, init: RequestInit = {}): Promise<unknown> {
     const url = new URL(path, this.origin);
@@ -187,25 +213,25 @@ export class WebsiteRelayContractClient {
   }
 
   async createFileGrant(deviceId: string, request: FileGrantRequest): Promise<FileGrant> {
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(deviceId) || request.deviceId !== deviceId || !/^[a-f0-9]{32}$/.test(request.requestId) ||
+    if (!/^[A-Za-z0-9._:-]{1,32}$/.test(deviceId) || request.deviceId !== deviceId || !/^[a-f0-9]{32}$/.test(request.requestId) ||
         !["download_to_device", "upload_from_device"].includes(request.operation) || !/^[A-Za-z0-9_-]{1,64}$/.test(request.fileId) ||
         typeof request.overwrite !== "boolean") throw new Error("File grant identity or consent is invalid.");
     safeDestination(request.path, request.filename);
     const body = canonicalJson({ schema: "nooir.file-grant.request.v1", requestId: request.requestId, deviceId: request.deviceId,
       operation: request.operation, fileId: request.fileId, path: request.path, filename: request.filename, overwrite: request.overwrite });
     if (new TextEncoder().encode(body).byteLength > MAX_FILE_GRANT_REQUEST_BYTES) throw new Error("File grant request exceeds the 1024-byte contract limit.");
-    return parseGrant(await this.request("/api/v1/file-grants", { method: "POST", body }), request, deviceId);
+    return parseGrant(await this.request(`${this.apiPrefix}/file-grants`, { method: "POST", body }), request, deviceId);
   }
 
   async getPluginInventory(deviceId: string): Promise<PluginInventory> {
     if (!text(deviceId, 128)) throw new Error("Plugin inventory device ID is invalid.");
     const query = new URLSearchParams({ deviceId });
-    return parseInventory(await this.request(`/api/v1/plugins?${query}`), deviceId);
+    return parseInventory(await this.request(`${this.apiPrefix}/plugins?${query}`), deviceId);
   }
 
   async queuePluginAction(request: PluginAction, inventoryEntry: PluginInventoryEntry): Promise<QueuedPluginAction> {
     if (request.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(request.requestId) ||
-        !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) || !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) ||
+        !/^[A-Za-z0-9._:-]{1,32}$/.test(request.deviceId) || !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) ||
         !utf8Text(request.version, 20) || !/^[a-f0-9]{64}$/.test(request.catalogSha256) ||
         !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
       throw new Error("Plugin action request is invalid.");
@@ -213,12 +239,12 @@ export class WebsiteRelayContractClient {
     requireInventoryBinding(inventoryEntry, request.deviceId, request.pluginId, request.version, request.catalogSha256);
     const body = canonicalJson(request);
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin action request exceeds the Sync v1 JSON bound.");
-    return parseAction(await this.request("/api/v1/plugins/actions", { method: "POST", body }), request);
+    return parseAction(await this.request(`${this.apiPrefix}/plugins/actions`, { method: "POST", body }), request);
   }
 
   async setPluginPermissions(request: PluginPermissionRequest, inventoryEntry: PluginInventoryEntry): Promise<PluginPermissionRequest> {
     const allowed = new Set<PluginCapability>(["ReaderMetadataRead", "ReaderProgressEventsV1"]);
-    if (request.schema !== "nooir.plugin-permission.v1" || !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) ||
+    if (request.schema !== "nooir.plugin-permission.v1" || !/^[A-Za-z0-9._:-]{1,32}$/.test(request.deviceId) ||
         !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) || !utf8Text(request.version, 20) ||
         !/^[a-f0-9]{64}$/.test(request.catalogSha256) || !Array.isArray(request.capabilities) ||
         request.capabilities.length > allowed.size || request.capabilities.some((capability) => !allowed.has(capability)) ||
@@ -231,8 +257,24 @@ export class WebsiteRelayContractClient {
     }
     const body = canonicalJson(request);
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin permission request exceeds the Sync v1 JSON bound.");
-    await this.sendNoReceipt("/api/v1/plugins/permissions", { method: "PUT", body });
+    await this.sendNoReceipt(`${this.apiPrefix}/plugins/permissions`, { method: "PUT", body });
     return request;
+  }
+
+  async getPluginActionStatus(deviceId: string, actionId: string): Promise<PluginActionStatus> {
+    if (!/^[A-Za-z0-9._:-]{1,32}$/.test(deviceId) || !/^[a-f0-9]{32}$/.test(actionId)) {
+      throw new Error("Plugin action status identity is invalid.");
+    }
+    const value = await this.request(`${this.apiPrefix}/plugins/actions/${actionId}`);
+    if (!record(value) || value.schema !== "nooir.plugin-action.v1" || value.actionId !== actionId || !/^[a-f0-9]{32}$/.test(String(value.requestId)) || value.deviceId !== deviceId ||
+        !/^[A-Za-z0-9_-]{1,24}$/.test(String(value.pluginId)) || !utf8Text(value.version, 20) || !/^[a-f0-9]{64}$/.test(String(value.catalogSha256)) ||
+        !["install", "update", "remove", "enable", "disable"].includes(String(value.action)) ||
+        !["queued", "acknowledged", "expired", "revoked"].includes(String(value.state)) || !Number.isSafeInteger(value.expiresAt) ||
+        (value.result !== undefined && !["completed", "rejected"].includes(String(value.result))) ||
+        (value.resultCode !== undefined && (typeof value.resultCode !== "string" || !/^[a-z0-9-]{1,32}$/.test(value.resultCode)))) {
+      throw new Error("Relay returned a malformed or mismatched Plugin Hub status.");
+    }
+    return value as PluginActionStatus;
   }
 
   private async sendNoReceipt(path: string, init: RequestInit): Promise<void> {

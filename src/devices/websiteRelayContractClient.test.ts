@@ -19,7 +19,7 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
       observed = { url: input.toString(), init };
       return response({ schema: "nooir.file-grant.v1", grantId, fileId: "book-1", deviceId,
         operation: "download_to_device", path: "/Books", filename: "example.epub", overwrite: false,
-        expiresAt: "2030-01-01T00:00:00Z", bytes: 12, sha256: hash });
+        expiresAt: Date.now() + 60_000, bytes: 12, sha256: hash });
     }) as typeof fetch });
     const grant = await client.createFileGrant(deviceId, { requestId: "b".repeat(32), deviceId, operation: "download_to_device", fileId: "book-1", path: "/Books", filename: "example.epub", overwrite: false });
     expect(grant.grantId).toBe(grantId);
@@ -33,7 +33,8 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
   it("rejects unsafe grant paths and mismatched file receipts", async () => {
     const makeClient = (fetcher: typeof fetch) => new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher });
     const fetcher = (async () => response({ schema: "nooir.file-grant.v1", grantId, fileId: "another-file", deviceId,
-      operation: "download_to_device", path: "/Books", filename: "example.epub", overwrite: false, expiresAt: "2030-01-01T00:00:00Z" })) as typeof fetch;
+      operation: "download_to_device", path: "/Books", filename: "example.epub", overwrite: false, expiresAt: Date.now() + 60_000,
+      bytes: 10, sha256: hash })) as typeof fetch;
     const client = makeClient(fetcher);
     const request = { requestId: "b".repeat(32), deviceId, operation: "download_to_device" as const, fileId: "book-1", path: "/Books", filename: "example.epub", overwrite: false };
     await expect(client.createFileGrant(deviceId, { ...request, path: "/Books/../private", filename: "a.epub" })).rejects.toThrow(/normalized device path/);
@@ -56,12 +57,15 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
     const client = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async (_input, init) => {
       expect(init?.body).toContain('"catalogSha256"');
       expect(init?.body).toContain('"deviceId"');
-      return response({ schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), version: "1.2.0", catalogSha256: hash, state: "queued" });
+      return response({ schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), requestId: request.requestId, deviceId,
+        pluginId: request.pluginId, version: request.version, catalogSha256: hash, action: request.action, state: "queued", expiresAt: Date.now() + 60_000 });
     }) as typeof fetch });
     const inventoryEntry = { id: "reader-metadata", version: "1.2.0", catalogSha256: hash, declaredCapabilities: ["ReaderMetadataRead"] };
     await expect(client.queuePluginAction(request, inventoryEntry)).resolves.toMatchObject({ state: "queued", version: "1.2.0", catalogSha256: hash });
     const badReceipt = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async () => response({
-      schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), version: "1.2.0", catalogSha256: "d".repeat(64), state: "queued",
+      schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), requestId: request.requestId, deviceId,
+      pluginId: request.pluginId, version: "1.2.0", catalogSha256: "d".repeat(64), action: request.action,
+      state: "queued", expiresAt: Date.now() + 60_000,
     })) as typeof fetch });
     await expect(badReceipt.queuePluginAction(request, inventoryEntry)).rejects.toThrow(/mismatched plugin action receipt/);
   });
