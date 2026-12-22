@@ -5,6 +5,7 @@
 import { canonicalJson, parseJsonNoDuplicateKeys } from "./canonicalJson";
 
 const MAX_REQUEST_BYTES = 8 * 1024;
+const MAX_FILE_GRANT_REQUEST_BYTES = 1024;
 const MAX_RESPONSE_BYTES = 256 * 1024;
 type FetchLike = typeof fetch;
 
@@ -20,16 +21,28 @@ function text(value: unknown, max: number): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value);
 }
 
+function utf8Text(value: unknown, maxBytes: number): value is string {
+  return typeof value === "string" && value.length > 0 && !/[\u0000-\u001f\u007f]/.test(value) &&
+    new TextEncoder().encode(value).byteLength <= maxBytes;
+}
+
 function safeDestination(path: string, filename: string): void {
-  if (!path.startsWith("/") || path.startsWith("//") || path.includes("\\") || path.split("/").slice(1).some((part) => part === "." || part === ".." || !part)) {
+  const pathParts = path.split("/").slice(1);
+  if (!path.startsWith("/") || path.startsWith("//") || path.split("/").some((part) => /[\u0000-\u001f\u007f<>:\"|?*]/.test(part)) ||
+      pathParts.some((part) => part === "." || part === ".." || !part)) {
     throw new Error("File grant destination must be a normalized device path without traversal or empty components.");
   }
-  if (!text(path, 512) || !text(filename, 255) || filename === "." || filename === ".." || /[\\/]/.test(filename)) {
+  const pathBytes = new TextEncoder().encode(path).byteLength;
+  const fileNameBytes = new TextEncoder().encode(filename).byteLength;
+  if (!text(path, 255) || pathBytes > 255 || !text(filename, 180) || fileNameBytes > 180 || filename === "." || filename === ".." ||
+      /[\\/<>:\"|?*]/.test(filename) || !/\.(epub|txt|xtc|xtch|cbz)$/i.test(filename)) {
     throw new Error("File grant path or filename is invalid.");
   }
 }
 
 export type FileGrantRequest = {
+  requestId: string;
+  deviceId: string;
   operation: "download_to_device" | "upload_from_device";
   fileId: string;
   path: string;
@@ -56,6 +69,7 @@ export type PluginInventory = Record<string, unknown> & { schema: "nooir.plugin-
 export type PluginAction = {
   schema: "nooir.plugin-action.request.v1";
   requestId: string;
+  deviceId: string;
   pluginId: string;
   version: string;
   catalogSha256: string;
@@ -73,6 +87,7 @@ export type QueuedPluginAction = {
 export type PluginCapability = "ReaderMetadataRead" | "ReaderProgressEventsV1";
 export type PluginPermissionRequest = {
   schema: "nooir.plugin-permission.v1";
+  deviceId: string;
   pluginId: string;
   version: string;
   catalogSha256: string;
@@ -84,7 +99,7 @@ function parseGrant(value: unknown, request: FileGrantRequest, deviceId: string)
   const required = ["schema", "grantId", "fileId", "deviceId", "operation", "path", "filename", "overwrite", "expiresAt"];
   const optional = ["bytes", "sha256"];
   if (Object.keys(value).some((key) => !required.includes(key) && !optional.includes(key)) || required.some((key) => !(key in value)) ||
-      !text(value.grantId, 128) || value.fileId !== request.fileId || value.deviceId !== deviceId || value.operation !== request.operation ||
+      !/^[a-f0-9]{32}$/.test(String(value.grantId)) || value.fileId !== request.fileId || value.deviceId !== deviceId || value.operation !== request.operation ||
       value.path !== request.path || value.filename !== request.filename || value.overwrite !== request.overwrite || !text(value.expiresAt, 64) ||
       ("bytes" in value && (!Number.isSafeInteger(value.bytes) || Number(value.bytes) < 1)) ||
       ("sha256" in value && (typeof value.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(value.sha256))) ||
@@ -153,10 +168,11 @@ export class WebsiteRelayContractClient {
   }
 
   async createFileGrant(deviceId: string, request: FileGrantRequest): Promise<FileGrant> {
-    if (!text(deviceId, 128) || !/^[A-Za-z0-9_-]{1,128}$/.test(request.fileId) || typeof request.overwrite !== "boolean") throw new Error("File grant identity or consent is invalid.");
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(deviceId) || request.deviceId !== deviceId || !/^[a-f0-9]{32}$/.test(request.requestId) ||
+        !/^[A-Za-z0-9_-]{1,64}$/.test(request.fileId) || typeof request.overwrite !== "boolean") throw new Error("File grant identity or consent is invalid.");
     safeDestination(request.path, request.filename);
     const body = canonicalJson({ schema: "nooir.file-grant.request.v1", ...request });
-    if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("File grant request exceeds the Sync v1 JSON bound.");
+    if (new TextEncoder().encode(body).byteLength > MAX_FILE_GRANT_REQUEST_BYTES) throw new Error("File grant request exceeds the 1024-byte contract limit.");
     return parseGrant(await this.request("/api/v1/file-grants", { method: "POST", body }), request, deviceId);
   }
 
@@ -167,8 +183,10 @@ export class WebsiteRelayContractClient {
   }
 
   async queuePluginAction(request: PluginAction): Promise<QueuedPluginAction> {
-    if (request.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(request.requestId) || !text(request.pluginId, 64) ||
-        !text(request.version, 64) || !/^[a-f0-9]{64}$/.test(request.catalogSha256) || !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
+    if (request.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(request.requestId) ||
+        !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) || !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) ||
+        !utf8Text(request.version, 20) || !/^[a-f0-9]{64}$/.test(request.catalogSha256) ||
+        !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
       throw new Error("Plugin action request is invalid.");
     }
     const body = canonicalJson(request);
@@ -178,7 +196,8 @@ export class WebsiteRelayContractClient {
 
   async setPluginPermissions(request: PluginPermissionRequest): Promise<PluginPermissionRequest> {
     const allowed = new Set<PluginCapability>(["ReaderMetadataRead", "ReaderProgressEventsV1"]);
-    if (request.schema !== "nooir.plugin-permission.v1" || !text(request.pluginId, 64) || !text(request.version, 64) ||
+    if (request.schema !== "nooir.plugin-permission.v1" || !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) ||
+        !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) || !utf8Text(request.version, 20) ||
         !/^[a-f0-9]{64}$/.test(request.catalogSha256) || !Array.isArray(request.capabilities) ||
         request.capabilities.length > allowed.size || request.capabilities.some((capability) => !allowed.has(capability)) ||
         new Set(request.capabilities).size !== request.capabilities.length) {
@@ -186,13 +205,19 @@ export class WebsiteRelayContractClient {
     }
     const body = canonicalJson(request);
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin permission request exceeds the Sync v1 JSON bound.");
-    const response = await this.request("/api/v1/plugins/permissions", { method: "PUT", body });
-    if (!exact(response, ["schema", "pluginId", "version", "catalogSha256", "capabilities"]) ||
-        response.schema !== "nooir.plugin-permission.v1" || response.pluginId !== request.pluginId ||
-        response.version !== request.version || response.catalogSha256 !== request.catalogSha256 ||
-        !Array.isArray(response.capabilities) || canonicalJson(response.capabilities) !== canonicalJson(request.capabilities)) {
-      throw new Error("Relay returned a mismatched digest-bound plugin permission receipt.");
-    }
+    await this.sendNoReceipt("/api/v1/plugins/permissions", { method: "PUT", body });
     return request;
+  }
+
+  private async sendNoReceipt(path: string, init: RequestInit): Promise<void> {
+    const url = new URL(path, this.origin);
+    const response = await this.fetcher(url, { ...init, credentials: "same-origin", cache: "no-store", redirect: "error",
+      headers: { Accept: "application/json", "Content-Type": "application/json", ...init.headers } });
+    if (!response.ok) throw new Error(`Website relay request failed (${response.status}).`);
+    const declared = response.headers.get("content-length");
+    if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > MAX_RESPONSE_BYTES)) {
+      await response.body?.cancel();
+      throw new Error("Website relay response exceeds the client safety limit.");
+    }
   }
 }
