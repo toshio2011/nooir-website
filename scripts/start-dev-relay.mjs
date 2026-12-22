@@ -1,7 +1,7 @@
 import { createHash, createPublicKey, X509Certificate } from "node:crypto";
 import { spawn, execFileSync } from "node:child_process";
-import { mkdtemp, chmod, writeFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, chmod, writeFile, rm, mkdir, lstat } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -14,6 +14,16 @@ const caKey = join(temp, "dev-root-key.pem"), simulatorKey = join(temp, "simulat
 const csr = join(temp, "relay.csr"), ext = join(temp, "relay.ext");
 const port = String(Number(process.env.NOOIR_DEV_RELAY_PORT ?? "5173"));
 if (!/^\d+$/.test(port) || Number(port) < 1024 || Number(port) > 65535) throw new Error("NOOIR_DEV_RELAY_PORT must be 1024–65535.");
+const relayStore = resolve(process.env.NOOIR_DEV_RELAY_STORE ?? join(homedir(), ".nooir", "dev-relay", "relay-state.json"));
+await mkdir(dirname(relayStore), { recursive: true, mode: 0o700 });
+if (process.platform !== "win32") await chmod(dirname(relayStore), 0o700);
+try {
+  const storeInfo = await lstat(relayStore);
+  if (!storeInfo.isFile() || storeInfo.isSymbolicLink()) throw new Error("NOOIR_DEV_RELAY_STORE must name a regular file, not a symlink.");
+  if (process.platform !== "win32") await chmod(relayStore, 0o600);
+} catch (error) {
+  if (error?.code !== "ENOENT") throw error;
+}
 
 try {
   run(["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-keyout", caKey, "-out", ca, "-subj", "/CN=Nooir-Temporary-Development-Root", "-days", "1", "-addext", "basicConstraints=critical,CA:TRUE", "-addext", "keyUsage=critical,keyCertSign,cRLSign"]);
@@ -45,7 +55,7 @@ try {
     NOOIR_DEV_DEVICE_PUBLIC_KEY: simulatorPublic,
     NOOIR_DEV_DEVICE_JSON: device,
     NOOIR_DEV_RELAY_ORIGIN: "https://localhost:" + port,
-    NOOIR_DEV_RELAY_STORE: join(temp, "relay-state.json"),
+    NOOIR_DEV_RELAY_STORE: relayStore,
   };
   const vite = spawn(process.execPath, [join(root, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", port, "--strictPort"], { cwd: root, env, stdio: "inherit" });
   const cleanup = () => { if (!vite.killed) vite.kill("SIGTERM"); };
