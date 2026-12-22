@@ -1051,7 +1051,7 @@ test("matches Android Hub writer output across profile, format, order and settin
     expect(converted.height).toBe(item.height);
     expect(converted.pageCount).toBe(item.outputPages.length);
     expect(converted.outputPages).toEqual(item.outputPages);
-    expect(converted.normalizedBookSha256).toBe(item.normalizedBookSha256);
+    expect(converted.normalizedBookSha256, `${item.id} complete exported-book SHA-256`).toBe(item.normalizedBookSha256);
     expect(converted.rowDetectionFallback).toBe(item.rowDetectionFallback);
     expect(converted.sourceFrames).toEqual(item.sourceFrames);
   }

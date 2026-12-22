@@ -634,7 +634,7 @@ test("X4 worker CBZ page pixels match the Android quantized raster golden", asyn
   expect(createHash("sha256").update(browserPage).digest("hex")).toMatch(/^[a-f0-9]{64}$/);
 });
 
-test("browser decoded source pixels match Android BitmapFactory for conversion fixtures", async ({ page }) => {
+test("conversion pipeline source pixels match Android BitmapFactory for conversion fixtures", async ({ page }) => {
   await page.goto("/");
   const reference = JSON.parse(readFileSync(new URL("../tests/fixtures/hub-android-source-decode-goldens-v1.json", import.meta.url), "utf8")) as {
     androidRuntime: string;
@@ -643,19 +643,29 @@ test("browser decoded source pixels match Android BitmapFactory for conversion f
   const observed = await page.evaluate(async (sources) => {
     const decode = (base64: string) => Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
     const results: Array<{ name: string; width: number; height: number; rgbaSha256: string }> = [];
+    const decoderPath = "/src/tools/androidPngDecode.ts";
+    const { decodeAndroidCompatiblePng } = await import(/* @vite-ignore */ decoderPath);
     for (const source of sources) {
-      const bitmap = await createImageBitmap(new Blob([decode(source.base64)], { type: "image/png" }));
-      try {
-        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-        const context = canvas.getContext("2d", { willReadFrequently: true });
-        if (!context) throw new Error("Decoded-source parity canvas is unavailable.");
-        context.drawImage(bitmap, 0, 0);
-        const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
-        const owned = new Uint8Array(pixels.byteLength); owned.set(pixels);
-        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", owned.buffer as ArrayBuffer));
-        const rgbaSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-        results.push({ name: source.name, width: bitmap.width, height: bitmap.height, rgbaSha256 });
-      } finally { bitmap.close(); }
+      const bytes = decode(source.base64);
+      const androidDecoded = decodeAndroidCompatiblePng(bytes);
+      if (androidDecoded) {
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", androidDecoded.rgba.buffer));
+        results.push({ name: source.name, width: androidDecoded.width, height: androidDecoded.height,
+          rgbaSha256: Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("") });
+      } else {
+        const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+        try {
+          const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+          const context = canvas.getContext("2d", { willReadFrequently: true });
+          if (!context) throw new Error("Decoded-source parity canvas is unavailable.");
+          context.drawImage(bitmap, 0, 0);
+          const pixels = context.getImageData(0, 0, bitmap.width, bitmap.height).data;
+          const owned = new Uint8Array(pixels.byteLength); owned.set(pixels);
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", owned.buffer as ArrayBuffer));
+          const rgbaSha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+          results.push({ name: source.name, width: bitmap.width, height: bitmap.height, rgbaSha256 });
+        } finally { bitmap.close(); }
+      }
     }
     return results;
   }, reference.sources.map(({ name }) => ({ name, base64: readFileSync(new URL(`../tests/fixtures/${name}`, import.meta.url)).toString("base64") })));
@@ -923,13 +933,19 @@ test("alpha-derived worker pages stay within Hub compression quality gates", asy
         result[variant.id] = `unsupported: ${error instanceof Error ? error.message : String(error)}`;
       } finally { bitmap?.close(); }
     }
-    return result;
+    const decoderPath = "/src/tools/androidPngDecode.ts";
+    const { decodeAndroidCompatiblePng } = await import(/* @vite-ignore */ decoderPath);
+    const androidCompatible = decodeAndroidCompatiblePng(bytes);
+    if (!androidCompatible) throw new Error("Deterministic Android PNG decoder did not accept the alpha fixture.");
+    const androidCompatibleDigest = new Uint8Array(await crypto.subtle.digest("SHA-256", androidCompatible.rgba.buffer));
+    return { browserOptions: result,
+      androidCompatible: Array.from(androidCompatibleDigest, (byte) => byte.toString(16).padStart(2, "0")).join("") };
   }, source.toString("base64"));
   await testInfo.attach("android-api35-alpha-decode-variants.json", {
     body: Buffer.from(JSON.stringify({ androidDecodeSha256, webkitDecodeSha256: decodeVariants }, null, 2)),
     contentType: "application/json",
   });
-  expect(decodeVariants.default, `WebKit alpha decode variants ${JSON.stringify(decodeVariants)}`)
+  expect(decodeVariants.androidCompatible, `Android-compatible PNG decode ${JSON.stringify(decodeVariants)}`)
     .toBe(androidDecodeSha256);
   for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
     const result = await page.evaluate(async ({ sourceBase64, compressionMode }) => {
