@@ -169,9 +169,11 @@ export class WebsiteRelayContractClient {
 
   async createFileGrant(deviceId: string, request: FileGrantRequest): Promise<FileGrant> {
     if (!/^[A-Za-z0-9_-]{1,32}$/.test(deviceId) || request.deviceId !== deviceId || !/^[a-f0-9]{32}$/.test(request.requestId) ||
-        !/^[A-Za-z0-9_-]{1,64}$/.test(request.fileId) || typeof request.overwrite !== "boolean") throw new Error("File grant identity or consent is invalid.");
+        !["download_to_device", "upload_from_device"].includes(request.operation) || !/^[A-Za-z0-9_-]{1,64}$/.test(request.fileId) ||
+        typeof request.overwrite !== "boolean") throw new Error("File grant identity or consent is invalid.");
     safeDestination(request.path, request.filename);
-    const body = canonicalJson({ schema: "nooir.file-grant.request.v1", ...request });
+    const body = canonicalJson({ schema: "nooir.file-grant.request.v1", requestId: request.requestId, deviceId: request.deviceId,
+      operation: request.operation, fileId: request.fileId, path: request.path, filename: request.filename, overwrite: request.overwrite });
     if (new TextEncoder().encode(body).byteLength > MAX_FILE_GRANT_REQUEST_BYTES) throw new Error("File grant request exceeds the 1024-byte contract limit.");
     return parseGrant(await this.request("/api/v1/file-grants", { method: "POST", body }), request, deviceId);
   }

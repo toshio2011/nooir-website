@@ -26,7 +26,8 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
     expect(observed?.url).toBe(`${origin}/api/v1/file-grants`);
     expect(observed?.init?.credentials).toBe("same-origin");
     expect(new Headers(observed?.init?.headers).has("Authorization")).toBe(false);
-    expect(observed?.init?.body).toContain('"schema":"nooir.file-grant.request.v1"');
+    expect(JSON.parse(String(observed?.init?.body))).toEqual({ schema: "nooir.file-grant.request.v1", requestId: "b".repeat(32), deviceId,
+      operation: "download_to_device", fileId: "book-1", path: "/Books", filename: "example.epub", overwrite: false });
   });
 
   it("rejects unsafe grant paths and mismatched file receipts", async () => {
