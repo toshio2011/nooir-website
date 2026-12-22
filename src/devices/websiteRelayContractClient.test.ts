@@ -45,9 +45,10 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
     const client = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async (input, init) => {
       expect(new URL(input.toString()).searchParams.get("deviceId")).toBe(deviceId);
       expect(init?.credentials).toBe("same-origin");
-      return response({ schema: "nooir.plugin-inventory.v1", entries: [{ id: "reader-metadata" }] });
+      return response({ schema: "nooir.plugin-inventory.v1", entries: [{ id: "reader-metadata", version: "1.2.0", catalogSha256: hash,
+        declaredCapabilities: ["ReaderMetadataRead"] }] });
     }) as typeof fetch });
-    await expect(client.getPluginInventory(deviceId)).resolves.toMatchObject({ schema: "nooir.plugin-inventory.v1" });
+    await expect(client.getPluginInventory(deviceId)).resolves.toMatchObject({ schema: "nooir.plugin-inventory.v1", entries: [{ catalogSha256: hash }] });
   });
 
   it("queues only digest-bound plugin actions and verifies the queued receipt", async () => {
@@ -57,11 +58,12 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
       expect(init?.body).toContain('"deviceId"');
       return response({ schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), version: "1.2.0", catalogSha256: hash, state: "queued" });
     }) as typeof fetch });
-    await expect(client.queuePluginAction(request)).resolves.toMatchObject({ state: "queued", version: "1.2.0", catalogSha256: hash });
+    const inventoryEntry = { id: "reader-metadata", version: "1.2.0", catalogSha256: hash, declaredCapabilities: ["ReaderMetadataRead"] };
+    await expect(client.queuePluginAction(request, inventoryEntry)).resolves.toMatchObject({ state: "queued", version: "1.2.0", catalogSha256: hash });
     const badReceipt = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async () => response({
       schema: "nooir.plugin-action.v1", actionId: "c".repeat(32), version: "1.2.0", catalogSha256: "d".repeat(64), state: "queued",
     })) as typeof fetch });
-    await expect(badReceipt.queuePluginAction(request)).rejects.toThrow(/mismatched plugin action receipt/);
+    await expect(badReceipt.queuePluginAction(request, inventoryEntry)).rejects.toThrow(/mismatched plugin action receipt/);
   });
 
   it("replaces only digest-bound declared Plugin Hub permissions and supports revocation", async () => {
@@ -75,9 +77,12 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
     }) as typeof fetch });
     const request = { schema: "nooir.plugin-permission.v1" as const, deviceId, pluginId: "reader-metadata", version: "1.2.0", catalogSha256: hash,
       capabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] as ("ReaderMetadataRead" | "ReaderProgressEventsV1")[] };
-    await expect(client.setPluginPermissions(request)).resolves.toEqual(request);
+    const inventoryEntry = { id: "reader-metadata", version: "1.2.0", catalogSha256: hash,
+      declaredCapabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] };
+    await expect(client.setPluginPermissions(request, inventoryEntry)).resolves.toEqual(request);
     expect(requestBody).toContain('"catalogSha256"');
-    await expect(client.setPluginPermissions({ ...request, capabilities: [] })).resolves.toMatchObject({ capabilities: [] });
-    await expect(client.setPluginPermissions({ ...request, capabilities: ["UnverifiedCapability"] as never })).rejects.toThrow(/invalid/);
+    await expect(client.setPluginPermissions({ ...request, capabilities: [] }, inventoryEntry)).resolves.toMatchObject({ capabilities: [] });
+    await expect(client.setPluginPermissions({ ...request, capabilities: ["UnverifiedCapability"] as never }, inventoryEntry)).rejects.toThrow(/invalid/);
+    await expect(client.setPluginPermissions(request, { ...inventoryEntry, declaredCapabilities: ["ReaderMetadataRead"] })).rejects.toThrow(/exceed the current signed inventory/);
   });
 });

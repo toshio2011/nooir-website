@@ -64,7 +64,13 @@ export type FileGrant = {
   sha256?: string;
 };
 
-export type PluginInventory = Record<string, unknown> & { schema: "nooir.plugin-inventory.v1" };
+export type PluginInventoryEntry = Record<string, unknown> & {
+  id: string;
+  version: string;
+  catalogSha256: string;
+  declaredCapabilities?: string[];
+};
+export type PluginInventory = Record<string, unknown> & { schema: "nooir.plugin-inventory.v1"; entries: PluginInventoryEntry[] };
 
 export type PluginAction = {
   schema: "nooir.plugin-action.request.v1";
@@ -108,12 +114,25 @@ function parseGrant(value: unknown, request: FileGrantRequest, deviceId: string)
 }
 
 function parseInventory(value: unknown, deviceId: string): PluginInventory {
-  // PR #99 names entry fields but does not yet freeze the container/paging schema.
-  // Keep this boundary schema-tagged and bounded until S3 publishes that detail.
-  if (!record(value) || value.schema !== "nooir.plugin-inventory.v1") {
+  if (!record(value) || value.schema !== "nooir.plugin-inventory.v1" || !Array.isArray(value.entries) || value.entries.length > 8) {
     throw new Error(`Relay returned an invalid plugin inventory for ${deviceId}.`);
   }
-  return value as PluginInventory;
+  const entries = value.entries.map((entry): PluginInventoryEntry => {
+    if (!record(entry) || !/^[A-Za-z0-9_-]{1,24}$/.test(String(entry.id)) || !utf8Text(entry.version, 20) ||
+        !/^[a-f0-9]{64}$/.test(String(entry.catalogSha256))) throw new Error("Relay returned an invalid signed plugin inventory entry.");
+    if ("declaredCapabilities" in entry && (!Array.isArray(entry.declaredCapabilities) || entry.declaredCapabilities.length > 16 ||
+        entry.declaredCapabilities.some((capability) => !text(capability, 64)) || new Set(entry.declaredCapabilities).size !== entry.declaredCapabilities.length)) {
+      throw new Error("Relay returned malformed declared plugin capabilities.");
+    }
+    return entry as PluginInventoryEntry;
+  });
+  return { ...value, entries } as PluginInventory;
+}
+
+function requireInventoryBinding(entry: PluginInventoryEntry, deviceId: string, pluginId: string, version: string, catalogSha256: string): void {
+  if (!/^[A-Za-z0-9_-]{1,32}$/.test(deviceId) || entry.id !== pluginId || entry.version !== version || entry.catalogSha256 !== catalogSha256) {
+    throw new Error("Plugin request does not match the selected device's current signed inventory digest.");
+  }
 }
 
 function parseAction(value: unknown, request: PluginAction): QueuedPluginAction {
@@ -184,19 +203,20 @@ export class WebsiteRelayContractClient {
     return parseInventory(await this.request(`/api/v1/plugins?${query}`), deviceId);
   }
 
-  async queuePluginAction(request: PluginAction): Promise<QueuedPluginAction> {
+  async queuePluginAction(request: PluginAction, inventoryEntry: PluginInventoryEntry): Promise<QueuedPluginAction> {
     if (request.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(request.requestId) ||
         !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) || !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) ||
         !utf8Text(request.version, 20) || !/^[a-f0-9]{64}$/.test(request.catalogSha256) ||
         !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
       throw new Error("Plugin action request is invalid.");
     }
+    requireInventoryBinding(inventoryEntry, request.deviceId, request.pluginId, request.version, request.catalogSha256);
     const body = canonicalJson(request);
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin action request exceeds the Sync v1 JSON bound.");
     return parseAction(await this.request("/api/v1/plugins/actions", { method: "POST", body }), request);
   }
 
-  async setPluginPermissions(request: PluginPermissionRequest): Promise<PluginPermissionRequest> {
+  async setPluginPermissions(request: PluginPermissionRequest, inventoryEntry: PluginInventoryEntry): Promise<PluginPermissionRequest> {
     const allowed = new Set<PluginCapability>(["ReaderMetadataRead", "ReaderProgressEventsV1"]);
     if (request.schema !== "nooir.plugin-permission.v1" || !/^[A-Za-z0-9_-]{1,32}$/.test(request.deviceId) ||
         !/^[A-Za-z0-9_-]{1,24}$/.test(request.pluginId) || !utf8Text(request.version, 20) ||
@@ -204,6 +224,10 @@ export class WebsiteRelayContractClient {
         request.capabilities.length > allowed.size || request.capabilities.some((capability) => !allowed.has(capability)) ||
         new Set(request.capabilities).size !== request.capabilities.length) {
       throw new Error("Plugin permission request is invalid.");
+    }
+    requireInventoryBinding(inventoryEntry, request.deviceId, request.pluginId, request.version, request.catalogSha256);
+    if (!inventoryEntry.declaredCapabilities || request.capabilities.some((capability) => !inventoryEntry.declaredCapabilities!.includes(capability))) {
+      throw new Error("Plugin permissions exceed the current signed inventory's declared capabilities.");
     }
     const body = canonicalJson(request);
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin permission request exceeds the Sync v1 JSON bound.");
