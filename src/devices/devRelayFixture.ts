@@ -507,6 +507,30 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
       const token = auth?.[1], session = token ? sessions.get(token) : undefined;
       if (!session || session.expiresAt <= now()) { if (token) sessions.delete(token); json(res, 401, { error: "session-required" }); return; }
       const hasCapability = (name: string) => session.capabilities.some((grant) => grant.name === name && grant.version === 1);
+      if (req.method === "GET" && path === "/plugins/permissions") {
+        if (!hasCapability("plugins.actions")) { json(res, 403, { error: "plugin-action-scope-denied" }); return; }
+        const expectedQuery = ["pluginId", "version", "catalogSha256"];
+        if ([...url.searchParams.keys()].some((key) => !expectedQuery.includes(key)) ||
+            expectedQuery.some((key) => url.searchParams.getAll(key).length !== 1)) {
+          json(res, 400, { error: "plugin-permission-query-invalid" }); return;
+        }
+        const pluginId = url.searchParams.get("pluginId"), version = url.searchParams.get("version");
+        const catalogSha256 = url.searchParams.get("catalogSha256");
+        if (!validPluginId(pluginId) || !validVersion(version) || !validSha256(catalogSha256)) {
+          json(res, 400, { error: "plugin-permission-query-invalid" }); return;
+        }
+        if (!pluginEntry(session.deviceId, pluginId, version, catalogSha256)) {
+          json(res, 409, { error: "plugin-inventory-digest-mismatch" }); return;
+        }
+        const store = await readStore();
+        const permission = store.pluginPermissions[recordKey(session.deviceId, pluginId)];
+        const matches = permission && permission.deviceId === session.deviceId && permission.pluginId === pluginId &&
+          permission.version === version && permission.catalogSha256 === catalogSha256 &&
+          !store.revokedWebsiteUsers.includes(permission.ownerUserId);
+        const body = { schema: "nooir.plugin-permission.v1", deviceId: session.deviceId, pluginId, version, catalogSha256,
+          capabilities: matches ? [...permission.capabilities] : [] };
+        json(res, 200, body, "application/vnd.nooir.plugin-permission.v1+json"); return;
+      }
       if (req.method === "GET" && path === "/file-grants/pending") {
         if (!hasCapability("files.grants") || (!hasCapability("files.read") && !hasCapability("files.write"))) { json(res, 403, { error: "file-grant-scope-denied" }); return; }
         const grants = await transact(async () => {

@@ -257,6 +257,14 @@ describe("authenticated loopback relay fixture", () => {
     const permission = { schema: "nooir.plugin-permission.v1" as const, deviceId: identity.deviceId, pluginId: entry.id, version: entry.version,
       catalogSha256: entry.catalogSha256, capabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] as ("ReaderMetadataRead" | "ReaderProgressEventsV1")[] };
     await expect(client.setPluginPermissions(permission, entry)).resolves.toEqual(permission);
+    const permissionQuery = `/plugins/permissions?pluginId=${encodeURIComponent(entry.id)}&version=${encodeURIComponent(entry.version)}&catalogSha256=${entry.catalogSha256}`;
+    const devicePermission = await request(permissionQuery, undefined, deviceToken);
+    expect(devicePermission).toMatchObject({ status: 200, body: permission });
+    expect(devicePermission.headers["content-type"]).toContain("application/vnd.nooir.plugin-permission.v1+json");
+    expect((await request(permissionQuery, undefined)).status).toBe(401);
+    expect((await request(`${permissionQuery}&extra=1`, undefined, deviceToken)).status).toBe(400);
+    expect((await request(`${permissionQuery}&version=1.0.0`, undefined, deviceToken)).status).toBe(400);
+    expect((await request(permissionQuery.replace(entry.catalogSha256, "b".repeat(64)), undefined, deviceToken)).status).toBe(409);
     const deniedPermission = await request("/plugins/permissions", { ...permission, capabilities: ["ReaderMetadataRead", "UnknownCapability"] }, undefined, origin, "PUT", `nooir_dev_user=${websiteToken}`);
     expect(deniedPermission.status).toBe(400);
 
@@ -291,6 +299,8 @@ describe("authenticated loopback relay fixture", () => {
     expect((await request(`/plugins/actions/${expiring.actionId}/ack`, { ...ackBody, actionId: expiring.actionId }, expiryToken)).status).toBe(409);
     fixtureNow = Date.now();
     await expect(restartedClient.setPluginPermissions({ ...permission, capabilities: [] }, entry)).resolves.toMatchObject({ capabilities: [] });
+    const permissionRevocationToken = await pair();
+    expect((await request(permissionQuery, undefined, permissionRevocationToken)).body).toEqual({ ...permission, capabilities: [] });
     const revoked = await restartedClient.queuePluginAction({ ...actionRequest, requestId: "7".repeat(32) }, entry);
     const revocationToken = await pair();
     expect((await request("/session/revoke", {}, revocationToken, origin, "POST")).body.revoked).toBe(true);
