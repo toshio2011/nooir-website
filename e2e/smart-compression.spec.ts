@@ -893,25 +893,44 @@ test("default worker archive writers preserve Android alpha compositing", async 
   expect(compressionModuleRequests).toEqual([]);
 });
 
-test("alpha-derived worker pages stay within Hub compression quality gates", async ({ page }) => {
+test("alpha-derived worker pages stay within Hub compression quality gates", async ({ page }, testInfo) => {
   await page.goto("/");
   const source = readFileSync(new URL("../tests/fixtures/hub-alpha-source-v1.png", import.meta.url));
   const androidLevels = readFileSync(new URL("../tests/fixtures/hub-android-alpha-page-levels-xtch-x4-v1.bin", import.meta.url));
   const androidDecodeSha256 = "59de8f05eb3f539cc9c4436a2b2b0643371c3e6111f25768a85e058c33bd0b75";
-  const decodedSha256 = await page.evaluate(async (sourceBase64) => {
+  const decodeVariants = await page.evaluate(async (sourceBase64) => {
     const bytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
-    try {
-      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-      const context = canvas.getContext("2d", { willReadFrequently: true });
-      if (!context) throw new Error("Alpha decode reference canvas unavailable.");
-      context.drawImage(bitmap, 0, 0);
-      const rgba = new Uint8Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data);
-      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", rgba.buffer));
-      return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    } finally { bitmap.close(); }
+    const variants = [
+      { id: "default", options: {} },
+      { id: "premultiply-none", options: { premultiplyAlpha: "none" as const } },
+      { id: "premultiply-premultiply", options: { premultiplyAlpha: "premultiply" as const } },
+      { id: "none-no-color-conversion", options: { premultiplyAlpha: "none" as const, colorSpaceConversion: "none" as const } },
+      { id: "premultiply-no-color-conversion", options: { premultiplyAlpha: "premultiply" as const, colorSpaceConversion: "none" as const } },
+    ];
+    const result: Record<string, string> = {};
+    for (const variant of variants) {
+      let bitmap: ImageBitmap | undefined;
+      try {
+        bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }), variant.options);
+        const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) throw new Error("Alpha decode reference canvas unavailable.");
+        context.drawImage(bitmap, 0, 0);
+        const rgba = new Uint8Array(context.getImageData(0, 0, bitmap.width, bitmap.height).data);
+        const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", rgba.buffer));
+        result[variant.id] = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+      } catch (error) {
+        result[variant.id] = `unsupported: ${error instanceof Error ? error.message : String(error)}`;
+      } finally { bitmap?.close(); }
+    }
+    return result;
   }, source.toString("base64"));
-  expect(decodedSha256, "decoded RGBA must match the pinned Android API 35 BitmapFactory trace").toBe(androidDecodeSha256);
+  await testInfo.attach("android-api35-alpha-decode-variants.json", {
+    body: Buffer.from(JSON.stringify({ androidDecodeSha256, webkitDecodeSha256: decodeVariants }, null, 2)),
+    contentType: "application/json",
+  });
+  expect(decodeVariants.default, `WebKit alpha decode variants ${JSON.stringify(decodeVariants)}`)
+    .toBe(androidDecodeSha256);
   for (const mode of ["ORIGINAL", "HIGH", "BALANCED", "SMALL"] as const) {
     const result = await page.evaluate(async ({ sourceBase64, compressionMode }) => {
       const sourceBytes = Uint8Array.from(atob(sourceBase64), (character) => character.charCodeAt(0));
