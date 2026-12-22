@@ -1036,6 +1036,7 @@ test("matches Android Hub writer output across profile, format, order and settin
         canonical.fill(0, 296, 300);
         results.push({
           id: item.id, format, width: converted.details.width, height: converted.details.height,
+          directionCode: bytes[8]!,
           pageCount: converted.details.pageCount, outputPages, normalizedBookSha256: await digest(canonical),
           rowDetectionFallback, sourceFrames,
         });
@@ -1049,6 +1050,7 @@ test("matches Android Hub writer output across profile, format, order and settin
     expect(converted.format).toBe(item.format);
     expect(converted.width).toBe(item.width);
     expect(converted.height).toBe(item.height);
+    expect(converted.directionCode, `${item.id} serialized reading direction`).toBe(item.rightToLeft ? 1 : 0);
     expect(converted.pageCount).toBe(item.outputPages.length);
     expect(converted.outputPages).toEqual(item.outputPages);
     expect(converted.normalizedBookSha256, `${item.id} complete exported-book SHA-256`).toBe(item.normalizedBookSha256);

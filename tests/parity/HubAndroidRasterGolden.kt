@@ -16,6 +16,7 @@ import dev.nooir.bridge.PageRegion
 import dev.nooir.bridge.PanelAutoFit
 import dev.nooir.bridge.PanelDetectionCore
 import dev.nooir.bridge.QuantizedPage
+import dev.nooir.bridge.ReadingDirection
 import dev.nooir.bridge.XtcCodec
 import dev.nooir.bridge.XtcFormat
 import dev.nooir.mangabridge.AndroidPageSource
@@ -796,7 +797,10 @@ class HubAndroidRasterGolden {
                 val bytes = XtcCodec.encodePage(page)
                 """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
             }
-            val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
+            val book = writeBook(
+                pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH,
+                if (case.options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT,
+            )
             if (case.id == "row-inner-recovery-x4-xtch") {
                 saveOrCompare("hub-android-row-inner-recovery-x4-xtch-book-v1.bin", book)
             }
@@ -875,12 +879,16 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-writer-parity-matrix-v1.json", matrix.toByteArray())
     }
 
-    private fun writeBook(pages: List<QuantizedPage>, title: String, format: XtcFormat = XtcFormat.XTCH): ByteArray {
+    private fun writeBook(
+        pages: List<QuantizedPage>, title: String, format: XtcFormat = XtcFormat.XTCH,
+        direction: ReadingDirection = ReadingDirection.RIGHT_TO_LEFT,
+    ): ByteArray {
         val spool = File(output, "spool").apply { mkdirs() }
         val bytes = ByteArrayOutputStream()
         XtcCodec.write(
             format, pages.asSequence(), bytes, spool,
             metadata = BookMetadata(title = title, creationUnixSeconds = 0),
+            direction = direction,
         )
         return bytes.toByteArray()
     }

@@ -57,15 +57,26 @@ export type PluginAction = {
   schema: "nooir.plugin-action.request.v1";
   requestId: string;
   pluginId: string;
-  packageSha256: string;
+  version: string;
+  catalogSha256: string;
   action: "install" | "update" | "remove" | "enable" | "disable";
 };
 
 export type QueuedPluginAction = {
   schema: "nooir.plugin-action.v1";
   actionId: string;
-  packageSha256: string;
+  version: string;
+  catalogSha256: string;
   state: "queued";
+};
+
+export type PluginCapability = "ReaderMetadataRead" | "ReaderProgressEventsV1";
+export type PluginPermissionRequest = {
+  schema: "nooir.plugin-permission.v1";
+  pluginId: string;
+  version: string;
+  catalogSha256: string;
+  capabilities: PluginCapability[];
 };
 
 function parseGrant(value: unknown, request: FileGrantRequest, deviceId: string): FileGrant {
@@ -91,8 +102,9 @@ function parseInventory(value: unknown, deviceId: string): PluginInventory {
 }
 
 function parseAction(value: unknown, request: PluginAction): QueuedPluginAction {
-  if (!exact(value, ["schema", "actionId", "packageSha256", "state"]) || value.schema !== "nooir.plugin-action.v1" ||
-      !/^[a-f0-9]{32}$/.test(String(value.actionId)) || value.packageSha256 !== request.packageSha256 || value.state !== "queued") {
+  if (!exact(value, ["schema", "actionId", "version", "catalogSha256", "state"]) || value.schema !== "nooir.plugin-action.v1" ||
+      !/^[a-f0-9]{32}$/.test(String(value.actionId)) || value.version !== request.version ||
+      value.catalogSha256 !== request.catalogSha256 || value.state !== "queued") {
     throw new Error("Relay returned a mismatched plugin action receipt.");
   }
   return value as QueuedPluginAction;
@@ -156,10 +168,31 @@ export class WebsiteRelayContractClient {
 
   async queuePluginAction(request: PluginAction): Promise<QueuedPluginAction> {
     if (request.schema !== "nooir.plugin-action.request.v1" || !/^[a-f0-9]{32}$/.test(request.requestId) || !text(request.pluginId, 64) ||
-        !/^[a-f0-9]{64}$/.test(request.packageSha256) || !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
+        !text(request.version, 64) || !/^[a-f0-9]{64}$/.test(request.catalogSha256) || !["install", "update", "remove", "enable", "disable"].includes(request.action)) {
       throw new Error("Plugin action request is invalid.");
     }
     const body = canonicalJson(request);
+    if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin action request exceeds the Sync v1 JSON bound.");
     return parseAction(await this.request("/api/v1/plugins/actions", { method: "POST", body }), request);
+  }
+
+  async setPluginPermissions(request: PluginPermissionRequest): Promise<PluginPermissionRequest> {
+    const allowed = new Set<PluginCapability>(["ReaderMetadataRead", "ReaderProgressEventsV1"]);
+    if (request.schema !== "nooir.plugin-permission.v1" || !text(request.pluginId, 64) || !text(request.version, 64) ||
+        !/^[a-f0-9]{64}$/.test(request.catalogSha256) || !Array.isArray(request.capabilities) ||
+        request.capabilities.length > allowed.size || request.capabilities.some((capability) => !allowed.has(capability)) ||
+        new Set(request.capabilities).size !== request.capabilities.length) {
+      throw new Error("Plugin permission request is invalid.");
+    }
+    const body = canonicalJson(request);
+    if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin permission request exceeds the Sync v1 JSON bound.");
+    const response = await this.request("/api/v1/plugins/permissions", { method: "PUT", body });
+    if (!exact(response, ["schema", "pluginId", "version", "catalogSha256", "capabilities"]) ||
+        response.schema !== "nooir.plugin-permission.v1" || response.pluginId !== request.pluginId ||
+        response.version !== request.version || response.catalogSha256 !== request.catalogSha256 ||
+        !Array.isArray(response.capabilities) || canonicalJson(response.capabilities) !== canonicalJson(request.capabilities)) {
+      throw new Error("Relay returned a mismatched digest-bound plugin permission receipt.");
+    }
+    return request;
   }
 }
