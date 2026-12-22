@@ -303,7 +303,7 @@ async function* rasterFrames(
   // still honor EXIF despite imageOrientation:"none", so neutralize only the
   // EXIF orientation value before decoding; compressed image data is unchanged.
   const decodedPng = decodeAndroidCompatiblePng(data);
-  const skipBitmapForDirectRgba = decodedPng !== null && options.panelMode === "OFF" && !options.cropWhiteMargins;
+  const skipBitmapForDirectRgba = decodedPng !== null && options.panelMode === "OFF";
   let bitmap: ImageBitmap | undefined;
   if (!skipBitmapForDirectRgba) {
     const browserInput = copyArrayBuffer(data);
