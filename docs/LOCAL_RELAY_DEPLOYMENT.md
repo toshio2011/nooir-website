@@ -1,5 +1,7 @@
 # Local relay deployment and owner provisioning
 
+The consolidated candidate evidence, known limitations, WebKit skips and physical interoperability checklist are in [Website 1.6.8 final candidate acceptance](FINAL_CANDIDATE_ACCEPTANCE.md).
+
 ## Optional private development relay
 
 The supported local launcher is `npm run dev:relay`. It starts the existing Vite middleware over HTTPS on `127.0.0.1`, generates a temporary simulator identity and local development CA, and removes those private keys when it exits. It does not bind the LAN, accept physical readers, or make firmware operations available. No Windows Hub, account with a paid cloud provider, or external book upload is required.

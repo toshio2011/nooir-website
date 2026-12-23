@@ -1,5 +1,7 @@
 # Validation evidence
 
+See [Website 1.6.8 final candidate acceptance](FINAL_CANDIDATE_ACCEPTANCE.md) for the consolidated candidate, deployment boundary, known limitations and physical-device checklist.
+
 ## Accepted conversion parity and skipped coverage — 2026-12-22
 
 - Website checkpoint `8ca2e3b` passed exact-head Android API 35 x86_64/ARM64 and WebKit CI (`50995002433`, `50995002426`). WebKit completed 22 tests with 2 skipped. The Android-aligned fast-png alpha path, row conversion, offline PWA, plugin/resource flows and Android candidate parity passed; no renderer or thresholds changed.
