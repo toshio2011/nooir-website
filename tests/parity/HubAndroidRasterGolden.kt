@@ -4,8 +4,10 @@ import android.graphics.BitmapFactory
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.net.Uri
 import dev.nooir.bridge.BookMetadata
 import dev.nooir.bridge.ExportFormat
@@ -14,6 +16,7 @@ import dev.nooir.bridge.PageRegion
 import dev.nooir.bridge.PanelAutoFit
 import dev.nooir.bridge.PanelDetectionCore
 import dev.nooir.bridge.QuantizedPage
+import dev.nooir.bridge.ReadingDirection
 import dev.nooir.bridge.XtcCodec
 import dev.nooir.bridge.XtcFormat
 import dev.nooir.mangabridge.AndroidPageSource
@@ -73,6 +76,7 @@ class HubAndroidRasterGolden {
             "hub-inner-recovery-source-v1.png",
             "hub-panel-grid-v1.png",
             "hub-panel-grid-large-v1.png",
+            "hub-alpha-source-v1.png",
         )
         val rows = sources.map { name ->
             val bytes = File(fixtures, name).readBytes()
@@ -283,6 +287,15 @@ class HubAndroidRasterGolden {
         val options = MangaConversionOptions(layout = "PAGED", splitSpreads = false, epubColor = true)
         val page = AndroidPageSource(RuntimeEnvironment.getApplication())
             .pages(listOf(uri), 480, 800, 2, options).single()
+        val source = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory could not decode line-art transform trace source")
+        try {
+            writeAndroidTransformTrace(
+                "line-art-x4-xtch", sourceBytes, 480, 800, options,
+                listOf(PageRegion(0, 0, source.width, source.height)), listOf(false),
+                listOf(page.colorPng ?: error("Android did not retain line-art pre-quantization frame")),
+            )
+        } finally { source.recycle() }
         saveOrCompare(
             "hub-android-rendered-line-art-x4-v1.png",
             page.colorPng ?: error("Android did not retain the synthetic pre-quantization render"),
@@ -349,6 +362,28 @@ class HubAndroidRasterGolden {
         ).toList()
         assertEquals("One wide synthetic raster remains one rotated landscape page", 1, pages.size)
         saveOrCompare("hub-android-page-levels-line-art-528x792-landscape-v1.bin", pages.single().levels)
+    }
+
+    @Test fun x3TexturedSourceHasAndroidApi35PreQuantizationReference() {
+        val sourceBytes = File(fixtures, "hub-render-source-v1.png").readBytes()
+        val decoded = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory failed to decode the X3 texture fixture")
+        val region = PageRegion(0, 0, decoded.width, decoded.height)
+        decoded.recycle()
+        val uri = Uri.parse("content://nooir.test/x3-textured-raster-reference.png")
+        Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
+            .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(epubColor = true)
+        val page = AndroidPageSource(RuntimeEnvironment.getApplication())
+            .pages(listOf(uri), 528, 792, 2, options).single()
+        writeAndroidTransformTrace(
+            "x3-textured-xtch", sourceBytes, 528, 792, options,
+            listOf(region), listOf(false),
+            listOf(page.colorPng ?: error("Android did not retain the X3 pre-quantization frame")),
+        )
+        // This trace exists to capture an API 35 reference for diagnosis. Do not
+        // require a checked-in page-level golden before it has been reviewed.
+        File(output, "hub-android-page-levels-x3-v1.bin").writeBytes(page.levels)
     }
 
     @Test fun desktopJava2dDeltaIsIsolatedToPlatformRasterizationAfterIdenticalDecode() {
@@ -431,8 +466,14 @@ class HubAndroidRasterGolden {
         val uri = Uri.parse("content://nooir.test/hub-alpha-source-v1.png")
         Shadows.shadowOf(RuntimeEnvironment.getApplication().contentResolver)
             .registerInputStreamSupplier(uri) { ByteArrayInputStream(sourceBytes) }
+        val options = MangaConversionOptions(epubColor = true)
         val page = AndroidPageSource(RuntimeEnvironment.getApplication())
-            .pages(listOf(uri), 480, 800, 2, MangaConversionOptions()).single()
+            .pages(listOf(uri), 480, 800, 2, options).single()
+        writeAndroidTransformTrace(
+            "alpha-x4-xtch", sourceBytes, 480, 800, options,
+            listOf(PageRegion(0, 0, width, height)), listOf(false),
+            listOf(page.colorPng ?: error("Android did not retain alpha pre-quantization frame")),
+        )
         saveOrCompare("hub-android-alpha-page-levels-xtch-x4-v1.bin", page.levels)
         saveOrCompare("hub-android-alpha-page-bytes-xtch-x4-v1.bin", XtcCodec.encodePage(page))
         saveOrCompare("hub-android-alpha-book-xtch-x4-v1.bin", writeBook(listOf(page), "hub-alpha-source-v1"))
@@ -730,7 +771,8 @@ class HubAndroidRasterGolden {
                 case.id.startsWith("oversized-row-x4-xtch-landscape-")
             val renderOptions = if (captureRenderedFrame)
                 case.options.copy(epubColor = true) else case.options
-            val captureGeometry = case.id.startsWith("oversized-row-x4-xtch-landscape-")
+            val captureGeometry = case.id == "row-inner-recovery-x4-xtch" ||
+                case.id.startsWith("oversized-row-x4-xtch-landscape-")
             val diagnosticDirectory = File(output, "${case.id}-diagnostics").apply { mkdirs() }
             val pageDiagnostic = if (captureGeometry) dev.nooir.mangabridge.PanelDiagnosticArchive(diagnosticDirectory) else null
             val pages = try {
@@ -755,7 +797,10 @@ class HubAndroidRasterGolden {
                 val bytes = XtcCodec.encodePage(page)
                 """{"index":$index,"width":${page.width},"height":${page.height},"sha256":"${sha256(bytes)}"}"""
             }
-            val book = writeBook(pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH)
+            val book = writeBook(
+                pages, case.id, if (case.format == "XTC") XtcFormat.XTC else XtcFormat.XTCH,
+                if (case.options.rightToLeft) ReadingDirection.RIGHT_TO_LEFT else ReadingDirection.LEFT_TO_RIGHT,
+            )
             if (case.id == "row-inner-recovery-x4-xtch") {
                 saveOrCompare("hub-android-row-inner-recovery-x4-xtch-book-v1.bin", book)
             }
@@ -810,7 +855,20 @@ class HubAndroidRasterGolden {
                 ZipFile(diagnosticFile).use { diagnosticZip ->
                     val page = diagnosticZip.getInputStream(diagnosticZip.getEntry("pages/00001.json"))
                         .bufferedReader().use { JSONObject(it.readText()) }
-                    """{"sourceRegions":${page.getJSONArray("outputSlicesSource")},"rotated":${page.getJSONArray("outputRotated")}}"""
+                    val sourceRegions = page.getJSONArray("outputSlicesSource")
+                    val rotations = page.getJSONArray("outputRotated")
+                    val traceRegions = (0 until sourceRegions.length()).map { index ->
+                        val region = sourceRegions.getJSONArray(index)
+                        PageRegion(region.getInt(0), region.getInt(1), region.getInt(2), region.getInt(3))
+                    }
+                    val traceRotations = (0 until rotations.length()).map { rotations.getBoolean(it) }
+                    if (captureRenderedFrame) writeAndroidTransformTrace(
+                        case.id, sourceBytes, case.width, case.height, case.options, traceRegions, traceRotations,
+                        pages.map { it.colorPng ?: error("Android did not retain transformed frame for ${case.id}") },
+                    )
+                    if (case.id.startsWith("oversized-row-x4-xtch-landscape-")) {
+                        """{"sourceRegions":${page.getJSONArray("outputSlicesSource")},"rotated":${page.getJSONArray("outputRotated")}}"""
+                    } else "null"
                 }
             } else "null"
             val orientationsJson = rowFrameOrientations?.joinToString(prefix = "[", postfix = "]") ?: "[]"
@@ -821,14 +879,174 @@ class HubAndroidRasterGolden {
         saveOrCompare("hub-android-writer-parity-matrix-v1.json", matrix.toByteArray())
     }
 
-    private fun writeBook(pages: List<QuantizedPage>, title: String, format: XtcFormat = XtcFormat.XTCH): ByteArray {
+    private fun writeBook(
+        pages: List<QuantizedPage>, title: String, format: XtcFormat = XtcFormat.XTCH,
+        direction: ReadingDirection = ReadingDirection.RIGHT_TO_LEFT,
+    ): ByteArray {
         val spool = File(output, "spool").apply { mkdirs() }
         val bytes = ByteArrayOutputStream()
         XtcCodec.write(
             format, pages.asSequence(), bytes, spool,
             metadata = BookMetadata(title = title, creationUnixSeconds = 0),
+            direction = direction,
         )
         return bytes.toByteArray()
+    }
+
+    /**
+     * Test-only replay of AndroidPageSource's drawBitmap path. The exported trace
+     * records Android's actual Canvas matrix plus the source/destination mapping,
+     * then proves the replayed RGBA bytes match the renderer's retained pre-quant
+     * PNG before writing the raw intermediate pixels for browser comparison.
+     */
+    private fun writeAndroidTransformTrace(
+        caseId: String,
+        sourceBytes: ByteArray,
+        width: Int,
+        height: Int,
+        options: MangaConversionOptions,
+        regions: List<PageRegion>,
+        rotatedFrames: List<Boolean>,
+        preQuantPngs: List<ByteArray>,
+    ) {
+        require(regions.size == rotatedFrames.size && regions.size == preQuantPngs.size) {
+            "Android transform trace frame metadata is incomplete for $caseId"
+        }
+        val source = BitmapFactory.decodeByteArray(sourceBytes, 0, sourceBytes.size)
+            ?: error("Android BitmapFactory could not decode transform trace source $caseId")
+        try {
+            val sourceRgba = bitmapRgba(source)
+            val sourceRgbaHash = sha256(sourceRgba)
+            val sourceRgbaName = "android-transform-${caseId}-source-rgba-v1.bin"
+            File(output, sourceRgbaName).writeBytes(sourceRgba)
+            val traces = regions.mapIndexed { frameIndex, region ->
+                val rotated = rotatedFrames[frameIndex]
+                val needsRotation = rotated && width < height
+                val viewWidth = if (needsRotation) height else width
+                val viewHeight = if (needsRotation) width else height
+                val regionWidth = region.right - region.left
+                val regionHeight = region.bottom - region.top
+                val scale = minOf(viewWidth.toFloat() / regionWidth, viewHeight.toFloat() / regionHeight)
+                val drawWidth = (regionWidth * scale).toInt().coerceIn(1, viewWidth)
+                val drawHeight = (regionHeight * scale).toInt().coerceIn(1, viewHeight)
+                val left = (viewWidth - drawWidth) / 2
+                val top = (viewHeight - drawHeight) / 2
+                val sourceRect = Rect(region.left, region.top, region.right, region.bottom)
+                val destinationRect = Rect(left, top, left + drawWidth, top + drawHeight)
+                val rendered = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                try {
+                    val canvas = Canvas(rendered)
+                    canvas.drawColor(Color.WHITE)
+                    if (needsRotation) {
+                        canvas.save()
+                        if (options.landscapeClockwise) {
+                            canvas.translate(width.toFloat(), 0f)
+                            canvas.rotate(90f)
+                        } else {
+                            canvas.translate(0f, height.toFloat())
+                            canvas.rotate(-90f)
+                        }
+                    }
+                    val canvasMatrix = Matrix(canvas.matrix)
+                    val sourceToDestination = Matrix().apply {
+                        setRectToRect(RectF(sourceRect), RectF(destinationRect), Matrix.ScaleToFit.FILL)
+                    }
+                    val composedMatrix = Matrix().apply { setConcat(canvasMatrix, sourceToDestination) }
+                    val inverseMatrix = Matrix()
+                    check(composedMatrix.invert(inverseMatrix)) {
+                        "Android transform matrix is not invertible for $caseId frame $frameIndex"
+                    }
+                    val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+                    canvas.drawBitmap(source, sourceRect, destinationRect, paint)
+                    if (needsRotation) canvas.restore()
+
+                    val rgba = bitmapRgba(rendered)
+                    val reference = BitmapFactory.decodeByteArray(
+                        preQuantPngs[frameIndex], 0, preQuantPngs[frameIndex].size,
+                    ) ?: error("Could not decode retained Android pre-quant frame $caseId/$frameIndex")
+                    val referenceRgba = try { bitmapRgba(reference) } finally { reference.recycle() }
+                    assertArrayEquals(
+                        "Test-only transform replay must reproduce AndroidPageSource before quantization: $caseId frame $frameIndex",
+                        referenceRgba,
+                        rgba,
+                    )
+
+                    val probes = org.json.JSONArray()
+                    val points = listOf(
+                        0 to 0, width / 4 to height / 4, width / 2 to height / 2,
+                        3 * width / 4 to height / 4, width - 1 to 0,
+                        0 to height - 1, width / 4 to 3 * height / 4,
+                        3 * width / 4 to 3 * height / 4, width - 1 to height - 1,
+                    ).distinct()
+                    for ((x, y) in points) {
+                        val at = (y * width + x) * 4
+                        val mappedCenter = floatArrayOf(x + 0.5f, y + 0.5f)
+                        inverseMatrix.mapPoints(mappedCenter)
+                        probes.put(JSONObject().put("x", x).put("y", y).put("rgba", org.json.JSONArray().apply {
+                            for (channel in 0..3) put(rgba[at + channel].toInt() and 0xff)
+                        }).put("mappedSourceCenter", org.json.JSONArray(mappedCenter.toList())))
+                    }
+                    val sourceCorners = floatArrayOf(
+                        region.left.toFloat(), region.top.toFloat(),
+                        region.right.toFloat(), region.top.toFloat(),
+                        region.right.toFloat(), region.bottom.toFloat(),
+                        region.left.toFloat(), region.bottom.toFloat(),
+                    )
+                    composedMatrix.mapPoints(sourceCorners)
+                    val canvasValues = FloatArray(9).also(canvasMatrix::getValues)
+                    val sourceToDestinationValues = FloatArray(9).also(sourceToDestination::getValues)
+                    val composedValues = FloatArray(9).also(composedMatrix::getValues)
+                    val rgbaName = "android-transform-${caseId}-frame-${frameIndex}-rgba-v1.bin"
+                    File(output, rgbaName).writeBytes(rgba)
+                    JSONObject()
+                        .put("format", "nooir-android-canvas-transform-trace-v1")
+                        .put("fixture", caseId)
+                        .put("frameIndex", frameIndex)
+                        .put("runtime", "Android API 35 Robolectric native graphics")
+                        .put("architecture", System.getProperty("os.arch"))
+                        .put("sourceRgbaSha256", sourceRgbaHash)
+                        .put("sourceRgbaFile", sourceRgbaName)
+                        .put("sourceSize", org.json.JSONArray(listOf(source.width, source.height)))
+                        .put("sourceRect", org.json.JSONArray(listOf(region.left, region.top, region.right, region.bottom)))
+                        .put("destinationRect", org.json.JSONArray(listOf(left, top, left + drawWidth, top + drawHeight)))
+                        .put("frameSize", org.json.JSONArray(listOf(width, height)))
+                        .put("virtualViewSize", org.json.JSONArray(listOf(viewWidth, viewHeight)))
+                        .put("fitScale", scale.toDouble())
+                        .put("drawSize", org.json.JSONArray(listOf(drawWidth, drawHeight)))
+                        .put("rotated", needsRotation)
+                        .put("rotationClockwise", options.landscapeClockwise)
+                        .put("canvasMatrix", org.json.JSONArray(canvasValues.toList()))
+                        .put("sourceToDestinationMatrix", org.json.JSONArray(sourceToDestinationValues.toList()))
+                        .put("composedMatrix", org.json.JSONArray(composedValues.toList()))
+                        .put("inverseMatrix", org.json.JSONArray(FloatArray(9).also(inverseMatrix::getValues).toList()))
+                        .put("composedSourceCorners", org.json.JSONArray(sourceCorners.toList()))
+                        .put("sampling", JSONObject()
+                            .put("paintFlags", paint.flags)
+                            .put("filterBitmap", paint.isFilterBitmap)
+                            .put("antiAlias", paint.isAntiAlias)
+                            .put("dither", paint.isDither)
+                            .put("sourceConfig", source.config?.name)
+                            .put("sourcePremultiplied", source.isPremultiplied))
+                        .put("preQuantPngSha256", sha256(preQuantPngs[frameIndex]))
+                        .put("preQuantRgbaSha256", sha256(rgba))
+                        .put("replayMatchesRetainedPreQuantFrame", true)
+                        .put("rgbaFile", rgbaName)
+                        .put("pixelProbes", probes)
+                        .toString(2).let { json ->
+                            File(output, "android-transform-${caseId}-frame-${frameIndex}-trace-v1.json")
+                                .writeText(json + "\n")
+                        }
+                } finally { rendered.recycle() }
+            }
+            File(output, "android-transform-${caseId}-trace-index-v1.json").writeText(
+                JSONObject().put("format", "nooir-android-canvas-transform-trace-index-v1")
+                    .put("fixture", caseId)
+                    .put("frames", org.json.JSONArray(traces.mapIndexed { index, _ ->
+                        "android-transform-${caseId}-frame-${index}-trace-v1.json"
+                    }))
+                    .toString(2) + "\n",
+            )
+        } finally { source.recycle() }
     }
 
     private fun androidGray(bitmap: Bitmap): ByteArray {

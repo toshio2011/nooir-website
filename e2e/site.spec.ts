@@ -313,8 +313,8 @@ test("homepage exposes all sections and a usable theme control", async ({ page }
   await expect(page.getByText("Coming soon", { exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Resources" }).click();
   await expect(page.getByText(/Official Folio Nooir resource catalog/i)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Catalog contract" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/README.md");
-  await expect(page.getByRole("link", { name: "Pinned review inventory" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/a8f0123ce6d9858a5cff071d604407d35c434b36/resources/catalogs/review/inventory.json");
+  await expect(page.getByRole("link", { name: "Catalog contract" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/resources/catalogs/README.md");
+  await expect(page.getByRole("link", { name: "Pinned review inventory" })).toHaveAttribute("href", "https://github.com/toshio2011/folio-nooir/blob/5fa605e48f6ddabed12b2c24d6c6ad4623293ae6/resources/catalogs/review/inventory.json");
   await expect(page.getByText(/Folio stable and RC catalogs are unpopulated/i)).toBeVisible();
   await expect(page.locator(".resource-pack")).toHaveCount(0);
   await expect(page.getByRole("status").filter({ hasText: "x3" })).toContainText("1 entry matches the x3 candidate hint.");
@@ -534,6 +534,46 @@ test("device workspace remembers local addresses and uses its synthetic adapter 
 
   await page.getByRole("button", { name: "Remove saved address" }).click();
   await expect(page.getByText("Saved readers will appear here.")).toBeVisible();
+});
+
+test("CrossPoint-compatible plugin executes a local action inside the isolated mobile host", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/#devices");
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const picker = page.getByLabel("Select local plugin files");
+  await picker.setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Local host: '+api.name;host.append(heading);api.registerAction('hello',async args=>({message:'hello from local plugin',value:args.value}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Fixture plugin","description":"Synthetic local fixture"}') },
+    { name: "note.txt", mimeType: "text/plain", buffer: Buffer.from("local fixture asset") },
+  ]);
+  const frame = page.frameLocator('iframe[title="Fixture plugin local plugin"]');
+  await expect(frame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
+  await page.getByRole("button", { name: "Run hello" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('"message":"hello from local plugin"');
+  await page.getByRole("button", { name: "Restart plugin" }).click();
+  await expect(frame.getByRole("heading", { name: "Local host: local-plugin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Run hello" })).toBeVisible();
+  await page.getByRole("button", { name: "Save in this browser" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  await picker.setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Updated host: '+api.name;host.append(heading);api.registerAction('hello',async()=>({message:'updated local plugin'}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Fixture plugin","description":"Updated local fixture"}') },
+  ]);
+  await expect(page.getByRole("button", { name: "Update saved plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Update saved plugin" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  await page.reload();
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const restoredFrame = page.frameLocator('iframe[title="Fixture plugin local plugin"]');
+  await expect(restoredFrame.getByRole("heading", { name: "Updated host: local-plugin" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Remove saved plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Remove saved plugin" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("removed from this browser");
+  expect(requests.some((url) => /192\.168\.|localhost:\d+/.test(url))).toBe(false);
+  await expect(page.getByText("No device connection", { exact: true })).toBeVisible();
 });
 
 test("defers local tools until approached and avoids loading PDF.js for image conversion", async ({ page }) => {
@@ -996,6 +1036,7 @@ test("matches Android Hub writer output across profile, format, order and settin
         canonical.fill(0, 296, 300);
         results.push({
           id: item.id, format, width: converted.details.width, height: converted.details.height,
+          directionCode: bytes[8]!,
           pageCount: converted.details.pageCount, outputPages, normalizedBookSha256: await digest(canonical),
           rowDetectionFallback, sourceFrames,
         });
@@ -1009,9 +1050,10 @@ test("matches Android Hub writer output across profile, format, order and settin
     expect(converted.format).toBe(item.format);
     expect(converted.width).toBe(item.width);
     expect(converted.height).toBe(item.height);
+    expect(converted.directionCode, `${item.id} serialized reading direction`).toBe(item.rightToLeft ? 1 : 0);
     expect(converted.pageCount).toBe(item.outputPages.length);
     expect(converted.outputPages).toEqual(item.outputPages);
-    expect(converted.normalizedBookSha256).toBe(item.normalizedBookSha256);
+    expect(converted.normalizedBookSha256, `${item.id} complete exported-book SHA-256`).toBe(item.normalizedBookSha256);
     expect(converted.rowDetectionFallback).toBe(item.rowDetectionFallback);
     expect(converted.sourceFrames).toEqual(item.sourceFrames);
   }
@@ -1228,7 +1270,7 @@ test("CBZ and EPUB row exports preserve the Hub oversized-panel page raster", as
   }
 });
 
-test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }) => {
+test("mobile row settings export Android-matched grid, inner-recovery and fallback pages", async ({ page }, testInfo) => {
   test.setTimeout(60_000);
   const matrix = JSON.parse(await readFile(new URL("../tests/fixtures/hub-android-writer-parity-matrix-v1.json", import.meta.url), "utf8")) as {
     cases: Array<{
@@ -1293,8 +1335,10 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
     expect(download.suggestedFilename()).toBe(`${golden.id}.xtch`);
     const path = await download.path();
     const book = new Uint8Array(await readFile(path!));
+    let androidBookForByteDiagnostic: Uint8Array | undefined;
     if (golden.id === "row-inner-recovery-x4-xtch") {
       const androidBook = new Uint8Array(await readFile(new URL("../tests/fixtures/hub-android-row-inner-recovery-x4-xtch-book-v1.bin", import.meta.url)));
+      androidBookForByteDiagnostic = androidBook;
       for (let pageIndex = 0; pageIndex < golden.outputPages.length; pageIndex++) {
         const actual = decodeXtchPageLevels(book, pageIndex).levels;
         const expected = decodeXtchPageLevels(androidBook, pageIndex).levels;
@@ -1447,6 +1491,34 @@ test("mobile row settings export Android-matched grid, inner-recovery and fallba
       const at = table + pageIndex * 16, offset = Number(view.getBigUint64(at, true)), length = view.getUint32(at + 8, true);
       return { index: pageIndex, width: view.getUint16(at + 12, true), height: view.getUint16(at + 14, true), sha256: createHash("sha256").update(book.subarray(offset, offset + length)).digest("hex") };
     });
+    if (androidBookForByteDiagnostic && pageHashes.some((page, index) => page.sha256 !== golden.outputPages[index]?.sha256)) {
+      const expectedView = new DataView(androidBookForByteDiagnostic.buffer, androidBookForByteDiagnostic.byteOffset, androidBookForByteDiagnostic.byteLength);
+      const expectedTable = Number(expectedView.getBigUint64(24, true));
+      const differences = pageHashes.map((page, index) => {
+        const actualAt = table + index * 16, actualOffset = Number(view.getBigUint64(actualAt, true)), actualLength = view.getUint32(actualAt + 8, true);
+        const expectedAt = expectedTable + index * 16, expectedOffset = Number(expectedView.getBigUint64(expectedAt, true)), expectedLength = expectedView.getUint32(expectedAt + 8, true);
+        const actualBytes = book.subarray(actualOffset, actualOffset + actualLength);
+        const expectedBytes = androidBookForByteDiagnostic!.subarray(expectedOffset, expectedOffset + expectedLength);
+        const first = [] as Array<{ offset: number; expected: number; actual: number }>;
+        let differingBytes = 0;
+        for (let offset = 0; offset < Math.max(actualBytes.length, expectedBytes.length); offset++) {
+          if (actualBytes[offset] !== expectedBytes[offset]) {
+            differingBytes++;
+            if (first.length < 16) first.push({ offset, expected: expectedBytes[offset] ?? -1, actual: actualBytes[offset] ?? -1 });
+          }
+        }
+        return { index, expectedLength, actualLength, differingBytes, first };
+      });
+      await testInfo.attach("website-vs-android-xtch-page-byte-differences.json", {
+        body: Buffer.from(JSON.stringify(differences, null, 2)), contentType: "application/json",
+      });
+      for (let index = 0; index < pageHashes.length; index++) {
+        const actualAt = table + index * 16, actualOffset = Number(view.getBigUint64(actualAt, true)), actualLength = view.getUint32(actualAt + 8, true);
+        const expectedAt = expectedTable + index * 16, expectedOffset = Number(expectedView.getBigUint64(expectedAt, true)), expectedLength = expectedView.getUint32(expectedAt + 8, true);
+        await testInfo.attach(`website-xtch-page-${index}.bin`, { body: Buffer.from(book.subarray(actualOffset, actualOffset + actualLength)), contentType: "application/octet-stream" });
+        await testInfo.attach(`android-xtch-page-${index}.bin`, { body: Buffer.from(androidBookForByteDiagnostic.subarray(expectedOffset, expectedOffset + expectedLength)), contentType: "application/octet-stream" });
+      }
+    }
     expect(pageHashes).toEqual(golden.outputPages);
     const canonical = book.slice(); canonical.fill(0, 296, 300);
     expect(createHash("sha256").update(canonical).digest("hex")).toBe(golden.normalizedBookSha256);

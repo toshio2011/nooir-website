@@ -11,7 +11,7 @@ const inventory = parseReviewInventory({
 describe("Website resource catalog presentation adapter", () => {
   it("normalizes Folio review metadata without enabling downloads", () => {
     const feed = reviewInventoryToWebsiteFeed(inventory);
-    expect(feed).toMatchObject({ status: "review-only", revision: "a8f0123ce6d9858a5cff071d604407d35c434b36", manualDownloadsEnabled: false });
+    expect(feed).toMatchObject({ status: "review-only", revision: "5fa605e48f6ddabed12b2c24d6c6ad4623293ae6", manualDownloadsEnabled: false });
     expect(entriesForWebsiteProfile(feed, "x4pro").map((entry) => entry.path)).toEqual(["languages/fr.yaml"]);
     expect(folioProfileForWebsiteDevice("x4classic")).toBe("x4-classic");
   });

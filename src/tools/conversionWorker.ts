@@ -12,6 +12,8 @@ import { compareHubNaturalPageNames, runHubDetectedPanelTrim } from "./hubPanel"
 import { recoverHubInnerPanels } from "./hubRecovery";
 import { clearJpegExifOrientationInPlace } from "./jpegOrientation";
 import { deviceProfiles, type DeviceId } from "../deviceCatalog";
+import { renderAndroidCanvasSubset } from "./androidCanvasRaster";
+import { decodeAndroidCompatiblePng } from "./androidPngDecode";
 
 type ConvertRequest = { id: string; action: "convert"; file: File; device: string; format: string; title: string; dither: boolean; renderAlgorithm: GrayMode; manga?: Partial<HubMangaOptions>; epubDirectionMode?: "AUTO" | "LTR" | "RTL"; compressionMode?: SmartCompressionMode; pdfTextReflow?: boolean };
 type InspectRequest = { id: string; action: "inspect"; file: File };
@@ -117,6 +119,14 @@ function releaseCanvas(canvas: OffscreenCanvas | undefined): void {
   canvas.height = 0;
 }
 
+function hasVerifiedBlinkCanvasSampling(): boolean {
+  const agent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  // Chromium/Blink is byte-identical to the Android API 35 Canvas reference
+  // for the traced textured X3 and transparent X4 inputs. iOS Chrome is WebKit
+  // and deliberately falls through to the software sampler below.
+  return /(?:Chrome|Chromium|Edg|OPR)\//.test(agent) && !/(?:iPhone|iPad|iPod)/.test(agent);
+}
+
 type ArchiveImageCandidate = { bytes: Uint8Array; imageType: "PNG" | "JPEG" };
 function rgbaRowReader(rgba: Uint8ClampedArray, width: number): (y: number, row: Uint32Array) => void {
   return (y, row) => {
@@ -207,10 +217,13 @@ async function chooseArchiveImage(
 }
 
 function drawFrame(
-  bitmap: ImageBitmap,
+  bitmap: ImageBitmap | undefined,
+  sourceWidth: number,
+  sourceHeight: number,
   size: { width: number; height: number },
   frame: HubOutputFrame,
   settings: RasterFrameOptions,
+  androidDecodedRgba?: Uint8ClampedArray,
 ): { canvas: OffscreenCanvas; context: OffscreenCanvasRenderingContext2D } {
   const needsRotation = frame.landscape && size.width < size.height;
   const viewWidth = needsRotation ? size.height : size.width;
@@ -231,21 +244,42 @@ function drawFrame(
   }
   try {
     context.fillStyle = "white"; context.fillRect(0, 0, size.width, size.height);
-    context.imageSmoothingEnabled = true;
-    context.imageSmoothingQuality = "low";
-    if (needsRotation) {
-      context.save();
-      if (settings.landscapeClockwise) {
-        context.translate(size.width, 0);
-        context.rotate(Math.PI / 2);
-      } else {
-        context.translate(0, size.height);
-        context.rotate(-Math.PI / 2);
+    const isSourceSubset = region.left !== 0 || region.top !== 0 || region.right !== sourceWidth || region.bottom !== sourceHeight;
+    const useReferenceSampler = androidDecodedRgba !== undefined || needsRotation || isSourceSubset || !hasVerifiedBlinkCanvasSampling();
+    if (useReferenceSampler) {
+      // Safari/WebKit and source-subset/rotated draws use the source-derived
+      // Android BitmapProc sampler; native drawImage differs at measured ties.
+      const cropLeft = androidDecodedRgba ? 0 : Math.max(0, Math.floor(region.left) - 1);
+      const cropTop = androidDecodedRgba ? 0 : Math.max(0, Math.floor(region.top) - 1);
+      const cropRight = androidDecodedRgba ? sourceWidth : Math.min(sourceWidth, Math.ceil(region.right) + 1);
+      const cropBottom = androidDecodedRgba ? sourceHeight : Math.min(sourceHeight, Math.ceil(region.bottom) + 1);
+      const cropWidth = cropRight - cropLeft, cropHeight = cropBottom - cropTop;
+      const renderFrom = (sourcePixels: Uint8ClampedArray) => {
+        const rotation = needsRotation ? (settings.landscapeClockwise ? "clockwise" : "counterclockwise") : "none";
+        const rgba = renderAndroidCanvasSubset(sourcePixels, cropWidth, cropHeight, size.width, size.height,
+          region, rotation, cropLeft, cropTop, sourceWidth, sourceHeight);
+        const output = new ImageData(size.width, size.height);
+        output.data.set(rgba);
+        context.putImageData(output, 0, 0);
+      };
+      if (androidDecodedRgba) renderFrom(androidDecodedRgba);
+      else {
+        if (!bitmap) throw new Error("Browser source bitmap is unavailable for the selected render path.");
+        const sourceCanvas = new OffscreenCanvas(cropWidth, cropHeight);
+        const sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
+        try {
+          if (!sourceContext) throw new Error("Deterministic source pixel buffer could not be created.");
+          sourceContext.drawImage(bitmap, cropLeft, cropTop, cropWidth, cropHeight, 0, 0, cropWidth, cropHeight);
+          renderFrom(sourceContext.getImageData(0, 0, cropWidth, cropHeight).data);
+        } finally { releaseCanvas(sourceCanvas); }
       }
+    } else {
+      if (!bitmap) throw new Error("Browser source bitmap is unavailable for the selected render path.");
+      context.imageSmoothingEnabled = true;
+      context.imageSmoothingQuality = "low";
+      context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
+        left, top, drawWidth, drawHeight);
     }
-    context.drawImage(bitmap, region.left, region.top, region.right - region.left, region.bottom - region.top,
-      left, top, drawWidth, drawHeight);
-    if (needsRotation) context.restore();
     return { canvas, context };
   } catch (error) {
     releaseCanvas(canvas);
@@ -268,13 +302,24 @@ async function* rasterFrames(
   // Android BitmapFactory keeps the stored pixel matrix. Browser engines can
   // still honor EXIF despite imageOrientation:"none", so neutralize only the
   // EXIF orientation value before decoding; compressed image data is unchanged.
-  const decodeBuffer = copyArrayBuffer(data);
-  clearJpegExifOrientationInPlace(new Uint8Array(decodeBuffer));
-  const bitmap = await createImageBitmap(new Blob([decodeBuffer]));
+  const decodedPng = decodeAndroidCompatiblePng(data);
+  const skipBitmapForDirectRgba = decodedPng !== null && options.panelMode === "OFF";
+  let bitmap: ImageBitmap | undefined;
+  if (!skipBitmapForDirectRgba) {
+    const browserInput = copyArrayBuffer(data);
+    if (!decodedPng) clearJpegExifOrientationInPlace(new Uint8Array(browserInput));
+    bitmap = await createImageBitmap(new Blob([browserInput]));
+  }
   try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
+    const sourceWidth = decodedPng?.width ?? bitmap?.width ?? 0;
+    const sourceHeight = decodedPng?.height ?? bitmap?.height ?? 0;
+    if (!sourceWidth || !sourceHeight || sourceWidth * sourceHeight > MAX_INPUT_IMAGE_PIXELS) throw new Error("Image exceeds the safe 16 megapixel decode limit.");
+    if (decodedPng && bitmap && (decodedPng.width !== bitmap.width || decodedPng.height !== bitmap.height)) throw new Error("PNG decoder dimensions disagree with the browser decoder.");
+    const androidDecodedRgba = decodedPng?.rgba;
     const needGray = options.panelMode !== "OFF" || options.cropWhiteMargins;
     const sourceGray = needGray ? (() => {
+      if (androidDecodedRgba) return grayWithWhiteAlpha(androidDecodedRgba);
+      if (!bitmap) throw new Error("Browser source bitmap is unavailable for panel analysis.");
       const sourceCanvas = new OffscreenCanvas(bitmap.width, bitmap.height), sourceContext = sourceCanvas.getContext("2d", { willReadFrequently: true });
       try {
         if (!sourceContext) throw new Error("Browser source canvas could not be created.");
@@ -282,9 +327,10 @@ async function* rasterFrames(
         return grayWithWhiteAlpha(sourceContext.getImageData(0, 0, bitmap.width, bitmap.height).data);
       } finally { releaseCanvas(sourceCanvas); }
     })() : new Uint8Array();
-    const thumbSize = hubThumbnailSize(bitmap.width, bitmap.height);
-    let thumbnailGray = sourceGray, thumbnailWidth = bitmap.width, thumbnailHeight = bitmap.height;
-    if (options.panelMode !== "OFF" && (thumbSize.width !== bitmap.width || thumbSize.height !== bitmap.height)) {
+    const thumbSize = hubThumbnailSize(sourceWidth, sourceHeight);
+    let thumbnailGray = sourceGray, thumbnailWidth = sourceWidth, thumbnailHeight = sourceHeight;
+    if (options.panelMode !== "OFF" && (thumbSize.width !== sourceWidth || thumbSize.height !== sourceHeight)) {
+      if (!bitmap) throw new Error("Panel analysis requires the browser source bitmap.");
       const thumbnailCanvas = new OffscreenCanvas(thumbSize.width, thumbSize.height), thumbContext = thumbnailCanvas.getContext("2d", { willReadFrequently: true });
       try {
         if (!thumbContext) throw new Error("Panel-analysis thumbnail could not be created.");
@@ -296,6 +342,7 @@ async function* rasterFrames(
     }
     let recoveryCanvas: OffscreenCanvas | undefined;
     const recoverInnerPanels = (row: { left: number; top: number; right: number; bottom: number }) => {
+      if (!bitmap) return null;
       const recovery = recoverHubInnerPanels(bitmap, row, options.rightToLeft, recoveryCanvas);
       if (!recovery) return null;
       recoveryCanvas = recovery.thumbnail.canvas;
@@ -303,7 +350,7 @@ async function* rasterFrames(
     };
     let frames: HubOutputFrame[];
     try {
-      frames = planHubOutputFrames(sourceGray, bitmap.width, bitmap.height,
+      frames = planHubOutputFrames(sourceGray, sourceWidth, sourceHeight,
         thumbnailGray, thumbnailWidth, thumbnailHeight, size.width, size.height, options, recoverInnerPanels);
     } finally {
       releaseCanvas(recoveryCanvas);
@@ -314,10 +361,10 @@ async function* rasterFrames(
       const frame = plannedFrame.trimMode === "none" ? plannedFrame : {
         ...plannedFrame,
         region: plannedFrame.trimMode === "detected-panel"
-          ? runHubDetectedPanelTrim(sourceGray, bitmap.width, bitmap.height, plannedFrame.region)
-          : trimHubLegacyPageMargins(sourceGray, bitmap.width, plannedFrame.region),
+          ? runHubDetectedPanelTrim(sourceGray, sourceWidth, sourceHeight, plannedFrame.region)
+          : trimHubLegacyPageMargins(sourceGray, sourceWidth, plannedFrame.region),
       };
-      const rendered = drawFrame(bitmap, size, frame, options);
+      const rendered = drawFrame(bitmap, sourceWidth, sourceHeight, size, frame, options, androidDecodedRgba);
       let rasterPage: RasterPage;
       try {
         const gray = grayFromRgba(rendered.context.getImageData(0, 0, rendered.canvas.width, rendered.canvas.height).data, options.contrast);
@@ -346,7 +393,7 @@ async function* rasterFrames(
         }
         let originalPreview: Uint8Array | undefined;
         if (includeOriginalPreview && frameIndex === 0) {
-          const original = drawFrame(bitmap, size, { region: { left: 0, top: 0, right: bitmap.width, bottom: bitmap.height }, landscape: false, overview: true, trimMode: "none" }, options);
+          const original = drawFrame(bitmap, sourceWidth, sourceHeight, size, { region: { left: 0, top: 0, right: sourceWidth, bottom: sourceHeight }, landscape: false, overview: true, trimMode: "none" }, options, androidDecodedRgba);
           try { originalPreview = new Uint8Array(await (await original.canvas.convertToBlob({ type: "image/png" })).arrayBuffer()); }
           finally { releaseCanvas(original.canvas); }
         }
@@ -354,7 +401,7 @@ async function* rasterFrames(
       } finally { releaseCanvas(rendered.canvas); }
       yield rasterPage;
     }
-  } finally { bitmap.close(); }
+  } finally { bitmap?.close(); }
 }
 async function openPdfStream(data: Uint8Array, size: { width: number; height: number }, id: string) {
   const { openPdfPageStream } = await import("./pdfProcessor");
