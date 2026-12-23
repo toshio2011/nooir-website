@@ -283,6 +283,7 @@ describe("authenticated loopback relay fixture", () => {
     await stopRelay(); await startRelay();
     const afterRestartToken = await pair();
     expect((await request("/plugins/actions/pending", undefined, afterRestartToken)).body).toEqual(pending.body);
+    expect((await request(permissionQuery, undefined, afterRestartToken)).body).toEqual(permission);
     const ackBody = { schema: "nooir.plugin-action-ack.v1", actionId: queued.actionId, deviceId: identity.deviceId, result: "completed", resultCode: "ok" };
     const ack = await request(`/plugins/actions/${queued.actionId}/ack`, ackBody, afterRestartToken);
     expect(ack.body).toEqual({ schema: "nooir.plugin-action-ack.v1", actionId: queued.actionId, state: "acknowledged" });
@@ -307,6 +308,7 @@ describe("authenticated loopback relay fixture", () => {
     expect((await request("/plugins/actions/pending", undefined, revocationToken)).status).toBe(401);
     const repairedToken = await pair();
     expect((await request("/plugins/actions/pending", undefined, repairedToken)).body.actions).toEqual([]);
+    expect((await request(permissionQuery, undefined, repairedToken)).body).toEqual({ ...permission, capabilities: [] });
     await expect(websiteClient().getPluginActionStatus(identity.deviceId, revoked.actionId)).resolves.toMatchObject({ state: "revoked" });
   });
 
@@ -320,6 +322,9 @@ describe("authenticated loopback relay fixture", () => {
     await stopRelay(); await startRelay();
     expect((await request("/file-grants", body, undefined, origin, "POST", `nooir_dev_user=${websiteToken}`)).status).toBe(403);
     expect((await request(`/plugins?deviceId=${identity.deviceId}`, undefined, undefined, origin, "GET", `nooir_dev_user=${websiteToken}`)).status).toBe(403);
+    const deviceToken = await pair();
+    expect((await request("/file-grants/pending", undefined, deviceToken)).body.grants).toEqual([]);
+    expect((await request("/plugins/actions/pending", undefined, deviceToken)).body.actions).toEqual([]);
   });
 });
 
