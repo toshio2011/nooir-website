@@ -1,6 +1,6 @@
 # Website 1.6.8 final candidate acceptance
 
-Candidate: Website PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`, head `ec03416cc249dc8b24b1f4fd8c4bb0218c7f7792`.
+Candidate: Website PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`, current head `dd56b343c857006944613e11f2fe40c6b7375987`. The tested implementation head is `ec03416cc249dc8b24b1f4fd8c4bb0218c7f7792`; `dd56b34` adds documentation only.
 
 ## Deployment and safety boundary
 
