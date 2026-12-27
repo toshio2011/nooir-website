@@ -81,7 +81,8 @@ class LoopbackSessionTransport implements SessionTransport {
 
   async requestPairingChallenge(): Promise<PairingChallenge> {
     const raw = await this.request("/api/v1/pair/challenges", { method: "POST", body: "{}" });
-    if (!exactRecord(raw, ["challengeId", "nonce", "expiresAt"]) || typeof raw.challengeId !== "string" || typeof raw.nonce !== "string" || !Number.isSafeInteger(raw.expiresAt)) {
+    if (!exactRecord(raw, ["challengeId", "nonce", "expiresAt"]) || typeof raw.challengeId !== "string" || !/^[A-Za-z0-9_-]{32}$/.test(raw.challengeId) ||
+        typeof raw.nonce !== "string" || !Number.isSafeInteger(raw.expiresAt)) {
       throw new Error("Loopback fixture returned an invalid pairing challenge.");
     }
     return { challengeId: raw.challengeId, nonce: raw.nonce, expiresAt: Number(raw.expiresAt) };

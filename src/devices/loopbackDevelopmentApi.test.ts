@@ -102,16 +102,29 @@ describe("approved loopback development device API", () => {
     const journalPath = join(directory, "sync-journal.json");
     const first = await startFixture(journalPath);
     const sentV1Bodies: Array<{ body: string; bearer: string }> = [];
+    const challengeIds: string[] = [];
     const baseFetch = trustedFetch(first.ready);
     const recordingFetch = ((input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input.toString());
       if (url.pathname === "/api/v1/sync/changes" && typeof init?.body === "string") {
         sentV1Bodies.push({ body: init.body, bearer: new Headers(init.headers).get("Authorization") ?? "" });
       }
-      return baseFetch(input, init);
+      return baseFetch(input, init).then(async (response) => {
+        if (url.pathname === "/api/v1/pair/challenges") {
+          const challenge = await response.clone().json() as { challengeId?: unknown };
+          if (typeof challenge.challengeId === "string") challengeIds.push(challenge.challengeId);
+        }
+        return response;
+      });
     }) as typeof fetch;
     const client = await makeClient(first.ready, journalPath, recordingFetch);
+    const malformedChallenge = await trustedFetch(first.ready)(new URL("/api/v1/pair/sessions", first.ready.url), { method: "POST",
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challengeId: "00000000-0000-0000-0000-000000000000", deviceId: first.ready.deviceId,
+        identity: first.ready.identity, keyId: first.ready.keyId, origin, signature: "synthetic-signature" }) });
+    expect(malformedChallenge.status).toBe(400);
     const paired = await client.pair();
+    expect(challengeIds).toHaveLength(1);
+    expect(challengeIds[0]).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(paired).toMatchObject({ kind: "paired", simulated: true, identity: { deviceId: first.ready.deviceId } });
     expect(client.state.kind === "paired" && client.state.capabilities.map((capability) => capability.name)).toContain("sync.push");
 

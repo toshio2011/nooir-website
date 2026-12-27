@@ -174,7 +174,9 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
           if (!record(body) || Object.keys(body).length !== 0) { send(400, { error: "invalid-pairing-challenge-request" }); return; }
           for (const [id, challenge] of challenges) if (Date.now() >= challenge.expiresAt || challenge.used) challenges.delete(id);
           if (challenges.size >= 128) { send(429, { error: "too-many-challenges" }); return; }
-          const challengeId = randomUUID();
+          // Firmware's pairing contract requires a 32-character URL-safe ID.
+          // 24 random bytes encode to exactly 32 unpadded base64url characters (192 bits).
+          const challengeId = randomBytes(24).toString("base64url");
           const nonce = randomBytes(32).toString("base64url");
           const expiresAt = Date.now() + CHALLENGE_MS;
           challenges.set(challengeId, { nonce, expiresAt, used: false });
@@ -184,7 +186,8 @@ export async function startDevelopmentFixture(options: { origin: string; port?: 
         if (request.method === "POST" && request.url === "/api/v1/pair/sessions") {
           const body = await readBody();
           if (!record(body) || Object.keys(body).sort().join(",") !== "challengeId,deviceId,identity,keyId,origin,signature" ||
-              !text(body.challengeId, 128) || body.deviceId !== deviceId || body.keyId !== keyId || body.origin !== expectedOrigin ||
+              typeof body.challengeId !== "string" || !/^[A-Za-z0-9_-]{32}$/.test(body.challengeId) ||
+              body.deviceId !== deviceId || body.keyId !== keyId || body.origin !== expectedOrigin ||
               !record(body.identity) || canonicalJson(body.identity) !== canonicalJson(identity) || !text(body.signature, 108)) {
             send(400, { error: "invalid-pairing-request" }); return;
           }
