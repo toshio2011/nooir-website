@@ -1,5 +1,5 @@
 /** Draft, transport-neutral Sync wire contract. No persistence or network writes are implemented. */
-import { canonicalJson } from "./canonicalJson";
+import { canonicalJson } from "./canonicalJson.ts";
 
 export const SYNC_SCHEMA = "nooir-sync/1" as const;
 export const MAX_SYNC_CHANGES = 100;

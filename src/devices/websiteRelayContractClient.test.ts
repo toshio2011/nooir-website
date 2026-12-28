@@ -52,6 +52,14 @@ describe("Website relay contract client (synthetic session fixtures)", () => {
     await expect(client.getPluginInventory(deviceId)).resolves.toMatchObject({ schema: "nooir.plugin-inventory.v1", entries: [{ catalogSha256: hash }] });
   });
 
+  it("rejects duplicate plugin identities in a device inventory", async () => {
+    const entry = { id: "reader-metadata", version: "1.2.0", catalogSha256: hash, declaredCapabilities: ["ReaderMetadataRead"] };
+    const client = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async () => response({
+      schema: "nooir.plugin-inventory.v1", entries: [entry, entry],
+    })) as typeof fetch });
+    await expect(client.getPluginInventory(deviceId)).rejects.toThrow(/duplicate Plugin Hub inventory IDs/);
+  });
+
   it("queues only digest-bound plugin actions and verifies the queued receipt", async () => {
     const request = { schema: "nooir.plugin-action.request.v1" as const, requestId: "b".repeat(32), deviceId, pluginId: "reader-metadata", version: "1.2.0", catalogSha256: hash, action: "enable" as const };
     const client = new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, fetcher: (async (_input, init) => {

@@ -12,6 +12,7 @@ import { type FileSort, type MockFileEntry } from "../devices/mockFileSystem";
 import { getDemoReaderApi, type MockReaderApi } from "../devices/mockReaderApi";
 import { MockBookshelf, MockJournal, MockReaderSettings, MockTransfers } from "../devices/MockCompanionPanels";
 import CrossPointPluginHost from "./CrossPointPluginHost";
+import PluginHubCompanion from "./PluginHubCompanion";
 import { SyncStagingPanel } from "./SyncStagingPanel";
 
 const noSubscribe = () => () => {};
@@ -274,6 +275,7 @@ export default function DeviceWorkspace() {
           </div>}
       </div>
       <CrossPointPluginHost />
+      <PluginHubCompanion />
     </div>
   );
 }

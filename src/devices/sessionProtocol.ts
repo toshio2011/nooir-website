@@ -106,16 +106,25 @@ export function parseDeviceSessionEnvelope(value: unknown): DeviceSessionEnvelop
 
 /** Draft client state machine. No token is persisted and no transport is supplied here. */
 export class DeviceSessionClient {
+  private readonly transport: SessionTransport;
+  private readonly proofVerifier: SessionProofVerifier;
+  private readonly expectedOrigin: string;
+  private readonly now: () => number;
   private current: SessionState = { kind: "unpaired" };
   private generation = 0;
   private readonly usedChallengeIds = new Set<string>();
 
   constructor(
-    private readonly transport: SessionTransport,
-    private readonly proofVerifier: SessionProofVerifier,
-    private readonly expectedOrigin: string,
-    private readonly now: () => number = Date.now,
-  ) {}
+    transport: SessionTransport,
+    proofVerifier: SessionProofVerifier,
+    expectedOrigin: string,
+    now: () => number = Date.now,
+  ) {
+    this.transport = transport;
+    this.proofVerifier = proofVerifier;
+    this.expectedOrigin = expectedOrigin;
+    this.now = now;
+  }
 
   get state(): SessionState { return this.current; }
 

@@ -6,7 +6,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { canonicalJson } from "./canonicalJson";
-import { createDevRelayMiddleware } from "./devRelayFixture";
+import { createDevRelayMiddleware, createOwnerRelayMiddleware } from "./devRelayFixture";
 import { SYNC_SCHEMA } from "./syncProtocol";
 import type { DeviceIdentity } from "./sessionProtocol";
 import { WebsiteRelayContractClient, type FileGrantRequest, type PluginAction, type PluginInventoryEntry } from "./websiteRelayContractClient";
@@ -27,13 +27,14 @@ let fixtureNow = Date.now();
 let dir = "", server: Server, port = 0, origin = "", ca = Buffer.alloc(0);
 let devicePrivateKey: KeyObject, devicePublicKey = "", storePath = "";
 
-function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST", cookie?: string) {
+function request(path: string, body?: unknown, token?: string, requestOrigin = origin, method = body === undefined ? "GET" : "POST", cookie?: string,
+  apiPrefix: "/api/dev/v1" | "/api/v1" = "/api/dev/v1", sendOrigin = true, jsonMediaType = "application/json") {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: any }>((resolve, reject) => {
     const payload = body === undefined ? undefined : Buffer.isBuffer(body) ? body : Buffer.from(JSON.stringify(body));
     const req = httpsRequest({
-      hostname: "127.0.0.1", servername: "localhost", port, path: `/api/dev/v1${path}`, method, ca,
-      headers: { host: `localhost:${port}`, origin: requestOrigin,
-        ...(payload ? { "content-type": Buffer.isBuffer(body) ? "application/octet-stream" : "application/json", "content-length": payload.length } : {}),
+      hostname: "127.0.0.1", servername: "localhost", port, path: `${apiPrefix}${path}`, method, ca,
+      headers: { host: `localhost:${port}`, ...(sendOrigin ? { origin: requestOrigin } : {}),
+        ...(payload ? { "content-type": Buffer.isBuffer(body) ? "application/octet-stream" : jsonMediaType, "content-length": payload.length } : {}),
         ...(Buffer.isBuffer(body) ? { "x-nooir-sha256": createHash("sha256").update(body).digest("hex") } : {}),
         ...(cookie ? { cookie } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}) },
@@ -53,34 +54,36 @@ function request(path: string, body?: unknown, token?: string, requestOrigin = o
   });
 }
 
-async function startRelay(beforePersist?: () => void) {
+async function startRelay(beforePersist?: () => void, ownerMode = false) {
   const reservation = createServer();
   await new Promise<void>((resolve, reject) => { reservation.once("error", reject); reservation.listen(0, "127.0.0.1", resolve); });
   port = (reservation.address() as { port: number }).port;
   await new Promise<void>((resolve) => reservation.close(() => resolve()));
   origin = `https://localhost:${port}`;
-  const middleware = createDevRelayMiddleware({
+  const relayOptions = {
     expectedOrigin: origin, storagePath: storePath,
     devices: { [identity.deviceId]: { identity, publicKeyPem: devicePublicKey, capabilities } },
     files: developmentFiles, uploadIds,
-    websiteSessions: { [websiteToken]: { userId: "synthetic-website-user", pairedDeviceIds: [identity.deviceId] } },
     pluginInventory: { [identity.deviceId]: [{ id: "reader-meta", version: "1.0.0", catalogSha256: pluginDigest,
       declaredCapabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"], installedState: "installed" }] },
     now: () => fixtureNow,
     ...(beforePersist ? { beforePersist } : {}),
-  });
+  };
+  const middleware = ownerMode ? createOwnerRelayMiddleware({ ...relayOptions, resolveWebsiteSession: (req) =>
+    req.headers.cookie === `nooir_owner_user=${websiteToken}` ? { userId: "synthetic-owner", pairedDeviceIds: [identity.deviceId] } : undefined }) :
+    createDevRelayMiddleware({ ...relayOptions, websiteSessions: { [websiteToken]: { userId: "synthetic-website-user", pairedDeviceIds: [identity.deviceId] } } });
   server = createServer({ key: await readFile(join(dir, "server-key.pem")), cert: await readFile(join(dir, "server-cert.pem")) }, (req, res) => { void middleware(req, res); });
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, "127.0.0.1", resolve); });
 }
 async function stopRelay() { await new Promise<void>((resolve) => server.close(() => resolve())); }
-async function pair() {
-  const challengeResponse = await request("/pair/challenges", {});
+async function pair(apiPrefix: "/api/dev/v1" | "/api/v1" = "/api/dev/v1") {
+  const challengeResponse = await request("/pair/challenges", {}, undefined, origin, "POST", undefined, apiPrefix);
   expect(challengeResponse.status).toBe(200);
   const challenge = challengeResponse.body;
   const keyId = createHash("sha256").update(Buffer.from(devicePublicKey.replace(/-----[^-]+-----|\s/g, ""), "base64")).digest("hex");
   const proof = canonicalJson({ schema: "nooir-pairing-proof/1", challengeId: challenge.challengeId, nonce: challenge.nonce, origin, identity, keyId });
   const signature = sign("sha256", Buffer.from(proof), devicePrivateKey).toString("base64url");
-  const session = await request("/pair/sessions", { challengeId: challenge.challengeId, deviceId: identity.deviceId, origin, identity, keyId, signature });
+  const session = await request("/pair/sessions", { challengeId: challenge.challengeId, deviceId: identity.deviceId, origin, identity, keyId, signature }, undefined, origin, "POST", undefined, apiPrefix);
   expect(session.status).toBe(201);
   expect(session.body.schema).toBe("nooir-device-session/1");
   return String(session.headers.authorization).replace(/^Bearer /, "");
@@ -88,18 +91,17 @@ async function pair() {
 function syncRequest(requestId: string, baseRevision: string | null, entityId = "book-1:note-1") {
   return { schema: SYNC_SCHEMA, clientId: "browser-fixture", deviceId: identity.deviceId, requestId, cursor: null, changes: [{ changeId: `change-${requestId}`, kind: "annotation", entityId, baseRevision, changedAt: "2026-12-15T00:00:00.000Z", payload: { text: "synthetic note" } }] };
 }
-function websiteClient(cookie = `nooir_dev_user=${websiteToken}`) {
+function websiteClient(cookie = `nooir_dev_user=${websiteToken}`, apiPrefix: "/api/dev/v1" | "/api/v1" = "/api/dev/v1") {
   const fetcher = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : input.toString());
-    const prefix = "/api/dev/v1";
-    if (url.origin !== origin || !url.pathname.startsWith(prefix)) throw new Error("Fixture website client escaped the local API origin.");
-    const requestPath = `${url.pathname.slice(prefix.length)}${url.search}`;
+    if (url.origin !== origin || !url.pathname.startsWith(apiPrefix)) throw new Error("Fixture website client escaped the local API origin.");
+    const requestPath = `${url.pathname.slice(apiPrefix.length)}${url.search}`;
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-    const result = await request(requestPath, body, undefined, origin, init?.method ?? "GET", cookie);
+    const result = await request(requestPath, body, undefined, origin, init?.method ?? "GET", cookie, apiPrefix);
     return new Response(result.status === 204 ? null : JSON.stringify(result.body), { status: result.status,
       headers: result.status === 204 ? {} : { "content-type": "application/json" } });
   }) as typeof fetch;
-  return new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, apiPrefix: "/api/dev/v1", fetcher });
+  return new WebsiteRelayContractClient({ baseUrl: origin, enabled: true, apiPrefix, fetcher });
 }
 
 beforeAll(async () => {
@@ -127,7 +129,7 @@ describe("authenticated loopback relay fixture", () => {
 
   it("persists revisions and idempotency receipts across restart and reports conflicts without overwriting", async () => {
     const token = await pair(), first = syncRequest("request-1", null);
-    const accepted = await request("/sync/changes", first, token);
+    const accepted = await request("/sync/changes", first, token, origin, "POST", undefined, "/api/dev/v1", true, "application/vnd.nooir.sync.v1+json");
     expect(accepted.body.acceptedChangeIds).toEqual(["change-request-1"]);
     const replay = await request("/sync/changes", first, token);
     expect(replay.headers["x-nooir-replayed"]).toBe("true"); expect(replay.body).toEqual(accepted.body);
@@ -257,6 +259,7 @@ describe("authenticated loopback relay fixture", () => {
     const permission = { schema: "nooir.plugin-permission.v1" as const, deviceId: identity.deviceId, pluginId: entry.id, version: entry.version,
       catalogSha256: entry.catalogSha256, capabilities: ["ReaderMetadataRead", "ReaderProgressEventsV1"] as ("ReaderMetadataRead" | "ReaderProgressEventsV1")[] };
     await expect(client.setPluginPermissions(permission, entry)).resolves.toEqual(permission);
+    await expect(client.getPluginPermissions(identity.deviceId, entry)).resolves.toEqual(permission);
     const permissionQuery = `/plugins/permissions?pluginId=${encodeURIComponent(entry.id)}&version=${encodeURIComponent(entry.version)}&catalogSha256=${entry.catalogSha256}`;
     const devicePermission = await request(permissionQuery, undefined, deviceToken);
     expect(devicePermission).toMatchObject({ status: 200, body: permission });
@@ -325,6 +328,33 @@ describe("authenticated loopback relay fixture", () => {
     const deviceToken = await pair();
     expect((await request("/file-grants/pending", undefined, deviceToken)).body.grants).toEqual([]);
     expect((await request("/plugins/actions/pending", undefined, deviceToken)).body.actions).toEqual([]);
+  });
+
+  it("serves the owner-configured /api/v1 plugin workflow with host-authenticated sessions", async () => {
+    await stopRelay(); await startRelay(undefined, true);
+    const cookie = `nooir_owner_user=${websiteToken}`;
+    const client = websiteClient(cookie, "/api/v1");
+    const inventory = await client.getPluginInventory(identity.deviceId);
+    expect((await request(`/plugins?deviceId=${identity.deviceId}`, undefined, undefined, origin, "GET", cookie, "/api/v1", false)).status).toBe(200);
+    const entry = inventory.entries[0]!;
+    expect(entry).toMatchObject({ id: "reader-meta", version: "1.0.0", catalogSha256: pluginDigest });
+    await expect(client.getPluginPermissions(identity.deviceId, entry)).resolves.toMatchObject({ capabilities: [] });
+    const permission = { schema: "nooir.plugin-permission.v1" as const, deviceId: identity.deviceId, pluginId: entry.id,
+      version: entry.version, catalogSha256: entry.catalogSha256, capabilities: ["ReaderProgressEventsV1"] as const };
+    expect((await request(`/plugins/permissions?deviceId=${identity.deviceId}&pluginId=${entry.id}&version=${entry.version}&catalogSha256=${entry.catalogSha256}`, undefined,
+      undefined, origin, "GET", "", "/api/v1")).status).toBe(403);
+    await expect(client.setPluginPermissions({ ...permission, capabilities: [...permission.capabilities] }, entry)).resolves.toMatchObject(permission);
+    await expect(client.getPluginPermissions(identity.deviceId, entry)).resolves.toMatchObject(permission);
+    const action = await client.queuePluginAction({ schema: "nooir.plugin-action.request.v1", requestId: "b".repeat(32), deviceId: identity.deviceId,
+      pluginId: entry.id, version: entry.version, catalogSha256: entry.catalogSha256, action: "enable" }, entry);
+    const deviceToken = await pair("/api/v1");
+    const pending = await request("/plugins/actions/pending", undefined, deviceToken, origin, "GET", undefined, "/api/v1", false);
+    expect(pending.body.actions[0]).toMatchObject({ actionId: action.actionId, requestId: action.requestId, pluginId: entry.id, action: "enable" });
+    const ack = await request(`/plugins/actions/${action.actionId}/ack`, { schema: "nooir.plugin-action-ack.v1", actionId: action.actionId,
+      deviceId: identity.deviceId, result: "completed", resultCode: "ok" }, deviceToken, origin, "POST", undefined, "/api/v1");
+    expect(ack.body.state).toBe("acknowledged");
+    await expect(client.getPluginActionStatus(identity.deviceId, action.actionId)).resolves.toMatchObject({ state: "acknowledged", result: "completed" });
+    expect((await request(`/plugins?deviceId=${identity.deviceId}`, undefined, undefined, origin, "GET", "", "/api/v1")).status).toBe(403);
   });
 });
 

@@ -1,37 +1,38 @@
 # Website 1.6.8 final candidate acceptance
 
-Candidate: Website PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`, current head `dd56b343c857006944613e11f2fe40c6b7375987`. The tested implementation head is `ec03416cc249dc8b24b1f4fd8c4bb0218c7f7792`; `dd56b34` adds documentation only.
+Candidate: PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`. The last published checkpoint is `de52e0ab221572a4cb01b5e82ce97e11e31040fc`; the authenticated owner-host and Plugin Hub UI changes currently under validation are unpublished.
 
-## Deployment and safety boundary
+## Implementation and activation status
 
-The relay is an optional local development fixture, launched with `npm run dev:relay`. It binds only to loopback HTTPS, uses a temporary development CA and synthetic identity, and persists fixture state privately under the user profile. It does not connect physical readers or provide firmware operations. See [Local relay deployment and owner provisioning](LOCAL_RELAY_DEPLOYMENT.md) for state handling and the owner provisioning checklist.
+- **Implemented in this worktree:** optional same-origin HTTPS owner relay host, `/api/v1` configuration path, server-side Website-session adapter, bounded owner device registry, durable state, authenticated Plugin Hub companion UI, Website permission read/write, firmware action polling/ack, and a mobile-friendly fail-closed state when the owner relay is not provisioned. The synthetic relay remains separately opt-in and loopback-only.
+- **Not activated:** the owner service has not been started against real credentials, devices, signed inventory or production TLS. No public deployment or trust activation occurred.
+- **Owner inputs still required:** accepted Website session/CSRF and pairing authority, live P-256 reader registry and per-model capabilities, canonical signed Plugin Hub inventory verification/trust anchor, private HTTPS origin and certificate, and a storage/retention operator. See [deployment instructions](LOCAL_RELAY_DEPLOYMENT.md).
+- **Physical acceptance still required:** device pairing/revocation, file grants/receipts/retries, Plugin Hub actions, restart recovery, Android/iPhone local-network access, and firmware runtime policy on each supported hardware revision. Fixture tests are not physical acceptance.
 
-Production `/api/v1` routes remain disabled. Activation requires owner-provisioned same-origin HTTPS session and CSRF protection, trusted paired device identity/capabilities, private durable storage, the canonical signed Plugin Hub inventory, and firmware plus physical acceptance. Manual download and transfer through the reader's own UI remain the fallback. Do not expose the local fixture to a LAN or public host.
+## Existing browser and conversion evidence
 
-## Validation evidence
+- Android API 35 x86_64 and ARM64 references passed on [run 51234942164](https://github.com/toshio2011/nooir-website/actions/runs/51234942164).
+- Mobile WebKit passed on [run 51234942028](https://github.com/toshio2011/nooir-website/actions/runs/51234942028); its mobile row conversion, offline PWA, plugin/resource and Android candidate checks passed.
+- The exact published implementation at `efb0092` had relay/client tests **14/14**, TypeScript and production build passing. The current work adds an owner `/api/v1` flow and Website-session permission read, so that old evidence does not validate these changes.
+- Previously accepted Chromium conversion and row evidence remains **6/6**. No conversion implementation was changed in this owner-relay work.
 
-- Exact-head Android API 35 raster references passed on x86_64 and ARM64: [run 51234942164](https://github.com/toshio2011/nooir-website/actions/runs/51234942164).
-- Exact-head WebKit mobile run passed: [run 51234942028](https://github.com/toshio2011/nooir-website/actions/runs/51234942028). Mobile row conversion, offline PWA, plugin/resource workflows and Android candidate checks passed.
-- The focused relay/client suite passed 14/14; `npx tsc -b` and `npm run build` passed on the source integration checkpoint `efb0092`. The subsequent `ec03416` change only records evidence in documentation.
-- Previously accepted Chromium conversion and row evidence remains 6/6; no conversion source changed in the permission-read integration.
+## Known conversion limitations and WebKit skips
 
-## Known limitations and WebKit skips
+The cited WebKit run retained two skips, both still acceptance limitations:
 
-The WebKit run has two intentional skips; they remain release acceptance gaps:
+1. Canvas JPEG encoded-byte equality is runtime-specific; WebKit covers decode and smart-mode selection while the byte-exact encoder assertion is Chromium-only.
+2. X4 Pro alternate-rendering export combinations still require Android reference acceptance.
 
-1. Canvas JPEG encoded-byte equality is runtime-specific. WebKit exercises decoding and smart-mode selection, while the byte-exact encoder assertion is Chromium-only.
-2. X4 Pro alternate-rendering export parity is not accepted. The skipped style/format combinations still require Android reference acceptance.
-
-No physical reader was connected. These browser and fixture results do not prove live pairing, transfer, plugin permission synchronization or firmware interoperability. Signed provider activation and production transport remain gated.
+Do not claim universal raster equality outside the accepted Android profile/reference matrix. The unrelated recovery X3 XTC overview normalized book-hash mismatch remains tracked separately; its page hashes matched, and it must not be “fixed” by changing raster output without writer evidence.
 
 ## Physical interoperability checklist
 
-Before production activation, record device model and hardware revision, firmware revision and identity, accepted capability set, and test operator/date for each device:
+For each model/revision and firmware build, record identity, approved capabilities, operator/date and actual browser/device:
 
-- Verify trusted pairing, device identity/capabilities, account ownership, expiry and device/account revocation.
-- Verify permission selection and read-back for the exact plugin ID, version and signed catalog digest; confirm empty/revoked consent denies actions.
-- Exercise file grant negotiation, upload digest/size verification, receipt acknowledgement, exact replay, changed-body conflict, expiry, disconnect/retry and process restart recovery.
-- Exercise signed Plugin Hub inventory and digest-bound action receipt/ack against firmware policy; unknown, stale, mismatched or disabled permissions must fail closed.
-- Confirm manual handoff remains usable when relay or trust is unavailable. Do not test firmware writes, recovery or remote installation without their separate approved device-specific plan.
+- Pair from a fresh one-use challenge; verify origin-bound proof, exact identity, capability scopes, expiry and revocation.
+- Verify signed inventory provenance, device-compatible filtering, exact plugin/version/catalog digest, permission read-back, queued action identity tuple, firmware ack and fail-closed behavior when policy is disabled.
+- Exercise file grant exact-size/digest checks, receipt acknowledgement, identical retry, changed-body conflict, expiry, network interruption and process restart.
+- Validate same-origin HTTPS and private-network access in Android Chromium and physical iPhone Safari, including certificate trust, local-network permission and background interruption.
+- Confirm built-in reader Web UI/manual download/share works when the owner relay or trust is unavailable. Do not perform firmware writes/recovery without their separate model-specific approval.
 
-Track software tests, simulator integration and physical acceptance separately. The current Website candidate satisfies the first two only for its synthetic development fixture; physical interoperability is pending firmware integration and owner acceptance.
+Release integration readiness requires current exact-head browser/build evidence and owner review. Software implementation, fixture integration, simulator acceptance and physical acceptance must remain separate statuses.

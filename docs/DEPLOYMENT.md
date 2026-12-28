@@ -6,7 +6,7 @@ The production bundle is static and GitHub Pages compatible:
 VITE_BASE_PATH=/nooir-website/ npm run build
 ~~~
 
-Publish dist/ only after the site and release-delivery decisions are approved. This repository has no auto-deploy workflow, release-asset mirror, custom host, backend, or secret requirement enabled.
+Publish dist/ only after the site and release-delivery decisions are approved. The Website has no auto-deploy workflow or release-asset mirror. An optional owner-operated same-origin HTTPS relay host is now available, but no account provider, signed Plugin Hub trust provider, production secrets, or active deployment is configured; see [relay deployment](LOCAL_RELAY_DEPLOYMENT.md).
 
 The current cloud environment has no configured HTTP preview portal. To offer a private in-chat preview, start Vite on 0.0.0.0:5173 and add that exact HTTP port as an environment preview portal, then apply it to this chat. Do not treat a local shell URL as a user-accessible preview link. The preview should remain private; GitHub Pages deployment is a separate public action.
 

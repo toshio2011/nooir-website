@@ -3,9 +3,9 @@ import { promises as fs, readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin, ViteDevServer } from "vite";
-import { canonicalJson } from "./canonicalJson";
-import { parseDeviceSessionEnvelope, DEVICE_SESSION_SCHEMA, type DeviceCapabilityGrant, type DeviceIdentity } from "./sessionProtocol";
-import { parseSyncRequest, SYNC_SCHEMA, MAX_SYNC_BATCH_BYTES, type SyncRequest, type SyncResponse } from "./syncProtocol";
+import { canonicalJson } from "./canonicalJson.ts";
+import { parseDeviceSessionEnvelope, DEVICE_SESSION_SCHEMA, type DeviceCapabilityGrant, type DeviceIdentity } from "./sessionProtocol.ts";
+import { parseSyncRequest, SYNC_SCHEMA, MAX_SYNC_BATCH_BYTES, type SyncRequest, type SyncResponse } from "./syncProtocol.ts";
 
 const MAX_BODY = MAX_SYNC_BATCH_BYTES;
 const MAX_FILE_BYTES = 128 * 1024;
@@ -29,7 +29,7 @@ const API = "/api/dev/v1";
 
 type DeviceFixture = { identity: DeviceIdentity; publicKeyPem: string; capabilities: readonly DeviceCapabilityGrant[] };
 type StoredFile = { name: string; bytes: number; sha256: string; base64: string };
-type WebsiteSessionFixture = { userId: string; pairedDeviceIds: readonly string[] };
+export type WebsiteSessionFixture = { userId: string; pairedDeviceIds: readonly string[] };
 type FileGrantOperation = "download_to_device" | "upload_from_device";
 type StoredGrant = {
   grantId: string; requestId: string; requestDigest: string; ownerUserId: string; deviceId: string; fileId: string;
@@ -70,8 +70,11 @@ export type DevRelayOptions = {
   uploadIds?: ReadonlySet<string>;
   /** Explicit synthetic Website accounts for relay fixture tests; absent in ordinary sessions. */
   websiteSessions?: Readonly<Record<string, WebsiteSessionFixture>>;
-  /** Pinned synthetic signed-inventory rows used by development-only Plugin Hub routes. */
+  /** Production adapter: must verify the Website's real, unexpired same-origin session. */
+  resolveWebsiteSession?: (req: IncomingMessage) => WebsiteSessionFixture | undefined | Promise<WebsiteSessionFixture | undefined>;
+  /** Preverified inventory projections only. The relay does not verify signed catalog bytes; owner setup must use Folio Nooir's accepted verifier/trust anchor. */
   pluginInventory?: Readonly<Record<string, readonly PluginFixture[]>>;
+  apiPrefix?: "/api/dev/v1" | "/api/v1";
 };
 
 type Challenge = { nonce: string; expiresAt: number };
@@ -107,7 +110,16 @@ const validPluginId = (value: unknown): value is string => typeof value === "str
 const validCapability = (value: unknown): value is string => value === "ReaderMetadataRead" || value === "ReaderProgressEventsV1";
 const exactKeys = (value: unknown, expected: readonly string[]): value is Record<string, unknown> => plainRecord(value) &&
   Object.keys(value).sort().join(",") === [...expected].sort().join(",");
-function websiteSessionFor(req: IncomingMessage, options: DevRelayOptions): { token: string; session: WebsiteSessionFixture } | undefined {
+async function websiteSessionFor(req: IncomingMessage, options: DevRelayOptions): Promise<{ token: string; session: WebsiteSessionFixture } | undefined> {
+  if (options.resolveWebsiteSession) {
+    let session: WebsiteSessionFixture | undefined;
+    try { session = await options.resolveWebsiteSession(req); }
+    catch { throw Object.assign(new Error("Website session authority is unavailable."), { status: 503 }); }
+    if (!session || typeof session.userId !== "string" || session.userId.length < 1 || session.userId.length > 64 || /[\u0000-\u001f\u007f]/.test(session.userId) ||
+        !Array.isArray(session.pairedDeviceIds) || session.pairedDeviceIds.length > 64 || session.pairedDeviceIds.some((deviceId) => !validDeviceId(deviceId)) ||
+        new Set(session.pairedDeviceIds).size !== session.pairedDeviceIds.length) return undefined;
+    return { token: "host-verified", session };
+  }
   const cookie = req.headers.cookie;
   if (typeof cookie !== "string" || cookie.length > 4096) return undefined;
   const matches = cookie.split(";").map((part) => part.trim()).filter((part) => part.startsWith("nooir_dev_user="));
@@ -228,6 +240,7 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
   const challenges = new Map<string, Challenge>();
   const sessions = new Map<string, Session>();
   const now = options.now ?? Date.now;
+  const apiPrefix = options.apiPrefix ?? API;
   let queue: Promise<void> = Promise.resolve();
 
   const readStore = async (): Promise<RelayStore> => {
@@ -265,7 +278,7 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
   };
 
   const siteUserForDevice = async (req: IncomingMessage, deviceId: unknown) => {
-    const website = websiteSessionFor(req, options);
+    const website = await websiteSessionFor(req, options);
     if (!website || !validDeviceId(deviceId) || !website.session.pairedDeviceIds.includes(deviceId)) return undefined;
     if ((await readStore()).revokedWebsiteUsers.includes(website.session.userId)) return undefined;
     return { userId: website.session.userId, deviceId };
@@ -274,7 +287,10 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
     const entry = options.pluginInventory?.[deviceId]?.find((item) => item.id === pluginId &&
       (version === undefined || item.version === version) && (catalogSha256 === undefined || item.catalogSha256 === catalogSha256));
     return entry && validPluginId(entry.id) && validVersion(entry.version) && validSha256(entry.catalogSha256) &&
-      Array.isArray(entry.declaredCapabilities) && entry.declaredCapabilities.every(validCapability) ? entry : undefined;
+      Array.isArray(entry.declaredCapabilities) && entry.declaredCapabilities.every(validCapability) &&
+      new Set(entry.declaredCapabilities).size === entry.declaredCapabilities.length &&
+      (entry.installedState === undefined || (typeof entry.installedState === "string" && entry.installedState.length <= 32 && !/[\u0000-\u001f\u007f]/.test(entry.installedState)))
+      ? entry : undefined;
   };
   const grantEnvelope = (grant: StoredGrant) => ({ schema: "nooir.file-grant.v1", grantId: grant.grantId, deviceId: grant.deviceId,
     fileId: grant.fileId, operation: grant.operation, path: grant.path, filename: grant.filename, overwrite: grant.overwrite,
@@ -285,17 +301,22 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
 
   return async (req: IncomingMessage, res: ServerResponse, next?: (error?: unknown) => void) => {
     const url = new URL(req.url ?? "/", "https://localhost");
-    if (!url.pathname.startsWith(API)) { next?.(); return; }
+    if (url.pathname !== apiPrefix && !url.pathname.startsWith(`${apiPrefix}/`)) { next?.(); return; }
     const origin = req.headers.origin;
-    if (origin !== options.expectedOrigin || req.headers.host !== new URL(options.expectedOrigin).host) { json(res, 403, { error: "origin-denied" }); return; }
-    res.setHeader("vary", "Origin"); res.setHeader("access-control-allow-origin", options.expectedOrigin);
+    if ((origin !== options.expectedOrigin && !(origin === undefined && req.method === "GET")) || req.headers.host !== new URL(options.expectedOrigin).host) {
+      json(res, 403, { error: "origin-denied" }); return;
+    }
+    res.setHeader("vary", "Origin");
+    if (origin === options.expectedOrigin) res.setHeader("access-control-allow-origin", options.expectedOrigin);
     res.setHeader("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS");
     res.setHeader("access-control-allow-headers", "authorization, content-type, x-nooir-sha256");
     if (req.method === "OPTIONS") { res.statusCode = 204; res.end(); return; }
-    if (req.method === "POST" && !/^application\/json(?:;|$)/i.test(String(req.headers["content-type"] ?? ""))) { json(res, 415, { error: "json-required" }); return; }
+    if (req.method === "POST" && !/^application\/(?:json|vnd\.nooir\.(?:sync\.v1|file-grant\.v1|plugin-actions\.v1)\+json)(?:;|$)/i.test(String(req.headers["content-type"] ?? ""))) {
+      json(res, 415, { error: "json-required" }); return;
+    }
 
     try {
-      const path = url.pathname.slice(API.length);
+      const path = url.pathname.slice(apiPrefix.length);
       if (req.method === "POST" && path === "/pair/challenges") {
         const input = await readBody(req);
         if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 0) { json(res, 400, { error: "challenge-request-invalid" }); return; }
@@ -333,7 +354,7 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
         json(res, 201, envelope); return;
       }
       if (req.method === "POST" && path === "/website/session/revoke") {
-        const website = websiteSessionFor(req, options);
+        const website = await websiteSessionFor(req, options);
         if (!website) { json(res, 401, { error: "website-session-required" }); return; }
         const raw = await readBody(req, MAX_ACK_JSON);
         if (!exactKeys(raw, ["schema"]) || raw.schema !== "nooir.website-session-revoke.v1") {
@@ -413,6 +434,28 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
         json(res, 200, { schema: "nooir.plugin-inventory.v1", deviceId: site.deviceId,
           entries: entries.map((entry) => ({ id: entry.id, version: entry.version, catalogSha256: entry.catalogSha256,
             declaredCapabilities: [...entry.declaredCapabilities], installedState: entry.installedState ?? "unknown" })) }); return;
+      }
+      if (req.method === "GET" && path === "/plugins/permissions" && url.searchParams.has("deviceId")) {
+        const expectedQuery = ["deviceId", "pluginId", "version", "catalogSha256"];
+        if ([...url.searchParams.keys()].some((key) => !expectedQuery.includes(key)) ||
+            expectedQuery.some((key) => url.searchParams.getAll(key).length !== 1)) {
+          json(res, 400, { error: "plugin-permission-query-invalid" }); return;
+        }
+        const deviceId = url.searchParams.get("deviceId"), pluginId = url.searchParams.get("pluginId");
+        const version = url.searchParams.get("version"), catalogSha256 = url.searchParams.get("catalogSha256");
+        if (!validDeviceId(deviceId) || !validPluginId(pluginId) || !validVersion(version) || !validSha256(catalogSha256)) {
+          json(res, 400, { error: "plugin-permission-query-invalid" }); return;
+        }
+        const site = await siteUserForDevice(req, deviceId);
+        if (!site) { json(res, 403, { error: "website-session-or-pairing-required" }); return; }
+        const entry = pluginEntry(site.deviceId, pluginId, version, catalogSha256);
+        if (!entry) { json(res, 409, { error: "plugin-inventory-digest-mismatch" }); return; }
+        const store = await readStore();
+        const stored = store.pluginPermissions[recordKey(site.deviceId, pluginId)];
+        const owned = stored?.ownerUserId === site.userId && stored.version === version && stored.catalogSha256 === catalogSha256;
+        const capabilities = owned ? stored.capabilities.filter((capability) => entry.declaredCapabilities.includes(capability)) : [];
+        json(res, 200, { schema: "nooir.plugin-permission.v1", deviceId: site.deviceId, pluginId, version, catalogSha256, capabilities },
+          "application/vnd.nooir.plugin-permission.v1+json"); return;
       }
       if (req.method === "PUT" && path === "/plugins/permissions") {
         if (!/^application\/json(?:;|$)/i.test(String(req.headers["content-type"] ?? ""))) { json(res, 415, { error: "json-required" }); return; }
@@ -747,6 +790,48 @@ export function createDevRelayMiddleware(options: DevRelayOptions) {
       json(res, status, { error: message });
     }
   };
+}
+
+export type OwnerRelayOptions = Omit<DevRelayOptions, "apiPrefix" | "websiteSessions"> & {
+  resolveWebsiteSession: NonNullable<DevRelayOptions["resolveWebsiteSession"]>;
+  pluginInventory: NonNullable<DevRelayOptions["pluginInventory"]>;
+};
+
+/** Same-origin /api/v1 relay adapter. The caller supplies real session and verified inventory providers. */
+export function createOwnerRelayMiddleware(options: OwnerRelayOptions) {
+  const origin = new URL(options.expectedOrigin);
+  if (origin.protocol !== "https:" || origin.origin !== options.expectedOrigin || origin.username || origin.password || origin.pathname !== "/" ||
+      origin.search || origin.hash || !options.storagePath || !Object.keys(options.devices).length ||
+      typeof options.resolveWebsiteSession !== "function" || !options.pluginInventory) {
+    throw new Error("Owner relay requires an exact HTTPS origin, durable storage, enrolled device keys, a Website session verifier, and verified Plugin Hub inventory.");
+  }
+  for (const [deviceId, device] of Object.entries(options.devices)) {
+    if (!validDeviceId(deviceId) || !exactKeys(device.identity, ["deviceId", "family", "model", "boardRevision", "firmwareVersion", "buildId"]) ||
+        device.identity.deviceId !== deviceId || Object.entries(device.identity).some(([field, value]) =>
+          field !== "deviceId" && (typeof value !== "string" || value.length < 1 || value.length > 96 || /[\u0000-\u001f\u007f]/.test(value))) ||
+        typeof device.publicKeyPem !== "string" ||
+        !Array.isArray(device.capabilities) || device.capabilities.length > 16 ||
+        device.capabilities.some((capability) => !plainRecord(capability) || typeof capability.name !== "string" ||
+          !/^[a-z][a-z0-9.]{1,31}$/.test(capability.name) || capability.version !== 1) ||
+        new Set(device.capabilities.map((capability) => capability.name)).size !== device.capabilities.length) {
+      throw new Error("Owner relay device registry contains an invalid identity, key or capability set.");
+    }
+    try {
+      const key = createPublicKey(device.publicKeyPem);
+      if (key.asymmetricKeyType !== "ec" || key.asymmetricKeyDetails?.namedCurve !== "prime256v1") throw new Error("unsupported device key");
+    } catch { throw new Error("Owner relay device registry must contain valid P-256 public keys."); }
+  }
+  for (const [deviceId, entries] of Object.entries(options.pluginInventory)) {
+    if (!validDeviceId(deviceId) || !options.devices[deviceId] || !Array.isArray(entries) || entries.length > 8 || entries.some((entry: PluginFixture) =>
+      !validPluginId(entry.id) || !validVersion(entry.version) || !validSha256(entry.catalogSha256) || !Array.isArray(entry.declaredCapabilities) ||
+      entry.declaredCapabilities.length > 16 || entry.declaredCapabilities.some((capability) => !validCapability(capability)) ||
+      new Set(entry.declaredCapabilities).size !== entry.declaredCapabilities.length ||
+      (entry.installedState !== undefined && (typeof entry.installedState !== "string" || entry.installedState.length > 32 || /[\u0000-\u001f\u007f]/.test(entry.installedState)))) ||
+        new Set(entries.map((entry: PluginFixture) => entry.id)).size !== entries.length) {
+      throw new Error("Owner relay requires a verified, bounded Plugin Hub inventory projection for each configured device.");
+    }
+  }
+  return createDevRelayMiddleware({ ...options, apiPrefix: "/api/v1" });
 }
 
 /** Opt-in Vite dev server only. Never added to the production build. */

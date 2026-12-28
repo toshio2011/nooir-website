@@ -82,6 +82,16 @@ export type PluginAction = {
   action: "install" | "update" | "remove" | "enable" | "disable";
 };
 
+export type PluginCapability = "ReaderMetadataRead" | "ReaderProgressEventsV1";
+export type PluginPermission = {
+  schema: "nooir.plugin-permission.v1";
+  deviceId: string;
+  pluginId: string;
+  version: string;
+  catalogSha256: string;
+  capabilities: PluginCapability[];
+};
+
 export type QueuedPluginAction = {
   schema: "nooir.plugin-action.v1";
   actionId: string;
@@ -109,7 +119,6 @@ export type PluginActionStatus = {
   resultCode?: string;
 };
 
-export type PluginCapability = "ReaderMetadataRead" | "ReaderProgressEventsV1";
 export type PluginPermissionRequest = {
   schema: "nooir.plugin-permission.v1";
   deviceId: string;
@@ -148,6 +157,7 @@ function parseInventory(value: unknown, deviceId: string): PluginInventory {
     }
     return entry as PluginInventoryEntry;
   });
+  if (new Set(entries.map((entry) => entry.id)).size !== entries.length) throw new Error("Relay returned duplicate Plugin Hub inventory IDs.");
   return { ...value, entries } as PluginInventory;
 }
 
@@ -259,6 +269,22 @@ export class WebsiteRelayContractClient {
     if (new TextEncoder().encode(body).byteLength > MAX_REQUEST_BYTES) throw new Error("Plugin permission request exceeds the Sync v1 JSON bound.");
     await this.sendNoReceipt(`${this.apiPrefix}/plugins/permissions`, { method: "PUT", body });
     return request;
+  }
+
+  async getPluginPermissions(deviceId: string, entry: PluginInventoryEntry): Promise<PluginPermission> {
+    if (!/^[A-Za-z0-9._:-]{1,32}$/.test(deviceId) || !/^[A-Za-z0-9_-]{1,24}$/.test(entry.id) || !utf8Text(entry.version, 20) ||
+        !/^[a-f0-9]{64}$/.test(entry.catalogSha256)) throw new Error("Plugin permission identity is invalid.");
+    const query = new URLSearchParams({ deviceId, pluginId: entry.id, version: entry.version, catalogSha256: entry.catalogSha256 });
+    const value = await this.request(`${this.apiPrefix}/plugins/permissions?${query}`);
+    if (!exact(value, ["schema", "deviceId", "pluginId", "version", "catalogSha256", "capabilities"]) ||
+        value.schema !== "nooir.plugin-permission.v1" || value.deviceId !== deviceId || value.pluginId !== entry.id ||
+        value.version !== entry.version || value.catalogSha256 !== entry.catalogSha256 || !Array.isArray(value.capabilities) ||
+        value.capabilities.length > 2 || value.capabilities.some((capability) => !["ReaderMetadataRead", "ReaderProgressEventsV1"].includes(String(capability))) ||
+        new Set(value.capabilities).size !== value.capabilities.length || !entry.declaredCapabilities ||
+        value.capabilities.some((capability) => !entry.declaredCapabilities!.includes(String(capability)))) {
+      throw new Error("Relay returned a malformed, undeclared or mismatched Plugin Hub permission grant.");
+    }
+    return value as PluginPermission;
   }
 
   async getPluginActionStatus(deviceId: string, actionId: string): Promise<PluginActionStatus> {

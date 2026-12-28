@@ -479,6 +479,8 @@ test("device workspace remembers local addresses and uses its synthetic adapter 
   await page.goto("/#devices");
   await page.locator("#devices").scrollIntoViewIfNeeded();
   await expect(page.getByText("Reader connections", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plugin Hub" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Load signed inventory" })).toBeDisabled();
 
   await page.getByLabel("Reader name").fill("Desk reader");
   await page.getByLabel("Reader IP address or local hostname").fill("http://192.168.4.1/");
