@@ -1,10 +1,10 @@
 # Website 1.6.8 final candidate acceptance
 
-Candidate: PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`. The last published checkpoint is `de52e0ab221572a4cb01b5e82ce97e11e31040fc`; the authenticated owner-host and Plugin Hub UI changes currently under validation are unpublished.
+Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `codex/nooir-local-companion-relay-fixture-20261215`, published checkpoint `7152a504da972ba143c5411bb7bbc7d1c29d6f9e`.
 
 ## Implementation and activation status
 
-- **Implemented in this worktree:** optional same-origin HTTPS owner relay host, `/api/v1` configuration path, server-side Website-session adapter, bounded owner device registry, durable state, authenticated Plugin Hub companion UI, Website permission read/write, firmware action polling/ack, and a mobile-friendly fail-closed state when the owner relay is not provisioned. The synthetic relay remains separately opt-in and loopback-only.
+- **Implemented in source:** optional same-origin HTTPS owner relay host, `/api/v1` configuration path, server-side Website-session adapter, bounded owner device registry, durable state, authenticated Plugin Hub companion UI, Website permission read/write, firmware action polling/ack, and a mobile-friendly fail-closed state when the owner relay is not provisioned. The synthetic relay remains separately opt-in and loopback-only.
 - **Not activated:** the owner service has not been started against real credentials, devices, signed inventory or production TLS. No public deployment or trust activation occurred.
 - **Owner inputs still required:** accepted Website session/CSRF and pairing authority, live P-256 reader registry and per-model capabilities, canonical signed Plugin Hub inventory verification/trust anchor, private HTTPS origin and certificate, and a storage/retention operator. See [deployment instructions](LOCAL_RELAY_DEPLOYMENT.md).
 - **Physical acceptance still required:** device pairing/revocation, file grants/receipts/retries, Plugin Hub actions, restart recovery, Android/iPhone local-network access, and firmware runtime policy on each supported hardware revision. Fixture tests are not physical acceptance.
@@ -14,6 +14,8 @@ Candidate: PR #4, branch `codex/nooir-local-companion-relay-fixture-20261215`. T
 - Android API 35 x86_64 and ARM64 references passed on [run 51234942164](https://github.com/toshio2011/nooir-website/actions/runs/51234942164).
 - Mobile WebKit passed on [run 51234942028](https://github.com/toshio2011/nooir-website/actions/runs/51234942028); its mobile row conversion, offline PWA, plugin/resource and Android candidate checks passed.
 - The exact published implementation at `efb0092` had relay/client tests **14/14**, TypeScript and production build passing. The current work adds an owner `/api/v1` flow and Website-session permission read, so that old evidence does not validate these changes.
+- On checkpoint `7152a50`, relay/client tests passed **16/16**, the owner-enabled production build passed, the narrow mobile Device Workspace E2E passed **1/1**, and a synthetic HTTPS process smoke test returned Website root **200** and unauthenticated Plugin Hub **403**. These are software/fixture results, not device acceptance.
+- Exact-head WebKit run [52235808068](https://github.com/toshio2011/nooir-website/actions/runs/52235808068) is in progress; Android API 35 ARM64 run [52235808099](https://github.com/toshio2011/nooir-website/actions/runs/52235808099) is queued. Prior accepted evidence remains recorded above.
 - Previously accepted Chromium conversion and row evidence remains **6/6**. No conversion implementation was changed in this owner-relay work.
 
 ## Known conversion limitations and WebKit skips
