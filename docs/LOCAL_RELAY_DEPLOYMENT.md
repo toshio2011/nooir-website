@@ -59,6 +59,8 @@ OWNER-PROVISIONED-P256-KEY
 
 The configuration module can import owner-controlled adapters. Keep all secrets and keys outside the repository. The module, TLS key and persistent state must be readable only by the relay account. The TLS certificate must be current, match its key, cover `expectedOrigin`, and be trusted by every browser/device that opens the local Website origin.
 
+The Plugin Hub projection is loaded when the relay starts. After the canonical signed inventory changes, verify and update the projection, then restart the service; firmware still checks the exact catalog digest and its runtime policy before accepting an action.
+
 ## Build and start
 
 Use Node.js 24 LTS and the checked-in npm lockfile. Build the Website with the companion controls included, then start the same-origin HTTPS host. Replace the private paths and origin with owner-provisioned values:
