@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { WebsiteRelayContractClient, type PluginInventoryEntry, type PluginPermission } from "../devices/websiteRelayContractClient";
+import { OwnerRelayBrowserSessionClient, type OwnerRelayBrowserSession } from "../devices/ownerRelayBrowserSession";
 
 const ownerEnabled = import.meta.env.VITE_NOOIR_OWNER_RELAY === "1";
 const capabilities = ["ReaderMetadataRead", "ReaderProgressEventsV1"] as const;
@@ -18,8 +19,21 @@ export default function PluginHubCompanion() {
   const [actionId, setActionId] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [session, setSession] = useState<OwnerRelayBrowserSession | null>(null);
+  const [username, setUsername] = useState("");
+  const [secret, setSecret] = useState("");
+  const [sessionChecked, setSessionChecked] = useState(!ownerEnabled);
+  const sessionClient = useMemo(() => ownerEnabled ? new OwnerRelayBrowserSessionClient(window.location.origin) : null, []);
   const selected = entries.find((entry) => entry.id === selectedId);
   const selectedClient = useMemo(() => client, [client]);
+
+  useEffect(() => {
+    if (!sessionClient) return;
+    let active = true;
+    void sessionClient.current().then((current) => { if (active) { setSession(current); setDeviceId(current.pairedDeviceIds[0] ?? ""); } })
+      .catch(() => { if (active) setSession(null); }).finally(() => { if (active) setSessionChecked(true); });
+    return () => { active = false; };
+  }, [sessionClient]);
 
   useEffect(() => {
     let active = true;
@@ -42,6 +56,30 @@ export default function PluginHubCompanion() {
       setClient(null); setEntries([]); setSelectedId(""); setPermission(null);
       setStatus(error instanceof Error ? error.message : "Could not load the paired device's Plugin Hub inventory.");
     } finally { setBusy(false); }
+  }
+
+  async function login(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!sessionClient) return;
+    setBusy(true); setStatus("Signing in to the private Website relay…");
+    try {
+      const current = await sessionClient.login(username.trim(), secret);
+      setSession(current); setDeviceId(current.pairedDeviceIds[0] ?? ""); setSecret("");
+      setStatus(current.pairedDeviceIds.length ? "Signed in. Choose a paired reader to continue." : "Signed in, but this session has no paired readers.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Owner login failed."); }
+    finally { setBusy(false); }
+  }
+
+  async function logout() {
+    if (!sessionClient) return;
+    setBusy(true);
+    try {
+      const relayClient = new WebsiteRelayContractClient({ baseUrl: window.location.origin, enabled: true });
+      await relayClient.revokeWebsiteSession();
+      await sessionClient.logout();
+      setSession(null); setClient(null); setEntries([]); setSelectedId(""); setPermission(null); setActionId(""); setDeviceId("");
+      setStatus("Website session revoked; queued file grants and Plugin Hub actions were canceled.");
+    } catch (error) { setStatus(error instanceof Error ? error.message : "Session revocation failed; the session remains active until expiry."); }
+    finally { setBusy(false); }
   }
 
   async function savePermissions(next: string[]) {
@@ -82,13 +120,25 @@ export default function PluginHubCompanion() {
 
   return <section className="plugin-hub-companion" aria-labelledby="plugin-hub-companion-title">
     <div className="device-directory-heading"><div><p className="eyebrow">AUTHENTICATED COMPANION</p><h3 id="plugin-hub-companion-title">Plugin Hub</h3></div>
-      <span className="pill pill-muted">{ownerEnabled ? "Owner mode enabled" : "Not activated"}</span></div>
-    <p className="quiet">This uses the same-origin Website session and the paired reader's scoped Plugin Hub route. The reader verifies its signed catalog and executes actions locally. It does not expose plugin code execution in this browser.</p>
-    {!ownerEnabled && <p className="device-security-note" role="note"><strong>Owner provisioning is required.</strong> This site build has no authenticated relay configuration. Use the reader's own Plugins page or manual handoff until the same-origin HTTPS host, session authority and signed inventory provider are provisioned.</p>}
+      <span className="pill pill-muted">{!ownerEnabled ? "Not activated" : session ? "Signed in" : "Owner sign-in required"}</span></div>
+    <p className="quiet">This uses a Secure same-origin Website session and the paired reader's scoped Plugin Hub route. The reader verifies its signed catalog and executes actions locally. It does not expose plugin code execution in this browser.</p>
+    {!ownerEnabled && <p className="device-security-note" role="note"><strong>Owner provisioning is required.</strong> This site build has no authenticated relay configuration. Use the reader's own Plugins page or manual handoff until the private HTTPS relay is provisioned.</p>}
+    {ownerEnabled && sessionChecked && !session && <form className="plugin-hub-device-form" onSubmit={(event) => void login(event)}>
+      <label><span className="field-label">Owner username</span><input autoComplete="username" value={username} onChange={(event) => setUsername(event.target.value)} maxLength={64} required disabled={busy} /></label>
+      <label><span className="field-label">Owner relay login secret</span><input type="password" autoComplete="current-password" value={secret} onChange={(event) => setSecret(event.target.value)} maxLength={64} required disabled={busy} /></label>
+      <button className="button button-primary" type="submit" disabled={busy}>{busy ? "Signing in…" : "Sign in to private relay"}</button>
+    </form>}
+    {ownerEnabled && !sessionChecked && <p className="device-feedback" role="status">Checking the private Website session…</p>}
+    {session && <div className="plugin-hub-device-form">
+      <label><span className="field-label">Paired reader</span><select value={deviceId} onChange={(event) => { setDeviceId(event.target.value); setClient(null); setEntries([]); setSelectedId(""); setPermission(null); setActionId(""); }} disabled={busy || client !== null || !session.pairedDeviceIds.length}>
+        {session.pairedDeviceIds.map((id) => <option key={id} value={id}>{id}</option>)}
+      </select></label>
+      <button className="button button-secondary" type="button" disabled={busy} onClick={() => void logout()}>Revoke Website session</button>
+    </div>}
+    {ownerEnabled && session && session.pairedDeviceIds.length === 0 && <p className="device-security-note" role="note">No paired devices are authorized for this Website owner session.</p>}
     <form className="plugin-hub-device-form" onSubmit={(event) => void loadInventory(event)}>
-      <label><span className="field-label">Paired reader device ID</span><input value={deviceId} onChange={(event) => setDeviceId(event.target.value)} maxLength={32}
-        pattern="[A-Za-z0-9._:-]{1,32}" autoCapitalize="none" autoCorrect="off" spellCheck={false} required disabled={!ownerEnabled || busy || client !== null} /></label>
-      {!client && <button className="button button-primary" type="submit" disabled={!ownerEnabled || busy}>{busy ? "Working…" : "Load signed inventory"}</button>}
+      {session && !client && <button className="button button-primary" type="submit" disabled={!ownerEnabled || busy || !deviceId}>{busy ? "Working…" : "Load signed inventory"}</button>}
+      {!ownerEnabled && <button className="button button-primary" type="button" disabled>Load signed inventory</button>}
       {client && <button className="button button-secondary" type="button" disabled={busy} onClick={() => {
         setClient(null); setEntries([]); setSelectedId(""); setPermission(null); setActionId(""); setStatus("Select another owner-paired reader.");
       }}>Select another reader</button>}

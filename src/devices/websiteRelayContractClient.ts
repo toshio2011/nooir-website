@@ -233,6 +233,10 @@ export class WebsiteRelayContractClient {
     return parseGrant(await this.request(`${this.apiPrefix}/file-grants`, { method: "POST", body }), request, deviceId);
   }
 
+  async revokeWebsiteSession(): Promise<void> {
+    await this.sendNoReceipt(`${this.apiPrefix}/website/session/revoke`, { method: "POST", body: canonicalJson({ schema: "nooir.website-session-revoke.v1" }) });
+  }
+
   async getPluginInventory(deviceId: string): Promise<PluginInventory> {
     if (!text(deviceId, 128)) throw new Error("Plugin inventory device ID is invalid.");
     const query = new URLSearchParams({ deviceId });

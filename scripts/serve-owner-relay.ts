@@ -5,13 +5,18 @@ import { isIP } from "node:net";
 import { dirname, extname, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createOwnerRelayMiddleware, type OwnerRelayOptions } from "../src/devices/devRelayFixture.ts";
+import { OwnerRelaySessionAuthority, type OwnerRelayAuthConfig } from "../src/devices/ownerRelaySessionAuthority.ts";
+import { createOwnerRelaySessionRoutes } from "../src/devices/ownerRelaySessionRoutes.ts";
+import { loadSignedPluginInventory, type SignedPluginInventorySource } from "../src/devices/signedPluginInventoryProvider.ts";
 
-type OwnerConfig = OwnerRelayOptions & {
+type OwnerConfig = Omit<OwnerRelayOptions, "resolveWebsiteSession" | "pluginInventory"> & {
   listenHost: string;
   listenPort: number;
   tlsCertificatePath: string;
   tlsPrivateKeyPath: string;
   distributionDirectory: string;
+  ownerSession: OwnerRelayAuthConfig;
+  pluginInventorySource: Omit<SignedPluginInventorySource, "ledgerPath">;
 };
 const fail = (message: string): never => { throw new Error(`Owner relay: ${message}`); };
 if (process.env.NOOIR_ENABLE_OWNER_RELAY !== "1") fail("set NOOIR_ENABLE_OWNER_RELAY=1 only after owner provisioning and acceptance.");
@@ -26,8 +31,8 @@ const loaded = await import(pathToFileURL(configPath).href) as { default?: Owner
 const config = loaded.default;
 if (!config || !config.expectedOrigin || !config.listenHost || !Number.isInteger(config.listenPort) || config.listenPort < 1 || config.listenPort > 65535 ||
     !config.tlsCertificatePath || !config.tlsPrivateKeyPath || !config.distributionDirectory || !config.storagePath ||
-    typeof config.resolveWebsiteSession !== "function" || !config.pluginInventory || !config.devices || !Object.keys(config.devices).length) {
-  fail("configuration is missing HTTPS, Website files, durable storage, device registry, verified inventory, or Website session verifier.");
+    !config.ownerSession || !config.pluginInventorySource || !config.devices || !Object.keys(config.devices).length) {
+  fail("configuration is missing HTTPS, Website files, durable storage, device registry values, local session values, or signed Plugin Hub source values.");
 }
 const origin = new URL(config.expectedOrigin);
 if (origin.protocol !== "https:" || origin.origin !== config.expectedOrigin || origin.username || origin.password || origin.pathname !== "/" || origin.search || origin.hash) {
@@ -76,13 +81,28 @@ const dist = await realpath(resolve(config.distributionDirectory));
 const indexPath = resolve(dist, "index.html");
 const [distInfo, indexInfo] = await Promise.all([stat(dist), lstat(indexPath)]);
 if (!distInfo.isDirectory() || !indexInfo.isFile() || indexInfo.isSymbolicLink()) fail("distributionDirectory must contain a completed Website build with a regular index.html.");
-const relay = createOwnerRelayMiddleware({ ...config, storagePath });
+const authority = new OwnerRelaySessionAuthority(config.ownerSession);
+if (config.ownerSession.pairedDeviceIds.some((deviceId) => !config.devices[deviceId])) {
+  fail("ownerSession.pairedDeviceIds must refer only to enrolled device registry entries.");
+}
+for (const [pairedId, mapping] of Object.entries(config.pluginInventorySource.compatibility)) {
+  if (!config.devices[pairedId] || !mapping || typeof mapping.deviceId !== "string" || typeof mapping.firmwareId !== "string") {
+    fail("Plugin Hub compatibility entries must bind enrolled Website device IDs to explicit firmware deviceId and firmwareId values.");
+  }
+}
+let verifiedInventory: Awaited<ReturnType<typeof loadSignedPluginInventory>>;
+try {
+  verifiedInventory = await loadSignedPluginInventory({ ...config.pluginInventorySource, ledgerPath: `${storagePath}.plugin-inventory-ledger.json` });
+} catch (error) { fail(error instanceof Error ? `signed Plugin Hub inventory unavailable: ${error.message}` : "signed Plugin Hub inventory unavailable."); }
+const pluginInventory = Object.fromEntries(Object.keys(config.devices).map((deviceId) => [deviceId, verifiedInventory.entriesByCompatibility[deviceId] ?? []]));
+const relay = createOwnerRelayMiddleware({ ...config, storagePath, resolveWebsiteSession: (req) => authority.resolve(req), pluginInventory });
+const sessionRoutes = createOwnerRelaySessionRoutes(authority, config.expectedOrigin);
 const contentTypes: Record<string, string> = { ".css": "text/css; charset=utf-8", ".html": "text/html; charset=utf-8", ".ico": "image/x-icon", ".jpeg": "image/jpeg",
   ".jpg": "image/jpeg", ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".png": "image/png", ".svg": "image/svg+xml",
   ".webmanifest": "application/manifest+json", ".webp": "image/webp", ".woff2": "font/woff2" };
 
 const server = createServer({ cert: certPem, key: keyPem, minVersion: "TLSv1.2" }, (req, res) => {
-  void relay(req, res, async () => {
+  void sessionRoutes(req, res, () => { void relay(req, res, async () => {
     try {
       if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405, { Allow: "GET, HEAD" }).end(); return; }
       const url = new URL(req.url ?? "/", config.expectedOrigin);
@@ -105,7 +125,7 @@ const server = createServer({ cert: certPem, key: keyPem, minVersion: "TLSv1.2" 
         "Cache-Control": noCache ? "no-cache, no-store, must-revalidate" : "public, max-age=31536000, immutable", "X-Content-Type-Options": "nosniff" });
       if (req.method === "HEAD") res.end(); else res.end(body);
     } catch { if (!res.headersSent) res.writeHead(404, { "Cache-Control": "no-store" }); res.end(); }
-  });
+  }); });
 });
 server.listen(config.listenPort, config.listenHost, () => {
   const fingerprint = createHash("sha256").update(certSpki).digest("hex");

@@ -6,13 +6,13 @@ This document distinguishes the deployable relay service from owner provisioning
 
 `npm run serve:owner-relay` serves the built Website and its authenticated `/api/v1` relay routes from one HTTPS origin. It uses the existing relay implementation and Node's HTTPS server; it adds no web framework, paid service, or Windows Hub dependency. The browser sends Website-session requests only to its own origin. The relay keeps device bearer sessions in memory, stores Sync state and transfer/plugin receipts durably, and checks the paired-device registry before Website operations. A device must prove its configured P-256 identity against a one-use, 32-character URL-safe challenge. Device grants are limited to the configured capabilities and expire after 15 minutes. The Website's Plugin Hub companion can read compatible inventory, manage declared permissions, queue digest-bound actions, and refresh receipts; plugin code runs on the reader under its own firmware policy.
 
-The service intentionally fails closed unless `NOOIR_ENABLE_OWNER_RELAY=1` and a private owner configuration module are supplied. The local synthetic relay remains separate: `npm run dev:relay` binds loopback only and cannot be used for live-reader acceptance.
+The service intentionally fails closed unless `NOOIR_ENABLE_OWNER_RELAY=1` and a private owner configuration module are supplied. Session, CSRF/origin checks, signed inventory verification, compatibility projection and inventory-ledger persistence are Website code; the config contains values only. The local synthetic relay remains separate: `npm run dev:relay` binds loopback only and cannot be used for live-reader acceptance.
 
 ## Owner provisioning required before use
 
-The repository does not contain the Website's production account provider, canonical Plugin Hub signature verifier/trust anchor, a live reader enrollment registry, or an approved physical-device trust bundle. The owner must supply these integrations; synthetic values or unsigned inventory must never be used to activate `/api/v1`.
+The Website implements a private single-owner session authority and the Folio Plugin Hub signature verifier. The owner supplies approved values and a private reader registry; synthetic values or unsigned inventory must never be used to activate `/api/v1`.
 
-Prepare one owner-only JavaScript module (POSIX mode `0600`) with a default export matching this shape. The comments identify the inputs that must come from accepted owner systems; do not copy placeholder values into a real deployment.
+Prepare one owner-only JavaScript module (POSIX mode `0600`) with a default export matching this values-only shape. Do not add owner-written callbacks or adapters; do not copy placeholders into a real deployment.
 
 ```js
 export default {
@@ -23,8 +23,14 @@ export default {
   tlsPrivateKeyPath: "/owner/private/key.pem",
   distributionDirectory: "/owner/nooir-website/dist",
   storagePath: "/owner/private/nooir-relay/state.json",
+  ownerSession: {
+    username: "owner-chosen-name",
+    loginSecretSha256: "64-hex-sha256-from-create-owner-login-secret",
+    pairedDeviceIds: ["accepted-paired-device-id"],
+    sessionLifetimeMs: 28800000
+  },
   devices: {
-    // Populate only after the model-specific identity/key and capability plan is accepted.
+    // Identity, key and approved capability values come from the accepted pairing registry.
     "device-id-from-pairing": {
       identity: {
         deviceId: "device-id-from-pairing",
@@ -46,20 +52,27 @@ OWNER-PROVISIONED-P256-KEY
       ]
     }
   },
-  // Must use the owner's real same-origin Secure/HttpOnly session authority,
-  // reject expired/revoked sessions, and return only currently paired device IDs.
-  async resolveWebsiteSession(request) {
-    return ownerSessionAdapter.resolve(request);
-  },
-  // Must verify the canonical Folio Nooir signed inventory with the accepted
-  // trust anchor before projecting the listed fields. Never load an unsigned file.
-  pluginInventory: await ownerPluginProvider.getVerifiedDeviceProjection()
+  pluginInventorySource: {
+    payloadUrl: "https://catalog-owner-approved.example/<40-character-commit>/inventory.json",
+    envelopeUrl: "https://catalog-owner-approved.example/<40-character-commit>/signature.json",
+    allowedOrigins: ["https://catalog-owner-approved.example"],
+    channel: "stable",
+    trustAnchor: {
+      keyId: "sha256-of-exact-spki-der-64-hex",
+      spkiDerBase64: "owner-approved-p256-spki-der-base64"
+    },
+    compatibility: {
+      "device-id-from-pairing": { deviceId: "firmware-kDeviceId", firmwareId: "firmware-kFirmwareId" }
+    }
+  }
 };
 ```
 
-The configuration module can import owner-controlled adapters. Keep all secrets and keys outside the repository. The module, TLS key and persistent state must be readable only by the relay account. The TLS certificate must be current, match its key, cover `expectedOrigin`, and be trusted by every browser/device that opens the local Website origin.
+Generate the 32-byte high-entropy login secret on the owner machine with `npm run create:owner-login-secret`. Keep the output private; store only its SHA-256 hash in config and enter the secret in the Website login form. Neither value belongs in the repository or browser storage. Login issues a Secure, HttpOnly, SameSite=Strict cookie. The login/logout and mutating relay routes enforce exact `Origin` and `Host`; Website logout revokes the relay principal before expiring the cookie.
 
-The Plugin Hub projection is loaded when the relay starts. After the canonical signed inventory changes, verify and update the projection, then restart the service; firmware still checks the exact catalog digest and its runtime policy before accepting an action.
+Keep all private inputs outside the repository. The module, TLS key, relay state and plugin anti-rollback ledger must be readable only by the relay account. The certificate must be current, match its key, cover `expectedOrigin`, and be trusted by every browser/device that opens the local Website origin. Inventory URLs must use HTTPS, an explicitly allowlisted exact origin, and a path pinned to a full 40-character source commit. The service bounds response sizes, verifies the exact signed bytes and P-256 SPKI key ID, filters by firmware device/firmware IDs, and atomically persists the sequence ledger. Unapproved trust-key changes fail closed.
+
+The verified Plugin Hub projection is loaded when the relay starts. After the canonical signed inventory changes, update the pinned source URLs and restart; the previous sequence/digest ledger is checked before entries are exposed. Firmware still checks the exact catalog digest and its runtime policy before accepting an action.
 
 ## Build and start
 
@@ -79,15 +92,19 @@ For Android/iPhone LAN use, do not load the public GitHub Pages origin and expec
 
 ## Authorization, revocation and manual fallback
 
-The host's `resolveWebsiteSession` is the Website account boundary. It must validate an unexpired, non-revoked same-origin session and derive the paired-device list server-side; request JSON or browser storage is not an authority. Mutating Website requests require the exact expected `Origin` and `Host`; the relay never accepts wildcard CORS. Device sessions are short-lived and scoped to the registry's capabilities. Pairing challenges are one-use and expire after one minute. Revoking a device bearer via its authenticated `/session/revoke` route cancels its queued grants/actions and clears its Plugin Hub permission records. The Website `/website/session/revoke` route invalidates that Website user's relay access and cancels its pending grants/actions; the host adapter must also invalidate the browser session. Re-pair/re-enable after revocation requires owner-managed account/device authorization and inventory refresh.
+The built-in single-owner session is the Website account boundary. It validates expiry/revocation and derives paired-device IDs server-side; request JSON or browser storage is not authority. Mutating routes require the exact expected `Origin` and `Host`; wildcard CORS is never enabled. Device sessions are short-lived and scoped to the approved registry capabilities. Pairing challenges are one-use and expire after one minute. Device-session revocation cancels its queued grants/actions and clears Plugin Hub permission records. Website logout revokes that principal's pending work and expires the browser cookie.
 
 When a relay or device is unavailable, use the reader's built-in Web UI or the Website's manual download/share handoff. The base Website does not require a Windows Hub, paid cloud, or a relay for local conversion, resource browsing, or manual transfer. Direct reader-to-reader Nearby remains firmware-owned and does not depend on this service.
 
-## Remaining acceptance gates
+## Exact remaining inputs and decisions
 
-- **Owner inputs:** production Website session/CSRF integration and account pairing/revocation provider; canonical signed Plugin Hub inventory verifier plus trust-anchor/rotation policy; accepted per-device public identities/capabilities; TLS certificate and private local-network DNS/ACL configuration; private durable-storage backup/retention procedure.
+- **Owner-provisioned values:** owner username and generated high-entropy login secret (only SHA-256 hash in config); paired device IDs; accepted identity fields and P-256 public key per device; approved route capability grants; immutable signed inventory payload/envelope URLs, exact origin allowlist, channel, P-256 SPKI DER and matching key ID; firmware `kDeviceId`/`kFirmwareId` mapping; private LAN DNS name/IP, current TLS certificate/private key, durable-state path, backup and retention location.
+- **Owner decision:** approve the built-in single-owner Website principal for optional private relay use, or leave service inactive. Confirm the private HTTPS origin and Android/iPhone certificate-trust rollout. No central account provider exists in this repository.
+- **S3/temporary Master:** confirm the canonical five-device/model/board-revision to `kDeviceId`/`kFirmwareId` mapping and per-firmware capability set, accepted catalog/envelope sources, and signing-key rotation/revocation procedure. Website will not infer compatibility from chip identity.
+- **Software adapters:** session/CSRF validation, capability enforcement, signed-byte verification, compatibility filtering, and anti-rollback storage are implemented and tested in Website source. Owner config supplies values and authorization decisions only.
+- **Plugin policy:** current firmware policy keeps Plugin Hub mutation/event dispatch disabled in the relevant release. Website can authenticate and read inventory; install/update/enable/disable/remove remain unavailable until firmware accepts them.
 - **Physical acceptance:** verify pairing, scoped reads, action queue/ack, restart recovery, revocation and file-grant receipt/retry with each supported model and firmware build. A relay fixture or QEMU result is not physical acceptance.
-- **Plugin policy:** Website actions queue to firmware; firmware verifies signed inventory and applies its own runtime policy. If a firmware build keeps Plugin Hub mutation closed, the Website must display failure and retain the reader UI/manual fallback.
+- **Storage:** owner chooses private filesystem location, backup/retention and restore procedure. Relay state and inventory sequence ledger are operational metadata/receipts and must not enter public Website artifacts.
 - **Conversion:** accepted Chromium and Android reference gates remain recorded in [final candidate acceptance](FINAL_CANDIDATE_ACCEPTANCE.md). Two documented WebKit skips remain acceptance limitations: runtime-specific JPEG byte equality and the separately scoped candidate row case described there. Do not claim universal Android raster byte parity beyond the accepted reference/profile matrix.
 
 Do not enable the owner build flag or start the service until owner inputs and acceptance gates above are satisfied. No physical firmware writes, recovery operations, public deployment, or trust-anchor activation are part of this deployment procedure.
