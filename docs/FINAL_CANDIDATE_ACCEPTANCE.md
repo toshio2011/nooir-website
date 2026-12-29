@@ -1,6 +1,6 @@
 # Website 1.6.8 final candidate acceptance
 
-Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `codex/nooir-local-companion-relay-fixture-20261215`, published checkpoint `7152a504da972ba143c5411bb7bbc7d1c29d6f9e`.
+Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `codex/nooir-local-companion-relay-fixture-20261215`, published checkpoint `210951b7a667284521856e5f224ed5fadc649db0`.
 
 ## Implementation and activation status
 
@@ -15,7 +15,7 @@ Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `
 - Mobile WebKit passed on [run 51234942028](https://github.com/toshio2011/nooir-website/actions/runs/51234942028); its mobile row conversion, offline PWA, plugin/resource and Android candidate checks passed.
 - The exact published implementation at `efb0092` had relay/client tests **14/14**, TypeScript and production build passing. The current work adds an owner `/api/v1` flow and Website-session permission read, so that old evidence does not validate these changes.
 - On checkpoint `7152a50`, relay/client tests passed **16/16**, the owner-enabled production build passed, the narrow mobile Device Workspace E2E passed **1/1**, and a synthetic HTTPS process smoke test returned Website root **200** and unauthenticated Plugin Hub **403**. These are software/fixture results, not device acceptance.
-- Current adapter implementation adds synthetic signed inventory, durable anti-rollback and login/session route tests; focused TypeScript + relay/session/plugin tests passed **24/24**. Exact-head WebKit and Android API 35 ARM64 run statuses are recorded in the latest progress entry after checking existing Actions; do not dispatch a duplicate run.
+- Current adapter implementation adds synthetic signed inventory, durable anti-rollback and login/session route tests; focused relay/session/plugin tests passed **25/25**. Exact-head WebKit [run 52453931329](https://github.com/toshio2011/nooir-website/actions/runs/52453931329) and Android API 35 x86_64/ARM64 [run 52453931298](https://github.com/toshio2011/nooir-website/actions/runs/52453931298) passed on `210951b`.
 - Previously accepted Chromium conversion and row evidence remains **6/6**. No conversion implementation was changed in this owner-relay work.
 
 ## Known conversion limitations and WebKit skips
