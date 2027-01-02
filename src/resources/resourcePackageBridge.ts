@@ -31,6 +31,10 @@ const caps: Record<ResourcePackageEntry["category"], { bytes: number; format: st
   dictionary: { bytes: 128 * 1024 * 1024, format: ["stardict-zip-v1"], suffix: ".zip" },
 };
 const slug = /^[a-z0-9-]+$/;
+// C3 bitmap family IDs are existing persisted catalog identifiers (for
+// example, LexendDeca). Preserve their spelling while requiring a safe
+// family token; other resource IDs remain lowercase Website slugs.
+const bitmapFamilyId = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const version = /^\d+\.\d+\.\d+(?:-[A-Za-z0-9.-]+|\+[A-Za-z0-9.-]+)?$/;
 const hex = /^[\da-f]{64}$/i;
 
@@ -44,7 +48,8 @@ export function validateResourcePackageEntry(raw: unknown, target: ResourceBridg
   if (typeof category !== "string" || !Object.hasOwn(caps, category)) fail("has an unsupported category");
   const cap = caps[category as ResourcePackageEntry["category"]];
   const { id, version: packageVersion, assetPath, sha256, format, bytes } = raw;
-  if (typeof id !== "string" || id.length > 80 || !slug.test(id)) fail("has an invalid ID");
+  if (typeof id !== "string" || id.length > 80 ||
+      !(category === "bitmap-font" ? bitmapFamilyId.test(id) : slug.test(id))) fail("has an invalid ID");
   if (typeof packageVersion !== "string" || packageVersion.length > 40 || !version.test(packageVersion)) fail("has an invalid version");
   if (typeof assetPath !== "string" || assetPath.length > 240 || !/^[A-Za-z0-9._/-]+$/.test(assetPath)) fail("has an invalid immutable path");
   const segments = assetPath.split("/");
