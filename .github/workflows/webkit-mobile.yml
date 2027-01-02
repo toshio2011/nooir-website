@@ -94,19 +94,24 @@ jobs:
       - name: Install npm dependencies
         id: npm_dependencies
         run: npm ci
+      - name: Test authenticated local relay fixture
+        run: npm run test -- src/devices/devRelayFixture.test.ts
       - name: Install supported WebKit browser
         id: webkit_browser
         run: npx playwright install --with-deps webkit
       - name: Run mobile WebKit checks
-        run: npm run test:webkit
+        run: npm run test:webkit -- --output=test-results/mobile-webkit
       - name: Run mobile row conversion in WebKit
-        run: npm run test:webkit:tools -- --grep "mobile row settings export Android-matched" --reporter=github,list
+        run: npm run test:webkit:tools -- --grep "mobile row settings export Android-matched" --reporter=github,list --output=test-results/row-webkit
       - name: Run offline PWA checks in WebKit
         if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
-        run: npm run test:pwa:webkit
+        run: npm run test:pwa:webkit -- --output=test-results/pwa-webkit
+      - name: Run plugin and resource workflows in WebKit
+        if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
+        run: npm run test:webkit -- --grep 'local CrossPoint plugin|local resource' --output=test-results/companion-webkit
       - name: Run Android candidate parity in WebKit
         if: ${{ always() && steps.npm_dependencies.conclusion == 'success' && steps.webkit_browser.conclusion == 'success' }}
-        run: npm run test:webkit-smart-compression
+        run: npm run test:webkit-smart-compression -- --output=test-results/android-candidates
       - name: Archive Playwright diagnostics
         if: always()
         uses: actions/upload-artifact@v4

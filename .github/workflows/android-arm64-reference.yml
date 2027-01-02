@@ -21,6 +21,12 @@ on:
       - "scripts/test-hub-android-raster.sh"
       - ".github/workflows/android-arm64-reference.yml"
   workflow_dispatch:
+    inputs:
+      update_android_goldens:
+        description: "Regenerate pinned Android reference goldens (maintainer review required)"
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -44,6 +50,7 @@ jobs:
     timeout-minutes: 30
     env:
       NOOIR_HUB_SOURCE_ROOT: ${{ github.workspace }}/hub-reference
+      UPDATE_HUB_ANDROID_GOLDENS: ${{ inputs.update_android_goldens && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4

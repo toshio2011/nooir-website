@@ -1,6 +1,32 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 
+test("loads and refreshes the direct hash route under the GitHub Pages project path", async ({ page }) => {
+  const expectedBasePath = process.env.PWA_BASE_PATH ?? "/";
+  const assetResponses: Array<{ pathname: string; status: number }> = [];
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith(`${expectedBasePath}assets/`) && /\.(?:js|css)$/.test(url.pathname)) {
+      assetResponses.push({ pathname: url.pathname, status: response.status() });
+    }
+  });
+  const response = await page.goto("./#help");
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle(/Nooir/);
+  await expect(page.locator("#help")).toBeAttached();
+  const firstPath = new URL(page.url());
+  expect(firstPath.pathname).toBe(expectedBasePath);
+  expect(firstPath.hash).toBe("#help");
+  await page.reload();
+  await expect(page).toHaveTitle(/Nooir/);
+  await expect(page.locator("#help")).toBeAttached();
+  expect(new URL(page.url()).pathname).toBe(firstPath.pathname);
+  expect(new URL(page.url()).hash).toBe("#help");
+  expect(assetResponses.length).toBeGreaterThanOrEqual(2);
+  expect(assetResponses.every((asset) => asset.status === 200)).toBe(true);
+  expect(assetResponses.every((asset) => asset.pathname.startsWith(`${expectedBasePath}assets/`))).toBe(true);
+});
+
 test("updates the local app shell and reopens offline without caching user content", async ({ page, context }) => {
   // Seed the previous release's shell namespace before the new worker installs.
   // Blocking the app bundle keeps the page on the same origin without registering it.
@@ -54,6 +80,26 @@ test("updates the local app shell and reopens offline without caching user conte
   await expect(page).toHaveURL(/#resources$/);
   await expect(page.locator("#resources")).toBeAttached();
   await expect(page.locator("#tools")).toBeAttached();
+
+  // Locally saved plugin bytes survive a reload and execute from the cached
+  // app shell while the browser is offline. No reader endpoint is involved.
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  await page.getByLabel("Select local plugin files").setInputFiles([
+    { name: "plugin.js", mimeType: "text/javascript", buffer: Buffer.from("window.CrossPoint.registerPlugin((host,api)=>{const heading=document.createElement('h4');heading.textContent='Offline plugin: '+api.name;host.append(heading);api.registerAction('offline',async()=>({mode:'local'}));});") },
+    { name: "manifest.json", mimeType: "application/json", buffer: Buffer.from('{"title":"Offline fixture"}') },
+  ]);
+  const pluginFrame = page.frameLocator('iframe[title="Offline fixture local plugin"]');
+  await expect(pluginFrame.getByRole("heading", { name: "Offline plugin: local-plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Save in this browser" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText("saved in this browser for offline use");
+  const restoredShell = await page.reload();
+  expect(restoredShell?.fromServiceWorker()).toBe(true);
+  await page.locator("#devices").scrollIntoViewIfNeeded();
+  const restoredPluginFrame = page.frameLocator('iframe[title="Offline fixture local plugin"]');
+  await expect(restoredPluginFrame.getByRole("heading", { name: "Offline plugin: local-plugin" })).toBeVisible();
+  await page.getByRole("button", { name: "Run offline" }).click();
+  await expect(page.locator(".crosspoint-plugin-host").getByRole("status")).toContainText('{"mode":"local"}');
+
   await page.locator("#tools").scrollIntoViewIfNeeded();
   await expect(page.locator("#converter-files")).toBeAttached();
   await page.locator(".book-tools-shell").scrollIntoViewIfNeeded();

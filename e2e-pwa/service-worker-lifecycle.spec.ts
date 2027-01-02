@@ -13,7 +13,10 @@ test("same-origin service worker update installs a waiting version without displ
         self.addEventListener("install", (event) => { if (VERSION === "v1") event.waitUntil(self.skipWaiting()); });
         self.addEventListener("activate", (event) => event.waitUntil(self.clients.claim()));
         self.addEventListener("message", (event) => {
-          if (event.data?.type === "NOOIR_ACTIVATE_UPDATE") event.waitUntil(self.skipWaiting());
+          if (event.data?.type === "NOOIR_ACTIVATE_UPDATE") event.waitUntil((async () => {
+            await self.skipWaiting();
+            event.ports?.[0]?.postMessage("activation-requested");
+          })());
           if (event.data === "VERSION" && event.ports[0]) event.ports[0].postMessage(VERSION);
         });
       `);
@@ -78,10 +81,18 @@ test("same-origin service worker update installs a waiting version without displ
         sessionStorage.setItem("nooir-activation-reloaded", "yes");
       }, { once: true });
     });
-    await page.evaluate(async () => {
+    const activationAck = await page.evaluate(async () => {
       const registration = await navigator.serviceWorker.getRegistration();
-      registration?.waiting?.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" });
+      if (!registration?.waiting) throw new Error("Expected the v2 worker to remain waiting before user activation");
+      const channel = new MessageChannel();
+      const ack = new Promise<string>((resolve, reject) => {
+        const timeout = window.setTimeout(() => reject(new Error("Waiting worker did not acknowledge the activation request")), 15_000);
+        channel.port1.onmessage = (event) => { window.clearTimeout(timeout); resolve(String(event.data)); };
+      });
+      registration.waiting.postMessage({ type: "NOOIR_ACTIVATE_UPDATE" }, [channel.port2]);
+      try { return await ack; } finally { channel.port1.close(); }
     });
+    expect(activationAck).toBe("activation-requested");
     await expectVersion("active", "v2");
     await expectVersion("controller", "v2");
     await expect.poll(() => page.evaluate(() => sessionStorage.getItem("nooir-activation-reloaded")), { timeout: 15_000 }).toBe("yes");
