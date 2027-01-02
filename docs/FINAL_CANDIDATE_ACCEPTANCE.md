@@ -1,6 +1,6 @@
 # Website 1.6.8 final candidate acceptance
 
-Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `codex/nooir-local-companion-relay-fixture-20261215`, published checkpoint `210951b7a667284521856e5f224ed5fadc649db0`.
+Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `codex/nooir-local-companion-relay-fixture-20261215`, current checkpoint `e56963f584f6915686466e4c72f80244351879ef`.
 
 ## Implementation and activation status
 
@@ -17,6 +17,9 @@ Candidate: [PR #4](https://github.com/toshio2011/nooir-website/pull/4), branch `
 - On checkpoint `7152a50`, relay/client tests passed **16/16**, the owner-enabled production build passed, the narrow mobile Device Workspace E2E passed **1/1**, and a synthetic HTTPS process smoke test returned Website root **200** and unauthenticated Plugin Hub **403**. These are software/fixture results, not device acceptance.
 - Current adapter implementation adds synthetic signed inventory, durable anti-rollback and login/session route tests; focused relay/session/plugin tests passed **25/25**. Exact-head WebKit [run 52453931329](https://github.com/toshio2011/nooir-website/actions/runs/52453931329) and Android API 35 x86_64/ARM64 [run 52453931298](https://github.com/toshio2011/nooir-website/actions/runs/52453931298) passed on `210951b`.
 - Previously accepted Chromium conversion and row evidence remains **6/6**. No conversion implementation was changed in this owner-relay work.
+- At `e56963f`, Pages-path validation [run 53335561215](https://github.com/toshio2011/nooir-website/actions/runs/53335561215) passed unit tests, production build, direct `/#help` refresh, project-path JS/CSS loading, offline app shell, update lifecycle and artifact upload. The deploy job was skipped by design.
+- Exact-head mobile WebKit [run 53335561189](https://github.com/toshio2011/nooir-website/actions/runs/53335561189) passed mobile layout, row conversion, offline PWA, plugin/resource workflows and Android candidate checks. Exact-head API 35 Android raster/compression [run 53335561203](https://github.com/toshio2011/nooir-website/actions/runs/53335561203) passed both x86_64 and ARM64. Existing quality thresholds and renderer were unchanged.
+- PR #6's commit is included in PR #4 via `7ddde9d`; its focused resource tests passed **9/9**. The PR #6 WebKit failure [run 53315974714](https://github.com/toshio2011/nooir-website/actions/runs/53315974714) was from its older source base; the same checks pass on the later PR #4 source. PR #6 has not been closed or merged.
 
 ## Known conversion limitations and WebKit skips
 
