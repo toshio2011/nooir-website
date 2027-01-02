@@ -1,0 +1,77 @@
+name: Website GitHub Pages
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/pages.yml"
+      - "index.html"
+      - "src/**"
+      - "public/**"
+      - "e2e-pwa/**"
+      - "scripts/build-pwa-worker.mjs"
+      - "scripts/preview-pwa-pages.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/pages.yml"
+      - "index.html"
+      - "src/**"
+      - "public/**"
+      - "e2e-pwa/**"
+      - "scripts/build-pwa-worker.mjs"
+      - "scripts/preview-pwa-pages.mjs"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Deploy the validated main-branch build to public GitHub Pages"
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nooir-website-pages
+  cancel-in-progress: false
+
+jobs:
+  validate-and-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - name: Install Chromium for Pages-path PWA validation
+        run: npx playwright install --with-deps chromium
+      - name: Build and validate project path, assets, offline shell and route refresh
+        run: npm run test:pwa:pages
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.ref == 'refs/heads/main'
+    needs: validate-and-package
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/configure-pages@v5
+      - id: deployment
+        uses: actions/deploy-pages@v4

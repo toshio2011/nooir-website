@@ -1,6 +1,32 @@
 import { expect, test } from "@playwright/test";
 import { mkdir, readFile } from "node:fs/promises";
 
+test("loads and refreshes the direct hash route under the GitHub Pages project path", async ({ page }) => {
+  const expectedBasePath = process.env.PWA_BASE_PATH ?? "/";
+  const assetResponses: Array<{ pathname: string; status: number }> = [];
+  page.on("response", (response) => {
+    const url = new URL(response.url());
+    if (url.pathname.startsWith(`${expectedBasePath}assets/`) && /\.(?:js|css)$/.test(url.pathname)) {
+      assetResponses.push({ pathname: url.pathname, status: response.status() });
+    }
+  });
+  const response = await page.goto("./#help");
+  expect(response?.status()).toBe(200);
+  await expect(page).toHaveTitle(/Nooir/);
+  await expect(page.locator("#help")).toBeAttached();
+  const firstPath = new URL(page.url());
+  expect(firstPath.pathname).toBe(expectedBasePath);
+  expect(firstPath.hash).toBe("#help");
+  await page.reload();
+  await expect(page).toHaveTitle(/Nooir/);
+  await expect(page.locator("#help")).toBeAttached();
+  expect(new URL(page.url()).pathname).toBe(firstPath.pathname);
+  expect(new URL(page.url()).hash).toBe("#help");
+  expect(assetResponses.length).toBeGreaterThanOrEqual(2);
+  expect(assetResponses.every((asset) => asset.status === 200)).toBe(true);
+  expect(assetResponses.every((asset) => asset.pathname.startsWith(`${expectedBasePath}assets/`))).toBe(true);
+});
+
 test("updates the local app shell and reopens offline without caching user content", async ({ page, context }) => {
   // Seed the previous release's shell namespace before the new worker installs.
   // Blocking the app bundle keeps the page on the same origin without registering it.

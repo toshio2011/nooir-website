@@ -30,7 +30,8 @@ describe("Folio ResourcePackageBridge consumer adapter", () => {
   it("preserves existing C3 bitmap family IDs and applies profile masks per device", () => {
     for (const family of ["LexendDeca", "Bitter", "NotoSerif"]) {
       const row = { ...base, category: "bitmap-font", id: family,
-        assetPath: `bitmap-font/${family}/1.2.3/${family}_14.cpfont`, format: "cpfont-v4", pointSize: 14, styleMask: 15 };
+        assetPath: `bitmap-font/${family}/1.2.3/${family}_14.cpfont`, format: "cpfont-v4", pointSize: 14, styleMask: 15,
+        compatibleDeviceIds: ["x3", "x4"] };
       for (const deviceId of ["x3", "x4"] as const) {
         expect(validateResourcePackageEntry(row, { deviceId, firmware: "1.6.8-dev" }).entry.id).toBe(family);
       }
@@ -42,7 +43,7 @@ describe("Folio ResourcePackageBridge consumer adapter", () => {
 
   it("accepts an all-five-device WordNet dictionary entry with the shared StarDict contract", () => {
     const row = { ...base, category: "dictionary", id: "wordnet-en-3-0",
-      assetPath: "dictionary/wordnet-en-3-0/1.6.8-dev/wordnet.zip", format: "stardict-zip-v1", bytes: 20110994 };
+      version: "1.6.8-dev", assetPath: "dictionary/wordnet-en-3-0/1.6.8-dev/wordnet.zip", format: "stardict-zip-v1", bytes: 20110994 };
     for (const deviceId of ["x3", "x4", "x4pro", "x4classic", "picco"] as const) {
       expect(validateResourcePackageEntry(row, { deviceId, firmware: "1.6.8-dev" }).entry).toMatchObject({
         category: "dictionary", id: "wordnet-en-3-0", format: "stardict-zip-v1", bytes: 20110994,
